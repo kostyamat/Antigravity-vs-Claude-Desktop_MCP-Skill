@@ -10,6 +10,8 @@ never overwritten.
 
 ## Unreleased
 
+**The save step is yours to set, and you are told which session saves.** Setting `contextSaveAt` (90 % by default, 0 switches it off): at that fill, and again at 94 %, the Stop hook holds a Claude session once until it rewrites its slice, puts findings in their places, commits, writes where it stopped and the exact next step, and says it is ready for the compaction. Each step also leaves a quiet message for you in the supervisor's room: which project, how full (no window, no sound). It replaces the earlier steps at 80, 88 and 94 %.
+
 **A compaction keeps what matters.** The Claude mod adds to every compaction of the main conversation, the automatic one included, what to keep: the owner's latest words quoted, what is in progress and the next step, open questions with their message ids, what is changed and verified, the reasons behind decisions, the path of the slice. Antigravity has no compaction call (370 methods checked), so there a fresh conversation with a brief is the way.
 
 **A lead watches and stops its helpers itself.** `set_helper({ quota: true })`: the Antigravity quota per pool, when it resets, the pace and
