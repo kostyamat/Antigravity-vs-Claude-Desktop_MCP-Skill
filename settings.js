@@ -33,6 +33,8 @@ const SCHEMA = [
     label: 'The board messages leads about their helpers\' quota', help: 'Off (recommended): a lead sees the quota in its status line, asks with set_helper({quota: true}), stops its helper itself (set_helper({helper, stop: true})) and resumes it. On: the board also writes to every lead at the warning and at the stop. The board still stops helpers by itself at the floor.' },
   { key: 'heldMcpServers', type: 'text', def: '', max: 600,
     label: 'MCP servers loaded on demand', help: 'Names as /mcp lists them, separated by commas; a trailing * is a wildcard (claude.ai *). A server on this list is not started with a session, so its tools do not cost every start; a session loads one with the `use` tool of the Claude mod when it needs it. Applies to sessions started after the change.' },
+  { key: 'contextSaveAt', type: 'number', def: 90, min: 0, max: 96, unit: '%',
+    label: 'A session saves its work at this context fill', help: 'When a Claude session\'s context reaches this per cent it is held once until it rewrites its slice (.agents/HANDOFF.md), documents and commits, and writes the exact next step; a second, last warning comes at 94 %. The board tells you which session and project in the supervisor room. A Claude session compacts itself at about 97 %. 0 switches it off. Applies at the session\'s next turn.' },
   { key: 'listenOnNetwork', type: 'bool', def: true,
     label: 'Other machines can reach this board', help: 'Off: the board answers this machine only, and linked machines lose it. Takes effect when the board restarts.', restart: true }
 ];

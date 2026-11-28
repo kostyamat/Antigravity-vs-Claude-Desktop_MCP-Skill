@@ -203,6 +203,23 @@ function prompt(input) {
     additionalContext: parts.join('\n\n') } }));
 }
 
+// The owner is told which session is saving and why, once per step, as a quiet message in the supervisor's room: no window, no sound.
+function tellOwnerContext(input, win, f) {
+  try {
+    const card = require('./cards').claudeWindowOfCli(win);
+    const folder = (card && card.project) || input.cwd || '';
+    const name = path.basename(String(folder).split(String.fromCharCode(92)).join('/')) || 'a session';
+    let sv = {};
+    try { sv = JSON.parse(fs.readFileSync(path.join(HOME, 'bridge_config.json'), 'utf8')).supervisor || {}; } catch (_) {}
+    const bridgeDb = require('./bridge-db');
+    const rec = { ts: new Date().toISOString(), from: 'Supervisor', fromSession: 'supervisor/board', room: sv.room || '', to: 'all',
+      toSession: 'human/web', replyTo: null, topic: 'supervisor', priority: 'normal', status: 'info', progress: '', file: null, readBy: [],
+      message: `Supervisor: the session of project "${name}" has its context at ${f.pct} % and compacts itself at about 97 %. It is saving its slice, documentation and next step first; look at it when it says it is ready.` };
+    bridgeDb.addMessage(rec);
+    if (rec.room) bridgeDb.touchRoom(rec.room);
+  } catch (_) {}
+}
+
 function stop(input) {
   if (input.stop_hook_active) return;   // it was sent back once already; do not hold it
   if (paused()) return;
@@ -213,7 +230,11 @@ function stop(input) {
   try {
     const guard = require('./context-guard');
     const f = guard.fill(input.transcript_path);
-    if (guard.due(RUN_DIR, win, f)) ctx = guard.text(f);
+    const steps = guard.stepsFor(require('./settings').get('contextSaveAt'));
+    if (steps.length && guard.due(RUN_DIR, win, f, steps)) {
+      ctx = guard.text(f);
+      tellOwnerContext(input, win, f);
+    }
   } catch (_) {}
   const text = waiting(win);
   if (!text && !ctx) return;

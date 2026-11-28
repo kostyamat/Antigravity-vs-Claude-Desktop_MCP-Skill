@@ -7,13 +7,21 @@
 // transcript knows it after every turn: each assistant entry carries the tokens the model was given
 // (input + cache read + cache written), which is the context the session now carries.
 //
-// At 80, 88 and 94 per cent the Stop hook holds the session once per step and has it rewrite its
-// slice and commit before it goes idle. A compaction empties the context and starts the steps again.
+// At the owner's setting (contextSaveAt, 90 per cent by default) and at 94 the Stop hook holds the session once per step and
+// has it rewrite its slice, document and commit, and write the exact next step, before it goes idle. A compaction empties the context and starts the steps again.
 
 const fs = require('fs');
 const path = require('path');
 
-const STEPS = [80, 88, 94];
+const STEPS = [90, 94];   // the default ladder: the owner's setting contextSaveAt (settings.js) and the last warning
+const LAST = 94;
+
+// The steps for a first step `at` per cent: that one, and the last warning above it. 0 is off.
+const stepsFor = at => {
+  const a = Number(at);
+  if (!(a > 0)) return [];
+  return a >= LAST ? [Math.min(a, 99)] : [a, LAST];
+};
 const TAIL_BYTES = 2 * 1024 * 1024;
 
 // The model's window, for the models this machine runs: the 5 family carries a million tokens.
@@ -56,9 +64,9 @@ function fill(transcript, reportedSize) {
 }
 
 // The step this fill has newly reached for this window (remembered in runDir), or 0.
-function due(runDir, win, f) {
+function due(runDir, win, f, steps) {
   if (!f || !win) return 0;
-  const step = STEPS.filter(s => f.pct >= s).pop() || 0;
+  const step = (steps || STEPS).filter(s => f.pct >= s).pop() || 0;
   const file = path.join(runDir, 'ctx_' + String(win).replace(/[^\w.-]/g, '_') + '.json');
   let had = 0;
   try { had = JSON.parse(fs.readFileSync(file, 'utf8')).step || 0; } catch (_) {}
@@ -71,8 +79,9 @@ function due(runDir, win, f) {
 function text(f) {
   const k = n => Math.round(n / 1000) + 'k';
   return `the context of this session is at ${f.pct} % (${k(f.tokens)} of ${k(f.size)} tokens); it is compacted at about 97 %. ` +
-    'Before anything else: rewrite .agents/HANDOFF.md (state, the exact next step, what your helpers hold), commit what is ' +
-    'verified, then go on with small steps.' + (f.pct >= 94 ? ' This is the last warning before the compaction.' : '');
+    'Before anything else: rewrite .agents/HANDOFF.md (state, the exact next step, what your helpers hold), put findings in their canonical ' +
+    'places, commit what is verified, and write down in two or three lines where you stopped and what the next step is; then say you are ' +
+    'ready for the compaction and go on with small steps.' + (f.pct >= 94 ? ' This is the last warning before the compaction.' : '');
 }
 
-module.exports = { fill, due, text, windowOf, STEPS };
+module.exports = { fill, due, text, windowOf, stepsFor, STEPS };

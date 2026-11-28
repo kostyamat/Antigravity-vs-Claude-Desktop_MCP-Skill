@@ -1,6 +1,6 @@
 'use strict';
 // node test_context_guard.js — the context a session carries, read from its transcript, and the
-// steps (80, 88, 94 %) at which the Stop hook has it save; a compaction starts the steps again.
+// steps (the owner's setting, 90 % by default, and 94 %) at which the Stop hook has it save; a compaction starts the steps again.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -26,20 +26,30 @@ t('a model outside the 5 family has a 200k window', () => {
 t('each step holds the session once; the same step does not again', () => {
   const run = path.join(dir, 'run');
   assert.strictEqual(g.due(run, 'local_w', { pct: 70 }), 0);
-  assert.strictEqual(g.due(run, 'local_w', { pct: 81 }), 80);
-  assert.strictEqual(g.due(run, 'local_w', { pct: 84 }), 0, 'still the 80 step');
-  assert.strictEqual(g.due(run, 'local_w', { pct: 89 }), 88);
+  assert.strictEqual(g.due(run, 'local_w', { pct: 81 }), 0, 'below the first step nothing is held');
+  assert.strictEqual(g.due(run, 'local_w', { pct: 91 }), 90);
+  assert.strictEqual(g.due(run, 'local_w', { pct: 93 }), 0, 'still the 90 step');
   assert.strictEqual(g.due(run, 'local_w', { pct: 95 }), 94);
   assert.match(g.text({ pct: 95, tokens: 950000, size: 1000000 }), /HANDOFF\.md.*last warning/);
 });
 t('a compaction empties the context: the steps start again', () => {
   const run = path.join(dir, 'run');
   assert.strictEqual(g.due(run, 'local_w', { pct: 20 }), 0);
-  assert.strictEqual(g.due(run, 'local_w', { pct: 82 }), 80);
+  assert.strictEqual(g.due(run, 'local_w', { pct: 92 }), 90);
+});
+t('the setting makes the ladder: the first step and the last warning; 0 is off', () => {
+  assert.deepStrictEqual(g.stepsFor(90), [90, 94]);
+  assert.deepStrictEqual(g.stepsFor(80), [80, 94]);
+  assert.deepStrictEqual(g.stepsFor(95), [95], 'at or above the last warning there is one step');
+  assert.deepStrictEqual(g.stepsFor(0), []);
+  const run = path.join(dir, 'run2');
+  assert.strictEqual(g.due(run, 'local_x', { pct: 85 }, g.stepsFor(80)), 80);
+  assert.strictEqual(g.due(run, 'local_y', { pct: 99 }, g.stepsFor(0)), 0, 'off: never');
+  assert.match(g.text({ pct: 91, tokens: 910000, size: 1000000 }), /where you stopped and what the next step is/);
 });
 t('no transcript, no fill', () => {
   assert.strictEqual(g.fill(''), null);
   assert.strictEqual(g.fill(path.join(dir, 'none.jsonl')), null);
 });
 fs.rmSync(dir, { recursive: true, force: true });
-console.log(n + '/5 passed');
+console.log(n + '/6 passed');
