@@ -29,6 +29,8 @@ const SCHEMA = [
     label: 'Claude plan of your leads', help: 'Pro, Max 5x or Max 20x. The same per cent of a bigger plan is more work: 1 % of Max 20x is about 20 % of Pro. The board warns and stops leads by what is left in Pro-equivalent per cent, so a lead on Max 20x is not frightened at 3 % and one on Pro is stopped in time.' },
   { key: 'antigravityPlan', type: 'choice', def: 'pro', options: ['pro', 'ultra'],
     label: 'Antigravity plan of your helpers', help: 'Pro or Ultra. Ultra is counted as 4 times Pro until it is measured (an estimate: correct it in settings.js PLANS). The board warns and stops helpers by what is left in Pro-equivalent per cent; the last 5 % is a floor for every plan.' },
+  { key: 'quotaTellsLeads', type: 'bool', def: false,
+    label: 'The board messages leads about their helpers\' quota', help: 'Off (recommended): a lead sees the quota in its status line, asks with set_helper({quota: true}), stops its helper itself (set_helper({helper, stop: true})) and resumes it. On: the board also writes to every lead at the warning and at the stop. The board still stops helpers by itself at the floor.' },
   { key: 'heldMcpServers', type: 'text', def: '', max: 600,
     label: 'MCP servers loaded on demand', help: 'Names as /mcp lists them, separated by commas; a trailing * is a wildcard (claude.ai *). A server on this list is not started with a session, so its tools do not cost every start; a session loads one with the `use` tool of the Claude mod when it needs it. Applies to sessions started after the change.' },
   { key: 'listenOnNetwork', type: 'bool', def: true,

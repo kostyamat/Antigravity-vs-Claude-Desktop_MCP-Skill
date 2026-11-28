@@ -6,7 +6,7 @@ export type Summary = {
   stands: { stand: string; holder: string; mine: boolean; minutes: number; stale: boolean; note: string }[]
   helpers: number
   courier: { lastHour: number; failed: number }
-  quota: { leftPct: number; reset: string } | null
+  quota: { leftPct: number; reset: string; minToFloor?: number | null } | null
   hold?: string[]
 }
 

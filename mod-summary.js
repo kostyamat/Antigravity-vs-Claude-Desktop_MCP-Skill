@@ -60,6 +60,10 @@ function summary(deps, win) {
     if (gem.length) {
       const low = gem.reduce((a, b) => (b.remaining < a.remaining ? b : a));
       out.quota = { leftPct: Math.round(low.remaining * 100), reset: low.reset || '' };
+      try {
+        const hq = require('./helper-quota'), pace = hq.readPace();
+        if (pace) out.quota.minToFloor = hq.minToFloor(out.quota.leftPct, pace.rate);
+      } catch (_) {}
     }
   } catch (_) {}
   return out;

@@ -319,7 +319,7 @@ function initSchema(db) {
   // The model a helper runs on (helper-models.js): `model` is the lead's standing choice, an
   // Antigravity model id; `own_model` the one its conversation was started on. They differ only
   // after the lead changed it, and only then is every message delivered on the chosen one.
-  for (const column of ['model', 'own_model']) {
+  for (const column of ['model', 'own_model', 'stopped']) {
     try { db.exec(`ALTER TABLE helpers ADD COLUMN ${column} TEXT DEFAULT ''`); } catch (_) {}
   }
 
@@ -1637,6 +1637,13 @@ function setHelperModel(helper, model, own) {
   return getDb().prepare('UPDATE helpers SET model = ? WHERE helper = ?').run(String(model || ''), h).changes > 0;
 }
 
+// A helper its lead stopped (set_helper stop): { at, why } as JSON, or '' when it runs.
+function setHelperStopped(helper, value) {
+  try {
+    return getDb().prepare('UPDATE helpers SET stopped = ? WHERE helper = ?').run(value ? JSON.stringify(value) : '', String(helper)).changes > 0;
+  } catch (_) { return false; }
+}
+
 function dropHelper(helper) {
   return getDb().prepare('DELETE FROM helpers WHERE helper = ?').run(String(helper).trim()).changes > 0;
 }
@@ -1662,7 +1669,7 @@ function readGrants() {
 }
 
 function readHelpers() {
-  try { return getDb().prepare("SELECT helper, lead, room, since, COALESCE(model, '') model, COALESCE(own_model, '') own_model FROM helpers ORDER BY since").all(); } catch (_) { return []; }
+  try { return getDb().prepare("SELECT helper, lead, room, since, COALESCE(model, '') model, COALESCE(own_model, '') own_model, COALESCE(stopped, '') stopped FROM helpers ORDER BY since").all(); } catch (_) { return []; }
 }
 
 // ── Stands ──────────────────────────────────────────────────────────────────────────────
@@ -1784,6 +1791,7 @@ module.exports = {
   setHelper,
   setHelperModel,
   dropHelper,
+  setHelperStopped,
   readHelpers,
   grantHelper,
   revokeGrant,

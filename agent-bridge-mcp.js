@@ -842,6 +842,10 @@ const TOOLS = [
         another: { type: 'boolean', description: 'With start: start one more helper although one is on record.' },
         lead: { type: 'string', description: 'The lead\'s window id or project name. Given by the helper.' },
         room: { type: 'string', description: 'The room the two talk in, if it is not the one they already share.' },
+        quota: { type: 'boolean', description: 'true = your helpers\' Antigravity quota: what is left per pool, when it resets, the pace it is spent at and the minutes to the 5 % floor, and your helpers with their state. Decide from it yourself: the bridge does not push this to you.' },
+        stop: { type: 'boolean', description: 'With helper: stop it now (the application\'s own Stop) while the owner can still switch the account. It keeps its context. Lead only.' },
+        resume: { type: 'boolean', description: 'With helper: set it going again where it stopped (a message tells it to continue, not restart).' },
+        why: { type: 'string', description: 'With stop: one line, kept with the stop and told to the helper on resume.' },
         release: { type: 'boolean', description: 'true = the pair is over.' },
         delete: { type: 'boolean', description: 'With helper and release, lead only: the helper\'s work is done — delete its Antigravity conversation for good. Its pair room is archived (zip).' },
         allow: { type: 'string', description: 'With helper: give this other lead (window id or project) leave to consult the helper or give it a task.' },
@@ -1619,9 +1623,10 @@ function doPost(id, a) {
       if (wins.length && !wins.some(w => listening(w))) {
         const w = wins[wins.length - 1];
         const title = String(((router.cardOf(w) || {}).name) || router.nameOf(w) || w);
-        hints.push(`🔔 "${title}" is not listening to the board (no turn since its client restarted): ring it now — ` +
-          `ListAgents, then SendMessage({to: "${title.replace(/"/g, '\\"')}", message: "Board #${nextId}${rec.room ? ' in room ' + rec.room : ''} ` +
-          'is for you: read it with get_messages."}). Once is enough.');
+        hints.push(`🔔 "${title}" is not listening to the board (no turn since its client restarted): ring it now — by its id, which also reaches a ` +
+          `window that has not run since the restart: mcp__ccd_session_mgmt__send_message({session_id: "${w}", message: "Board #${nextId}` +
+          `${rec.room ? ' in room ' + rec.room : ''} is for you: read it with get_messages."}). (SendMessage by title reaches only live sessions.) ` +
+          'Once is enough. The same tool family puts a session to sleep: mcp__ccd_session_mgmt__stop_session stops its turn.');
       }
     }
   } catch (_) {}

@@ -7,6 +7,7 @@ const { isHuman } = require('./room-routing');
 const antigravity = require('./antigravity-api');
 const { projectName } = require('./project-line');
 const helperModels = require('./helper-models');
+const helperQuota = require('./helper-quota');
 
 // The model a lead asks for (helper-models.js). Nothing asked → null: the caller's default.
 async function pickModel(a) {
@@ -137,6 +138,46 @@ function createPairTools({ bridgeDb, cardsLib, router, rules, stands, ok, fail, 
     }).catch(e => fail(id, 'set_helper: the model list could not be read (' + e.message + '). Is Antigravity running?'));
   }
 
+  // The helper's quota, its pace and the lead's helpers with their state: what a lead needs to decide for itself (helper-quota.js).
+  async function reportQuota(id, me) {
+    let q = null;
+    try { q = await require('./antigravity-quota').read(); } catch (_) { q = null; }
+    const states = [];
+    for (const h of bridgeDb.readHelpers().filter(x => router.same(x.lead, me))) {
+      let state = '';
+      try { state = await antigravity.runState(h.helper); } catch (_) {}
+      let stopped = null;
+      try { stopped = h.stopped ? JSON.parse(h.stopped) : null; } catch (_) {}
+      states.push({ name: router.nameOf(h.helper), helper: h.helper, state: state === 'running' ? 'working' : 'idle', stopped });
+    }
+    const settings = require('./settings');
+    const plan = { name: settings.get('antigravityPlan'), factor: settings.planFactor('antigravity') };
+    return ok(id, helperQuota.report(q, states, { plan }));
+  }
+
+  // The lead stops its helper in time (the application's own Stop, so nothing more is spent) and later sets it going where it stopped.
+  async function controlHelper(id, a, me, helper, current) {
+    if (!current || !router.same(current.lead, me)) return fail(id, `set_helper: "${router.nameOf(helper)}" is not your helper.`);
+    const name = router.nameOf(helper);
+    if (a.stop === true) {
+      let was = false;
+      try { was = await antigravity.cancel(current.helper); }
+      catch (e) { return fail(id, `set_helper: could not stop "${name}" (${e.message}). Is Antigravity running?`); }
+      const why = String(a.why || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+      bridgeDb.setHelperStopped(current.helper, { at: new Date().toISOString(), why });
+      return ok(id, `⏸ "${name}" ${was ? 'was working and is stopped now' : 'was not working; it is marked stopped'}. It keeps its context. ` +
+        `When there is quota: set_helper({ helper: "${helper}", resume: true }) — it goes on from where it stopped.`);
+    }
+    // resume
+    let stopped = null;
+    try { stopped = current.stopped ? JSON.parse(current.stopped) : null; } catch (_) {}
+    bridgeDb.setHelperStopped(current.helper, null);
+    const text = `Your lead sets you going again${stopped ? ` (you were stopped at ${stopped.at.slice(11, 16)}Z${stopped.why ? ': ' + stopped.why : ''})` : ''}. ` +
+      'Continue exactly where you stopped: read your last task in this room and the three lines you left, and go on. Do not restart, do not re-do what is done.';
+    return doPost(id, { sender: a.sender, sessionId: a.sessionId, canonicalId: a.canonicalId || '', room: current.room, to: 'Gemini',
+      toSession: helper, status: 'info', topic: 'helper', message: text });
+  }
+
   // The lead changes the model its helper runs on: every message to it from now on.
   function changeModel(id, a, me, pair) {
     return pickModel(a).then(m => {
@@ -150,6 +191,7 @@ function createPairTools({ bridgeDb, cardsLib, router, rules, stands, ok, fail, 
     const me = router.windowOf(a.canonicalId) || router.windowOf(a.sessionId);
     if (!me) return fail(id, 'set_helper: the board does not know which window you are — pass sessionId.');
     if (a.models === true) return listModels(id, me);
+    if (a.quota === true) return reportQuota(id, me);
     if (a.start === true) return startHelper(id, a, me).catch(e => fail(id, 'set_helper: ' + e.message));
     if (String(a.allow || a.revoke || '').trim()) return doGrant(id, a, me);
     const asHelper = Boolean(String(a.lead || '').trim());
@@ -167,6 +209,7 @@ function createPairTools({ bridgeDb, cardsLib, router, rules, stands, ok, fail, 
     const lead = asHelper ? other : me;
 
     const current = router.leadOf(helper);
+    if (!asHelper && (a.stop === true || a.resume === true) && a.release !== true) return controlHelper(id, a, me, helper, current);
     if (!asHelper && a.release !== true && (a.model || a.effort || a.kind) && current && router.same(current.lead, lead)) {
       return changeModel(id, a, me, current);
     }

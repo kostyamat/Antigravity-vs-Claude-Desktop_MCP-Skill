@@ -105,8 +105,9 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
     const gemini = { read: async () => ({ account: ['owner', 'example.org'].join('@'), pools: [pool] }), remember: () => ({}),
                      alternatives: () => [], poolName: p => p.labels.join(', ') };
     let claudeNow = [];
+    let tellsLeadsOn = true;   // the board's messages to leads are off by default (settings quotaTellsLeads); the tests that read them switch it on
     let planClaude = 1;   // how many times larger than Pro the leads' plan is (settings.js PLANS)
-    const watch = createQuotaWatch({ plan: { claude: () => planClaude, antigravity: () => 1 }, bridgeDb, cardsLib, router, gemini, claude: { read: () => claudeNow },
+    const watch = createQuotaWatch({ tellsLeads: () => tellsLeadsOn, plan: { claude: () => planClaude, antigravity: () => 1 }, bridgeDb, cardsLib, router, gemini, claude: { read: () => claudeNow },
       say: m => { said.push(m); return said.length; }, alert: { t: alertLib.t, when: () => 'soon', show: (h, l) => { shown.push({ h, l }); return ''; } },
       config: () => cfg, save: p => { cfg = Object.assign({}, cfg, p); return cfg; }, isHuman: s => /^human/.test(s) });
     const to = who => said.filter(m => m.toSession === who);
@@ -230,7 +231,7 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       let cleared = 0;
       const ex = { at: new Date().toISOString(), why: 'hit your 5-hour limit', resetsAt: soon };
       let now = [{ account: 'acc-1', stale: false, ageMin: 2, worst: null, exhausted: ex }];
-      const w2 = createQuotaWatch({ plan: { claude: () => 1, antigravity: () => 1 }, bridgeDb, cardsLib, router, gemini, claude: { read: () => now, clearExhausted: () => { cleared++; now = []; } },
+      const w2 = createQuotaWatch({ tellsLeads: () => true, plan: { claude: () => 1, antigravity: () => 1 }, bridgeDb, cardsLib, router, gemini, claude: { read: () => now, clearExhausted: () => { cleared++; now = []; } },
         say: m => { said.push(m); return said.length; }, alert: { t: alertLib.t, when: () => 'soon', show: () => '' },
         config: () => cfg, save: p => { cfg = Object.assign({}, cfg, p); return cfg; }, isHuman: s => /^human/.test(s) });
       await w2.tick('supervisor');
@@ -282,7 +283,7 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       const low = { remaining: 0.05, reset: 'R1', labels: ['Claude Opus'], stale: false };
       const roomy = { remaining: 0.8, reset: 'R1b', labels: ['Gemini Flash'], stale: false };
       const g2 = { read: async () => ({ account: 'a@b', pools: [low, roomy] }), remember: () => ({}), alternatives: () => [], poolName: p => p.labels.join(', ') };
-      const w3 = createQuotaWatch({ plan: { claude: () => 1, antigravity: () => 1 }, bridgeDb, cardsLib, router, gemini: g2, claude: { read: () => [] },
+      const w3 = createQuotaWatch({ tellsLeads: () => true, plan: { claude: () => 1, antigravity: () => 1 }, bridgeDb, cardsLib, router, gemini: g2, claude: { read: () => [] },
         say: m => { said.push(m); return said.length; }, alert: { t: alertLib.t, when: () => 'soon', show: (h, l) => { shown.push({ h, l }); return ''; } },
         config: () => cfg, save: p => { cfg = Object.assign({}, cfg, p); return cfg; }, isHuman: s => /^human/.test(s) });
       const r = await w3.tick('supervisor');

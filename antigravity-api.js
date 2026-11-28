@@ -166,6 +166,15 @@ async function lastModel(conversationId, where) {
   return '';
 }
 
+// Stops what the conversation is doing now (the call the application's own Stop makes): a running one goes idle at once.
+// Resolves whether it was running. Nothing is lost: the conversation keeps its context and answers the next message.
+async function cancel(conversationId, where) {
+  const at = where || locate();
+  const was = await runState(conversationId, at).catch(() => '');
+  await rpc(at, 'CancelCascadeInvocation', { cascadeId: conversationId }, 8000);
+  return was === 'running';
+}
+
 // Start a conversation and return its id.
 function create({ model, title, prompt }) {
   return new Promise((resolve, reject) => {
@@ -218,4 +227,4 @@ function remove(conversationId) {
   });
 }
 
-module.exports = { locate, send, sendAs, runState, create, remove, lastModel };
+module.exports = { locate, send, sendAs, runState, create, remove, lastModel, cancel };

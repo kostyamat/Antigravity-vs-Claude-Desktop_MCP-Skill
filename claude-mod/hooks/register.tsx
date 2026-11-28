@@ -54,7 +54,7 @@ export const register: Register = on => {
         }
         if (s.paused) parts.push('⏸ board stopped')
         if (s.window && s.window.listening === false) parts.push('💤 not listening')
-        if (s.quota) parts.push(`Gemini ${s.quota.leftPct}%`)
+        if (s.quota) parts.push(`Gemini ${s.quota.leftPct}%${s.quota.minToFloor ? ' ~' + s.quota.minToFloor + 'm' : ''}`)
         $.ui.status(parts.length > 0 ? parts.join(' · ') : 'board ok')
 
         const urgent = s.window?.urgent ?? []

@@ -132,7 +132,7 @@ function tick(deps) {
             room: r.msg.room || '', replyTo: r.msg.id, topic: 'courier', priority: 'fyi', status: 'info',
             message: rung
               ? `🔔 "${r.name}" could not hear the board (its client had restarted); the courier rang it for #${r.msg.id}.`
-              : `🔕 "${r.name}" cannot hear the board, and the courier could not ring it for #${r.msg.id} (${result}). Ring it yourself, or tell the owner.` });
+              : `🔕 "${r.name}" cannot hear the board, and the courier could not ring it for #${r.msg.id} (${result}). A window that has not run since the client restarted is not among the live sessions the courier sees. Wake it from a Desktop session: mcp__ccd_session_mgmt__send_message({session_id: "${r.win}", message: "Board #${r.msg.id} is for you: read it with get_messages."}).` });
         } catch (_) {}
         return { id: r.msg.id, win: r.win, result };
       });

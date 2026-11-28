@@ -62,7 +62,7 @@ const RESUME_WORD = rx(['resume', 'continue'].concat(words('resume')), true);
 const ONLY_GEMINI = rx(['gemini', 'antigravity', 'helper'].concat(words('gemini')));
 const ONLY_CLAUDE = rx(['claude', 'lead'].concat(words('claude')));
 
-function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, claude, config, save, isHuman, plan }) {
+function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, claude, config, save, isHuman, plan, tellsLeads }) {
   // How many times larger than Pro the plan of `kind` ('claude' leads, 'antigravity' helpers) is.
   const factor = kind => {
     try { const f = plan && plan[kind] ? plan[kind]() : require('./settings').planFactor(kind); return f > 0 ? f : 1; } catch (_) { return 1; }
@@ -198,7 +198,10 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
     if (pg && !lvl && Date.parse(pg.at) < Date.now() - 60000) {
       res.recovered = resume('gemini', room, null, q.account !== pg.account ? 'the Antigravity account was switched' : 'the Antigravity quota is back');
     }
-    res.leads = tellLeads(q, top, lvl, spare, room);
+    // Off by default (owner, 28.11.2026): a lead looks at its helpers' quota itself (set_helper quota / stop / resume), no push.
+    let push = false;
+    try { push = tellsLeads ? !!tellsLeads() : !!require('./settings').get('quotaTellsLeads'); } catch (_) {}
+    res.leads = push ? tellLeads(q, top, lvl, spare, room) : null;
     if (!lvl || !due('gemini', q.account, lvl, pool.reset)) return res;
 
     const what = gemini.poolName(pool), acc = mask(q.account);
@@ -216,6 +219,8 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
     } else {
       const helpers = workingHelpers();
       for (const h of helpers) {
+        // The application's own Stop first: a helper does not obey a message while it is spending the last of the quota.
+        if (!process.env.AGENT_BRIDGE_NO_WAKE) { try { require('./antigravity-api').cancel(h.helper).catch(() => {}); } catch (_) {} }
         say({ to: 'Gemini', toSession: h.helper, room: h.room, status: 'blocked',
           text: `Supervisor, for the owner: the Antigravity quota is at ${left} % — STOP. Finish only the step you are in, commit or save it, ` +
             'post here three lines — the task, what is done, the exact next step — and then wait. Start nothing new and answer no ' +
