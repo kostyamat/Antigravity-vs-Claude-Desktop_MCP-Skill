@@ -8,6 +8,14 @@ never overwritten.
 
 ---
 
+## Unreleased
+
+**The board in Claude's own interface.** `claude-mod/` is a Claude Code mod, `agent-bridge-board`, installed once at
+user scope so that it runs in every session of the account: a status line with this window's unread mail, the stands
+taken and the Gemini quota left, a toast for new mail, and a `/board` pane. The board serves it a summary of a few
+hundred bytes on `/api/mod/summary` (`mod-summary.js`; `/api/board` is ten megabytes). Tested with `claude plugin
+test`, validated, and checked against a fake board.
+
 ## v2.8.17 — 2026-11-25
 
 **A courier for sessions that cannot hear, and Gemini spared.** After a Claude Desktop restart every watchman is

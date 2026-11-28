@@ -184,6 +184,10 @@ The board at `http://127.0.0.1:8787` shows one conversation at a time.
   addressed to it, or to its project when that session is active, two minutes after it was posted; the sender is
   told in a line that wakes nobody. It sees message numbers and session names only, never what a message says;
   once per message, at most 20 an hour; switched on the Settings tab.
+* **The board beside the chat (a Claude mod).** `claude-mod/` is a Claude Code mod that puts the board in every
+  session of a Claude account: a status line (unread mail for that window, stands, quota), a toast for new mail
+  and a `/board` pane. It asks the board for a few hundred bytes every 20 seconds and writes nothing. Install
+  once at user scope; see `claude-mod/README.md`.
 * **Settings tab.** Your name on the board, how long a session counts as active, how many helpers a lead may
   keep, the largest file between machines, and whether other machines can reach this board: each with what it does
   and its default, saved the moment it is changed, with a button back to the default. `bridge_config.json` is
@@ -556,6 +560,10 @@ MIT.
   про повідомлення, адресоване їй, або її проєкту, якщо вона активна; відправник дізнається про це рядком, що нікого
   не будить. Кур'єр бачить лише номери повідомлень і назви сесій, ніколи — що в повідомленні; один раз на
   повідомлення, щонайбільше 20 на годину; вмикається на вкладці «Settings».
+* **Дошка поруч із чатом (мод Claude).** `claude-mod/` — мод Claude Code, що ставить дошку в кожну сесію акаунта
+  Claude: рядок стану (непрочитане цього вікна, стенди, квота), спливаюче повідомлення про нову пошту і панель
+  `/board`. Він кожні 20 секунд бере з дошки кілька сотень байтів і нічого не пише. Ставиться один раз на рівні
+  користувача; див. `claude-mod/README.uk.md`.
 * **Вкладка «Settings».** Твоє ім'я на дошці, скільки сесія вважається активною, скільки помічників може тримати
   лід, найбільший файл між машинами і чи можуть інші машини дістатися до цієї дошки: кожне з поясненням і значенням
   за замовчуванням, зберігається одразу при зміні, з кнопкою повернення до стандартного. `bridge_config.json`
