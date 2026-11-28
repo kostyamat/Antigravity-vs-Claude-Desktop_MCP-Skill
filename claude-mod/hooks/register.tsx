@@ -3,7 +3,7 @@ import type { Register } from 'claude-code'
 
 import type { Summary } from '../types'
 import { attach, forget, indexText, load } from '../lib/knowledge'
-import { forgetList, heldList, isHeld, targets } from '../lib/lean'
+import { forgetList, heldList, isHeld, targets, withKeep } from '../lib/lean'
 
 // The Agent Bridge board beside the chat. It asks the board on this machine for a few hundred
 // bytes (/api/mod/summary, mod-summary.js in the bridge) every PERIOD ms and shows what a window
@@ -139,6 +139,11 @@ export const register: Register = on => {
       ],
     }
   }).catch(($, e, next) => next(e))
+
+  // A subagent's or a fork's own compaction is left alone: only the main conversation is told what to keep.
+  on('session.compact', (_$, e, next) => (e.agentId ? next(e) : next({ ...e, instructions: withKeep(e.instructions) }))).catch(
+    (_$, e, next) => next(e),
+  )
 
   on('command.run', { command: 'board' }, async $ => {
     await $.ui.open({ id: PANE, title: 'Agent Bridge' })

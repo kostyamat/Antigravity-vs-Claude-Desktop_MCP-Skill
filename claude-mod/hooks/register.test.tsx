@@ -109,7 +109,7 @@ test('a board that is down and never heard from is said in the pane', async ($, 
 })
 
 // ── lean: MCP on demand and project knowledge ──
-import { isHeld, targets } from '../lib/lean'
+import { isHeld, targets, withKeep } from '../lib/lean'
 import { frontmatter, indexText, matching } from '../lib/knowledge'
 
 test('lean: a server on the owner\'s list is held back, by name or by a * prefix, whatever its case', () => {
@@ -157,4 +157,10 @@ test('knowledge: a file the session reads points at its topic once; a relative p
   expect((first.context ?? []).join('\n')).toContain('Topic "tef" (TEF canon) is relevant to this file')
   const second = await $.tool.call({ tool: 'Read', file_path: 'C:/p/src/tef6686.h' })
   expect(second.context ?? []).toEqual([])
+})
+
+test('compact: what to keep is added to what the owner typed, and is there when he typed nothing', () => {
+  expect(withKeep('stress the slice')).toMatch(/^stress the slice\n\nKeep, in this order/)
+  expect(withKeep(undefined)).toMatch(/^Keep, in this order: \(1\) the owner's latest instructions/)
+  expect(withKeep('')).toBe(withKeep(undefined))
 })

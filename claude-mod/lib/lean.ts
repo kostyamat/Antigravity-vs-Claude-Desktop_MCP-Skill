@@ -52,3 +52,15 @@ export const targets = (what: string, heldNow: ReadonlySet<string>): string[] =>
 
   return [exact ?? asked]
 }
+
+// What every compaction of the main conversation is told to keep (owner, 28.11.2026: a compaction should not lose the context). The
+// automatic one at ~97 % has no instructions of its own; this gives it, and adds to a manual /compact's.
+export const KEEP =
+  'Keep, in this order: (1) the owner\'s latest instructions and decisions, quoted exactly, with their dates; (2) what is in progress and ' +
+  'the exact next step; (3) open questions awaiting an answer, with their board message ids and rooms; (4) which files and commits are ' +
+  'changed and verified, and what is installed where; (5) the reasons behind decisions, not only the decisions; (6) the path of the ' +
+  'project slice (.agents/HANDOFF.md), which holds the rest. Drop: tool output already acted on, repeated attempts and dead ends — for ' +
+  'a dead end keep one line saying what was ruled out and why.'
+
+// What the summarizer is told: the owner's own instructions (a manual /compact) first, then what to keep.
+export const withKeep = (instructions?: string): string => [instructions, KEEP].filter(Boolean).join('\n\n')
