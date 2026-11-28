@@ -482,6 +482,20 @@ try {
   console.warn(`  ⚠️ Could not finish the account check: ${e.message}`);
 }
 
+// 4f. The board in Claude's own interface: a Claude Code mod, installed once for every session of the account
+console.log('\n[4f/8] Claude Code mod (the board beside the chat)...');
+if (process.argv.includes('--no-mods')) {
+  console.log('  - Skipped (--no-mods).');
+} else {
+  try {
+    const r = require('./mods-install').install(SCRIPTS_DIR);
+    if (r.state === 'failed') warnCount++;
+  } catch (e) {
+    warnCount++;
+    console.warn(`  ⚠️ The Claude mod step failed (${e.message}); the rest of the install is not affected.`);
+  }
+}
+
 // 4c. Install the Skill into every agent's skill directory
 console.log('');
 console.log('[4c/8] Installing the Skills for Claude Code and Antigravity...');
