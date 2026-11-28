@@ -31,6 +31,7 @@ test('the board is asked for this window; the status line and a toast follow, an
   const clock = mock.clock(on)
   mock.env(on, { CLAUDE_CODE_HOST_SESSION_ID: 'local_x' })
   on('command.register', () => ({ value: { command: 'board' } }))
+  on('tool.register', () => ({ value: { tool: 'use' } }))
   on('http.fetch', (_, e) => {
     urls.push(e.url)
 
@@ -70,6 +71,7 @@ test('a board that does not answer is said on the status line', async ($, on) =>
   const clock = mock.clock(on)
   mock.env(on, { CLAUDE_CODE_HOST_SESSION_ID: 'local_x' })
   on('command.register', () => ({ value: { command: 'board' } }))
+  on('tool.register', () => ({ value: { tool: 'use' } }))
   on('http.fetch', () => ({ value: { status: 503, ok: false, headers: {}, text: '' } }))
   on('ui.status', (_, e) => {
     said.push(String(e.text))
@@ -104,4 +106,55 @@ test('a board that is down and never heard from is said in the pane', async ($, 
 
   expect((await ui.find({ type: 'Text' }))?.text).toBe('The board does not answer.')
   await ui.unmount()
+})
+
+// ── lean: MCP on demand and project knowledge ──
+import { isHeld, targets } from '../lib/lean'
+import { frontmatter, indexText, matching } from '../lib/knowledge'
+
+test('lean: a server on the owner\'s list is held back, by name or by a * prefix, whatever its case', () => {
+  const held = ['rea', 'claude.ai *']
+  for (const name of ['rea', 'REA', 'claude.ai Gmail', 'Claude.ai Google Drive']) expect(isHeld(name, held)).toBe(true)
+  for (const name of ['rea-wsl', 'agent-bridge', 'plugin:adb-mcp:adb']) expect(isHeld(name, held)).toBe(false)
+  expect(isHeld('anything', [])).toBe(false)
+  const now = new Set(['rea', 'claude.ai Gmail'])
+  expect(targets('all', now)).toEqual(['rea', 'claude.ai Gmail'])
+  expect(targets(' CLAUDE.AI gmail ', now)).toEqual(['claude.ai Gmail'])
+  expect(targets('other', now)).toEqual(['other'])
+})
+
+test('lean: the use tool loads a held server; with none held it says so', async ($, on) => {
+  on('mcp.connect', (_, e) => ({ value: { isConnected: true, server: String((e as unknown as { server: string }).server) } }))
+  const named = await $.tool.call({ tool: 'mcp__agent-bridge-board__use', server: 'rea' })
+
+  expect(typeof named.result === 'string' ? named.result : JSON.stringify(named.result)).toContain('rea: loaded')
+  const all = await $.tool.call({ tool: 'mcp__agent-bridge-board__use', server: 'all' })
+
+  expect(String(all.deny ?? all.text ?? JSON.stringify(all.result))).toContain('no server is held back')
+})
+
+test('knowledge: a topic file is a frontmatter; its paths pick the files it belongs to; the list is one line each', () => {
+  expect(frontmatter('---\nid: tef\ntitle: TEF6686 canon\nwhen: tuner work\npaths: tef6686|rds\n---\nbody')).toEqual({
+    id: 'tef', title: 'TEF6686 canon', when: 'tuner work', paths: 'tef6686|rds',
+  })
+  expect(frontmatter('no frontmatter here')).toBeNull()
+  const topics = [
+    { id: 'tef', title: 'TEF6686 canon', when: 'tuner work', paths: 'tef6686|rds', file: 'C:/p/.agents/TEF.md', size: 100 },
+    { id: 'misc', title: 'Misc', when: 'never by path', paths: '', file: 'C:/p/.agents/MISC.md', size: 100 },
+  ]
+  expect(matching(topics, 'C:/p/src/TEF6686_driver.c').map(t => t.id)).toEqual(['tef'])
+  expect(indexText(topics)).toContain('- tef — TEF6686 canon. When: tuner work. File: C:\\p\\.agents\\TEF.md')
+})
+
+test('knowledge: a file the session reads points at its topic once; a relative path is read from the session folder', async ($, on) => {
+  on('session.cwd', () => ({ value: 'C:/p' }))
+  on('fs.list', () => ({ value: [{ name: 'TEF.md', kind: 'file', size: 9000, mtimeMs: 1, isLink: false }, { name: 'HANDOFF.md', kind: 'file', size: 9000, mtimeMs: 1, isLink: false }] }))
+  on('fs.read', () => ({ value: '---\nid: tef\ntitle: TEF canon\nwhen: tuner work\npaths: tef6686\n---\nlong body' }))
+  on('tool.call', () => ({ result: 'file text' }))
+
+  const first = await $.tool.call({ tool: 'Read', file_path: 'src/tef6686.c' })
+
+  expect((first.context ?? []).join('\n')).toContain('Topic "tef" (TEF canon) is relevant to this file')
+  const second = await $.tool.call({ tool: 'Read', file_path: 'C:/p/src/tef6686.h' })
+  expect(second.context ?? []).toEqual([])
 })

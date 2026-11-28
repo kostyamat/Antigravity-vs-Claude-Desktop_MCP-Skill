@@ -2,6 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import type { Summary } from '../types'
+import { attach, forget, indexText, load } from '../lib/knowledge'
+import { forgetList, heldList, isHeld, targets } from '../lib/lean'
 
 // The Agent Bridge board beside the chat. It asks the board on this machine for a few hundred
 // bytes (/api/mod/summary, mod-summary.js in the bridge) every PERIOD ms and shows what a window
@@ -17,8 +19,19 @@ const isOffline = atom({ plugin: 'agent-bridge-board', key: 'isOffline' } as con
 export const register: Register = on => {
   let timer: { cancel: () => void } | undefined
   let seen = 0
+  const touched = new Set<string>()      // topics already pointed at in this conversation (lib/knowledge.ts)
+  const heldNow = new Set<string>()      // MCP servers held back at this session's start (lib/lean.ts)
 
   on('session.start', async ($, e, next) => {
+    forget()
+    forgetList()
+    touched.clear()
+    await $.tool.register({
+      name: 'use',
+      description: 'Load an MCP server that was held back at start (the board\'s Settings tab lists them): server = its name as /mcp lists it, or "all".',
+      inputSchema: { type: 'object', properties: { server: { type: 'string' } }, required: ['server'] },
+      isDeferred: false,
+    })
     await $.command.register({
       name: 'board',
       description: 'Show the Agent Bridge board in a pane: your unread mail, stands, quota',
@@ -47,7 +60,7 @@ export const register: Register = on => {
         const urgent = s.window?.urgent ?? []
         const fresh = urgent.filter(u => u.id > seen)
         if (fresh.length > 0) {
-          $.ui.toast(`Board: ${fresh.length} new for this window (#${fresh[fresh.length - 1].id})`)
+          $.ui.toast(`Board: ${fresh.length} new for this window (#${fresh[fresh.length - 1]?.id})`)
         }
         for (const u of urgent) seen = Math.max(seen, u.id)
       } catch {
@@ -62,6 +75,70 @@ export const register: Register = on => {
 
     return next(e)
   })
+
+  // MCP on demand: a server the engine joins by itself at session start and the owner listed on the board is held back —
+  // nothing is dialed, no process starts, its tools are not listed. This plugin's own $.mcp.connect (origin: it) passes.
+  on('mcp.connect', async ($, e, next) => {
+    if (next.origin.plugin !== 'engine') return next(e)
+    const isHeldNow = isHeld(e.server, await heldList($))
+    if (isHeldNow) heldNow.add(e.server)
+    $.ui.log('mcp.connect: ' + e.server + (isHeldNow ? ' — held' : ''), { to: 'debug' })
+
+    return isHeldNow ? { deny: 'held on demand: the use tool loads it' } : next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('tool.run', { tool: 'mcp__agent-bridge-board__use' }, async ($, e) => {
+    const asked = String((e as unknown as { server?: string }).server ?? '')
+    if (!asked.trim()) return { deny: 'name a server (as /mcp lists it) or "all"' }
+    const names = targets(asked, heldNow)
+    if (!names.length) return { deny: 'no server is held back in this session' }
+    const lines: string[] = []
+    for (const name of names) {
+      const joined = await $.mcp.connect(name)
+      lines.push(joined.isConnected ? `${name}: loaded` : `${name}: not loaded — ${joined.message}`)
+    }
+
+    return { result: `${lines.join('\n')}\nTheir tools are listed from the next request; load a schema with ToolSearch.` }
+  }).catch(() => ({ deny: 'agent-bridge-board: use failed' }))
+
+  // Project knowledge on demand (lib/knowledge.ts): topic files under <project>/.agents/ with a frontmatter (id, title, when, paths)
+  // are listed when a conversation starts and pointed at, once, when a tool touches a file they name. Not Bash: hooking it
+  // would stop it moving to the background.
+  on('prompt.context', async ($, e, next) => {
+    const out = await next(e)
+    const topics = await load($, await $.session.cwd())
+
+    return topics.length ? { ...out, blocks: [...out.blocks, { name: 'projectKnowledge', text: indexText(topics) }] } : out
+  }).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'Read' }, async ($, e, next) => attach($, touched, String((e as unknown as { file_path?: string }).file_path ?? ''), await next(e))).catch(
+    ($, e, next) => next(e),
+  )
+  on('tool.call', { tool: 'Edit' }, async ($, e, next) => attach($, touched, String((e as unknown as { file_path?: string }).file_path ?? ''), await next(e))).catch(
+    ($, e, next) => next(e),
+  )
+  on('tool.call', { tool: 'Write' }, async ($, e, next) => attach($, touched, String((e as unknown as { file_path?: string }).file_path ?? ''), await next(e))).catch(
+    ($, e, next) => next(e),
+  )
+  on('tool.call', { tool: 'Grep' }, async ($, e, next) => attach($, touched, String((e as unknown as { path?: string }).path ?? ''), await next(e))).catch(
+    ($, e, next) => next(e),
+  )
+
+  on('prompt.compose', async ($, e, next) => {
+    const composed = await next(e)
+    const held = await heldList($)
+    if (!held.length) return composed
+
+    return {
+      sections: [
+        ...composed.sections,
+        {
+          id: 'agent-bridge-board:held',
+          text: `MCP servers not loaded at start: ${held.join(', ')}. Load one when you need its tools: mcp__agent-bridge-board__use({server: "<name>" | "all"}).`,
+          scope: 'session' as const,
+        },
+      ],
+    }
+  }).catch(($, e, next) => next(e))
 
   on('command.run', { command: 'board' }, async $ => {
     await $.ui.open({ id: PANE, title: 'Agent Bridge' })

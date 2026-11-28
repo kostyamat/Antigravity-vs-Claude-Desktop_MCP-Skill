@@ -22,6 +22,7 @@ const deps = {
       return [1, 2, 3, 4].map(i => ({ id: 10 + i, from: 'Claude', status: 'question', topic: 'stand' })); }
   },
   listening: w => w === WIN ? false : null,
+  settings: { get: k => k === 'heldMcpServers' ? 'rea, rea-wsl,\n claude.ai *,,' : '' },
   quota: { pools: [{ remaining: 0.5, reset: 'r1', labels: ['Claude Sonnet 4.6'] }, { remaining: 0.09, reset: 'r2', labels: ['Gemini 4 Hydrogen (High)'] },
                    { remaining: 0.4, reset: 'r3', labels: ['Gemini 3.8 Flash (Low)'] }] }
 };
@@ -37,6 +38,7 @@ assert.deepStrictEqual(s.courier, { lastHour: 3, failed: 2 });
 assert.strictEqual(s.helpers, 2);
 assert.deepStrictEqual(s.quota, { leftPct: 9, reset: 'r2' }, 'the lowest Gemini pool, not the Claude one');
 
+assert.deepStrictEqual(s.hold, ['rea', 'rea-wsl', 'claude.ai *'], 'the servers kept out of a start, from the Settings tab');
 assert.strictEqual(summary(deps, '').window, null, 'no window asked: no window part');
 assert.strictEqual(summary(deps, 'not-a-window; DROP').window, null, 'an odd id is not taken');
 void hourAgo;

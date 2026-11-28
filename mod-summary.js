@@ -12,11 +12,15 @@ const { STALE_HOURS } = require('./stands');
 
 const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
 
+// The MCP servers the owner keeps out of a session's start (Settings tab): a comma / line separated list of names.
+const heldList = text => String(text || '').split(/[,\n]/).map(x => x.trim()).filter(Boolean).slice(0, 60);
+
 // deps: { bridgeDb, router, mailbox, listening, settings, quota }. quota: the last /api/quota answer or null.
 // win: the window asking (local_…), or ''.
 function summary(deps, win) {
   const { bridgeDb, router, mailbox, listening } = deps;
-  const out = { at: new Date().toISOString(), paused: false, window: null, stands: [], helpers: 0, courier: { lastHour: 0, failed: 0 }, quota: null };
+  const out = { at: new Date().toISOString(), paused: false, window: null, stands: [], helpers: 0, courier: { lastHour: 0, failed: 0 }, quota: null, hold: [] };
+  try { out.hold = heldList(deps.settings.get('heldMcpServers')); } catch (_) {}
   try { out.paused = !!bridgeDb.boardPaused(); } catch (_) {}
 
   if (/^local_[\w-]+$/.test(String(win || ''))) {
@@ -61,4 +65,4 @@ function summary(deps, win) {
   return out;
 }
 
-module.exports = { summary };
+module.exports = { summary, heldList };

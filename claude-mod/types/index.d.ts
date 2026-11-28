@@ -7,6 +7,7 @@ export type Summary = {
   helpers: number
   courier: { lastHour: number; failed: number }
   quota: { leftPct: number; reset: string } | null
+  hold?: string[]
 }
 
 declare module 'claude-code' {

@@ -25,6 +25,12 @@ const SCHEMA = [
     label: 'Courier rings sessions that cannot hear', help: 'After Claude Desktop restarts, no session hears the board until it has a turn. The courier (a one-off Claude on Haiku, low effort) rings a session for a message addressed to it, or to its project if it is active. It sees ids and names only.' },
   { key: 'supervisorEffort', type: 'choice', def: 'low', options: ['minimal', 'low', 'medium', 'high'],
     label: 'Supervisor effort (Gemini Flash)', help: 'The board supervisor in Antigravity runs on Flash at this effort: describing pictures, rescue notes, catch-ups, answering you in its room.' },
+  { key: 'claudePlan', type: 'choice', def: 'pro', options: ['pro', 'max5', 'max20'],
+    label: 'Claude plan of your leads', help: 'Pro, Max 5x or Max 20x. The same per cent of a bigger plan is more work: 1 % of Max 20x is about 20 % of Pro. The board warns and stops leads by what is left in Pro-equivalent per cent, so a lead on Max 20x is not frightened at 3 % and one on Pro is stopped in time.' },
+  { key: 'antigravityPlan', type: 'choice', def: 'pro', options: ['pro', 'ultra'],
+    label: 'Antigravity plan of your helpers', help: 'Pro or Ultra. Ultra is counted as 4 times Pro until it is measured (an estimate: correct it in settings.js PLANS). The board warns and stops helpers by what is left in Pro-equivalent per cent; the last 5 % is a floor for every plan.' },
+  { key: 'heldMcpServers', type: 'text', def: '', max: 600,
+    label: 'MCP servers loaded on demand', help: 'Names as /mcp lists them, separated by commas; a trailing * is a wildcard (claude.ai *). A server on this list is not started with a session, so its tools do not cost every start; a session loads one with the `use` tool of the Claude mod when it needs it. Applies to sessions started after the change.' },
   { key: 'listenOnNetwork', type: 'bool', def: true,
     label: 'Other machines can reach this board', help: 'Off: the board answers this machine only, and linked machines lose it. Takes effect when the board restarts.', restart: true }
 ];
@@ -34,6 +40,9 @@ function readConfig() {
 }
 
 const spec = key => SCHEMA.find(s => s.key === key);
+
+// How many times larger than a Pro plan: Claude's are published (Max 5x, Max 20x); Antigravity's Ultra is an estimate.
+const PLANS = { claude: { pro: 1, max5: 5, max20: 20 }, antigravity: { pro: 1, ultra: 4 } };
 
 // The value in force: the configured one when it is valid, else the default.
 function get(key, cfg) {
@@ -88,4 +97,10 @@ function set(key, value) {
   return { key, value: get(key, cfg), restart: !!s.restart };
 }
 
-module.exports = { SCHEMA, get, list, set };
+// The factor of the plan chosen for 'claude' (leads) or 'antigravity' (helpers).
+function planFactor(kind, cfg) {
+  const key = kind === 'claude' ? 'claudePlan' : 'antigravityPlan';
+  return (PLANS[kind] || {})[get(key, cfg)] || 1;
+}
+
+module.exports = { SCHEMA, PLANS, get, list, set, planFactor };
