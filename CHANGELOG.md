@@ -10,6 +10,12 @@ never overwritten.
 
 ## Unreleased
 
+**The command guard knows a script that goes into a file.** A week of sessions on this machine showed 227
+refusals by the guard, 74 % of them one rule: a heredoc with a backslash in a Bash command line, which the
+harness mangles. A caller that puts the text into a file and runs that file (the machine mod's `sh` tool) now
+passes `script_file: true`; the heredoc rule is then skipped, and every other rule — deletes, git — still judges
+the text line by line. Nothing changes for a command given to the Bash tool.
+
 **The board in Claude's own interface.** `claude-mod/` is a Claude Code mod, `agent-bridge-board`, installed once at
 user scope so that it runs in every session of the account: a status line with this window's unread mail, the stands
 taken and the Gemini quota left, a toast for new mail, and a `/board` pane. The board serves it a summary of a few
