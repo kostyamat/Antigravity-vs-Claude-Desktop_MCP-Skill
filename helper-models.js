@@ -21,8 +21,8 @@ const isGoogle = m => /^gemini\b/i.test(m.label) || /^gemini-/i.test(m.id);
 
 // Kind of work → family and effort: the ladder, cheapest rung first. The owner, 24.11.2026: Flash
 // often gets code wrong, so code goes to Hydrogen (low, medium for hard code); Hydrogen at its
-// highest is as strong as Fable and eats the quota fast, so it is for very deep research only; Argon
-// is not a helper model at all but a consultant (the argon-review skill). Neither everything on
+// highest is as strong as Fable and eats the quota fast, so it is for very deep research only. Argon
+// is gone (owner, 28.11.2026): no lead consults it. Neither everything on
 // Flash nor everything on the strongest.
 const KINDS = {
   ui:        { family: 'flash',    effort: 'minimal', what: 'simple actions: tapping a screen, running a known command, copying files' },
@@ -38,8 +38,7 @@ const KINDS = {
 // How a lead climbs it; said with the list every time a lead asks for the models.
 const LADDER = 'Start on the lowest kind that fits; go one rung up only after a wrong or shallow result, and back ' +
   'down once the hard part is done. Flash never writes code that ships. "research" (Hydrogen xhigh) burns the ' +
-  'quota fastest: say in the task why "deep" is not enough. Argon is no helper model: consult it through the ' +
-  'argon-review skill for a second opinion, a review before a release, or the hardest reasoning — never for doing the work.';
+  'quota fastest: say in the task why "deep" is not enough.';
 
 // "Gemini 4 Hydrogen (Medium)" → { family: 'gemini 4 hydrogen', effort: 'medium' }; no effort in
 // the label → effort ''.

@@ -238,13 +238,11 @@ like a rewrite.
     | `analysis` | Hydrogen medium | reading code or firmware, finding a cause |
     | `deep` | Hydrogen high | a subsystem, a protocol, a long investigation |
     | `research` | Hydrogen xhigh | very deep research — as strong as Fable and as costly |
-    | — | Argon (`argon-review`) | a consultant, not a helper: second opinion, review before a release, the hardest reasoning |
 
     - Flash often gets code wrong: it never writes code that ships. Code starts at Hydrogen low.
     - One rung up only after a wrong or shallow result, and back down once the hard part is done.
     - `research` burns the quota fastest: the task says why `deep` is not enough. The owner has several
       accounts, so it is allowed — for the work that needs it, not as a default.
-    - Argon judges and advises; it never does the work, and not everything goes to it.
     - Neither everything on Flash nor everything on the strongest model.
 
     Start with `kind` or `model` + `effort`; change a helper you have with

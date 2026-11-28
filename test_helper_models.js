@@ -50,7 +50,7 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
     assert.strictEqual(pick({ kind: 'deep' }), 'gemini-4-hydrogen-high');
     assert.strictEqual(pick({ kind: 'translate', effort: 'minimal' }), 'gemini-3.8-flash-low', 'a short translation');
     assert.strictEqual(pick({ kind: 'code', model: 'flash' }), 'gemini-3.8-flash-low', 'the lead\'s model wins over the kind\'s');
-    assert.match(models.describe(list), /Flash never writes code that ships.*argon-review/, 'the ladder comes with the list');
+    assert.match(models.describe(list), /Flash never writes code that ships.*why "deep" is not enough/, 'the ladder comes with the list');
   });
   await t('what is not there is refused with the list, never guessed', () => {
     assert.match(pick({ model: 'neon' }), /^ERR no usable model "neon".*Hydrogen \(low, medium, high, xhigh\), 80 % quota left/);
