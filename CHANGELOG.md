@@ -10,6 +10,8 @@ never overwritten.
 
 ## Unreleased
 
+**A compaction keeps what matters.** The Claude mod adds to every compaction of the main conversation, the automatic one included, what to keep: the owner's latest words quoted, what is in progress and the next step, open questions with their message ids, what is changed and verified, the reasons behind decisions, the path of the slice. Antigravity has no compaction call (370 methods checked), so there a fresh conversation with a brief is the way.
+
 **A lead watches and stops its helpers itself.** `set_helper({ quota: true })`: the Antigravity quota per pool, when it resets, the pace and
 the minutes to the 5 % floor, and the lead's helpers with their state; `set_helper({ helper, stop: true, why })` is the application's own
 Stop (`CancelCascadeInvocation`), `set_helper({ helper, resume: true })` sets the helper going where it stopped. The status line of the
