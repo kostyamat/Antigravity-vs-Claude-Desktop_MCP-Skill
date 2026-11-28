@@ -610,6 +610,17 @@ const server = http.createServer((req, res) => {
   // What became of each message the owner wrote in the last day: read, answered, how fast.
   // The signed-in Antigravity account's quota, asked at most once a minute.
   // The Settings tab (settings.js): every setting with its value; one changed at a time.
+  // The Claude mod "agent-bridge-board" (mod-summary.js): a few hundred bytes about this window and the board.
+  if (req.method === 'GET' && req.url.startsWith('/api/mod/summary')) {
+    let win = '';
+    try { win = new URL(req.url, 'http://x').searchParams.get('window') || ''; } catch (_) {}
+    let body;
+    try {
+      body = require('./mod-summary').summary({ bridgeDb, router, mailbox: require('./mailbox').createMailbox(bridgeDb, router),
+        listening: require('./listening').listening, settings: require('./settings'), quota: quotaSeen && quotaSeen.value }, win);
+    } catch (e) { return send(res, 500, 'application/json; charset=utf-8', JSON.stringify({ error: e.message })); }
+    return send(res, 200, 'application/json; charset=utf-8', JSON.stringify(body));
+  }
   if (req.url === '/api/settings' && req.method === 'GET') return send(res, 200, 'application/json; charset=utf-8', JSON.stringify(require('./settings').list()));
   if (req.url === '/api/settings' && req.method === 'POST') {
     let raw = '';

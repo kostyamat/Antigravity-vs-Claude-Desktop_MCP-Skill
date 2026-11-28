@@ -1,0 +1,64 @@
+'use strict';
+// A small summary of the board for the Claude mod that draws it (the mod "agent-bridge-board",
+// written 28.11.2026 from the owner's ask to try Claude's mods). The board page's /api/board is
+// ~10 MB and cannot be polled from a pane every few seconds; this is a few hundred bytes: what a
+// window needs to see beside its chat — its own unread mail, who holds which stand, whether the
+// board is stopped, how the courier did, how much quota is left.
+//
+// Read-only. Served on /api/mod/summary, which the board lets in from this machine only, like
+// every /api/ route that is not /api/peer/.
+
+const { STALE_HOURS } = require('./stands');
+
+const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
+
+// deps: { bridgeDb, router, mailbox, listening, settings, quota }. quota: the last /api/quota answer or null.
+// win: the window asking (local_…), or ''.
+function summary(deps, win) {
+  const { bridgeDb, router, mailbox, listening } = deps;
+  const out = { at: new Date().toISOString(), paused: false, window: null, stands: [], helpers: 0, courier: { lastHour: 0, failed: 0 }, quota: null };
+  try { out.paused = !!bridgeDb.boardPaused(); } catch (_) {}
+
+  if (/^local_[\w-]+$/.test(String(win || ''))) {
+    let unread = 0, urgent = [];
+    try {
+      const box = mailbox.open('Claude', win, win);
+      const cur = mailbox.ownCursor('Claude', win);
+      const list = mailbox.urgentFor('Claude', win, win, cur === null ? Number.MAX_SAFE_INTEGER : cur);
+      urgent = list.slice(-3).map(m => ({ id: m.id, from: norm(m.from).slice(0, 24), status: m.status, topic: norm(m.topic).slice(0, 24) }));
+      unread = list.length;
+      void box;
+    } catch (_) {}
+    out.window = { id: win, name: norm(router.nameOf(win)).slice(0, 60), unread, urgent, listening: listening(win) };
+  }
+
+  try {
+    out.stands = bridgeDb.readStands().map(r => ({
+      stand: r.stand, holder: norm(router.nameOf(r.holder)).slice(0, 40), mine: !!win && router.same(r.holder, win),
+      minutes: Math.max(0, Math.round((Date.now() - Date.parse(r.since)) / 60000)),
+      stale: (Date.now() - Date.parse(r.since)) / 3600e3 >= STALE_HOURS, note: norm(r.note).slice(0, 60)
+    }));
+  } catch (_) {}
+
+  try { out.helpers = bridgeDb.readHelpers().length; } catch (_) {}
+
+  try {
+    const db = bridgeDb.getDb();
+    const since = new Date(Date.now() - 3600e3).toISOString();
+    const rows = db.prepare('SELECT result FROM courier_rings WHERE at > ?').all(since);
+    out.courier = { lastHour: rows.length, failed: rows.filter(r => /^(failed|not found)/.test(r.result || '')).length };
+  } catch (_) {}
+
+  // The lowest Gemini pool of the signed-in Antigravity account, from the answer /api/quota already holds.
+  try {
+    const pools = (deps.quota && deps.quota.pools) || [];
+    const gem = pools.filter(p => (p.labels || []).some(l => /^Gemini/i.test(l)) && typeof p.remaining === 'number');
+    if (gem.length) {
+      const low = gem.reduce((a, b) => (b.remaining < a.remaining ? b : a));
+      out.quota = { leftPct: Math.round(low.remaining * 100), reset: low.reset || '' };
+    }
+  } catch (_) {}
+  return out;
+}
+
+module.exports = { summary };

@@ -1,0 +1,6 @@
+{
+  "name": "agent-bridge",
+  "owner": { "name": "kostyamat" },
+  "description": "Claude Code mods for Agent Bridge.",
+  "plugins": [{ "name": "agent-bridge-board", "source": "./", "description": "The Agent Bridge board beside the chat: unread mail for this window, stands, quota, courier." }]
+}
