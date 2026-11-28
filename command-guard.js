@@ -254,7 +254,10 @@ function main(input) {
     return JSON.stringify({ decision });
   }
   if (p.tool_input) {                                 // Claude Code
-    const mangled = p.tool_name === 'Bash' ? heredocTrouble(p.tool_input.command || '') : '';
+    // `script_file: true` — the text goes into a file that a shell then runs, never through a shell's
+    // command line (the machine mod's `sh` tool does so): a heredoc cannot be mangled on the way, so
+    // the heredoc rule does not apply. Every other rule — deletes, git — judges the text as ever.
+    const mangled = p.tool_name === 'Bash' && !p.tool_input.script_file ? heredocTrouble(p.tool_input.command || '') : '';
     if (mangled) return JSON.stringify({ hookSpecificOutput: {
       hookEventName: 'PreToolUse', permissionDecision: 'deny',
       permissionDecisionReason: mangled === 'doubled' ? HEREDOC_REASON_DOUBLED : HEREDOC_REASON_UNQUOTED } });

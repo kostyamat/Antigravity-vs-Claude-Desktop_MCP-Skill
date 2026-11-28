@@ -12,6 +12,7 @@ const unquoted = 'cat > x.sh <<EOF' + nl + 'echo ' + bs + '$HOME' + nl + 'EOF';
 const plain = 'git commit -q -F - <<EOF' + nl + 'docs: plain message' + nl + 'EOF';
 const claude = cmd => JSON.parse(main(JSON.stringify({ tool_name: 'Bash', tool_input: { command: cmd } })) || '{}');
 const denied = cmd => (claude(cmd).hookSpecificOutput || {}).permissionDecision === 'deny';
+const asFile = cmd => JSON.parse(main(JSON.stringify({ tool_name: 'Bash', tool_input: { command: cmd, script_file: true } })) || '{}');
 let n = 0;
 const ok = (cond, name) => { assert.ok(cond, name); n++; };
 
@@ -26,6 +27,10 @@ ok(heredocTrouble("cat <<'A'" + nl + 'x' + nl + 'A' + nl + 'cat <<B' + nl + bs +
 ok(!denied(quotedSingle), 'a safe quoted heredoc runs');
 ok(denied(quotedDoubled) && /doubled backslash/.test(claude(quotedDoubled).hookSpecificOutput.permissionDecisionReason), 'refused, with the reason');
 ok(denied(unquoted) && /quote the delimiter/.test(claude(unquoted).hookSpecificOutput.permissionDecisionReason), 'refused, told to quote');
+ok(!(asFile(quotedDoubled).hookSpecificOutput || {}).permissionDecision, 'a script that goes into a file: its heredoc is no trouble');
+ok((asFile('rm -rf /tmp/x' + nl + quotedSingle).hookSpecificOutput || {}).permissionDecision === 'deny', 'but a recursive delete in that file is still refused');
+ok((asFile('git reset --hard HEAD' + nl + 'ls').hookSpecificOutput || {}).permissionDecision === 'deny', 'and so is git reset --hard on a later line');
+ok(!(asFile('ls -la' + nl + 'git status' + nl + 'grep -rn foo src | head').hookSpecificOutput || {}).permissionDecision, 'an ordinary multi-line script passes');
 ok(main(JSON.stringify({ tool_name: 'Bash', tool_input: { command: plain } })) === '', 'a commit message runs');
 ok(main(JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: quotedDoubled } })) === '', 'Bash only');
 
@@ -39,4 +44,4 @@ ok(/file-writing tool/.test(gemini(viaWsl).reason));
 ok(gemini(plain).decision === 'ask', 'a heredoc without a backslash is not refused');
 ok(gemini("@'" + nl + 'C:' + bs + 'repos' + nl + "'@ | Set-Content x.txt").decision === 'ask', 'a PowerShell here-string keeps its backslashes');
 ok(gemini('git status').decision === 'ask');
-console.log('ok ' + n + '/18');
+console.log('ok ' + n + '/' + n);
