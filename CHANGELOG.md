@@ -10,6 +10,23 @@ never overwritten.
 
 ## Unreleased
 
+**A lead watches and stops its helpers itself.** `set_helper({ quota: true })`: the Antigravity quota per pool, when it resets, the pace and
+the minutes to the 5 % floor, and the lead's helpers with their state; `set_helper({ helper, stop: true, why })` is the application's own
+Stop (`CancelCascadeInvocation`), `set_helper({ helper, resume: true })` sets the helper going where it stopped. The status line of the
+Claude mod shows `Gemini 27% ~55m`. The board no longer messages leads about it (`quotaTellsLeads`, off) and stops helpers by itself only
+at the floor, with a real Stop before the message.
+
+**Plans.** The Settings tab chooses the leads' Claude plan (Pro, Max 5x, Max 20x) and the helpers' Antigravity plan (Pro, Ultra, estimated at
+4× Pro). Warning and stop lines count in Pro-equivalent per cent: on Max 20x a week still warns at 2 % and stops at 1 %, on Pro at 40 % and 20 %.
+
+**The courier, said honestly.** It reaches only live sessions: a window that has not run since the client restarted is not among them (11 of 11
+real attempts: «not found»). Its failure line now tells the sender how to wake such a window — `mcp__ccd_session_mgmt__send_message` by the
+window's id — and the ring hint in `post_message` says the same.
+
+**Mods for every machine.** The installer's step [4f/8] installs the Claude mod once for every session of the account. The mod holds back the MCP
+servers listed on the Settings tab (`heldMcpServers`; the `use` tool loads one on demand) and puts project knowledge topics (a frontmatter in
+`.agents/*.md`) into a conversation when a tool touches what they name.
+
 **The command guard knows a script that goes into a file.** A week of sessions on this machine showed 227
 refusals by the guard, 74 % of them one rule: a heredoc with a backslash in a Bash command line, which the
 harness mangles. A caller that puts the text into a file and runs that file (the machine mod's `sh` tool) now

@@ -215,6 +215,17 @@ to its helper (an Antigravity window): research, adb, logs, clicking through a U
   that helper is answered on; `post_message` with `kind` / `effort` / `model` does it for one task only.
   A message on a chosen model waits until the helper is free: sent while it works, Antigravity would run it
   on the helper's own model.
+- **Your helpers' quota is yours to watch; the bridge does not push it** (owner, 28.11). `set_helper({ quota: true })` gives what is left
+  per pool, when it resets, the pace it is spent at and the minutes to the 5 % floor, and your helpers with their state; the Claude mod's
+  status line shows the same at a glance. Before a big task weigh it against the pace. Stop your helper while the owner can still switch
+  the account: `set_helper({ helper, stop: true, why })` (the application's own Stop; it keeps its context), and
+  `set_helper({ helper, resume: true })` sets it going again where it stopped — it is told to continue, not restart. The bridge itself
+  stops helpers only at the floor. Which plan the leads and the helpers are on is chosen on the board's Settings tab: the warning lines
+  are counted in Pro-equivalent per cent.
+- **Waking and putting a session to sleep** (a lead may; no one's word is needed beyond the owner's standing permission for these tools):
+  a Claude window, by its board id — `mcp__ccd_session_mgmt__send_message({ session_id: "local_…", message })` wakes it, also one that
+  has not run since the client restarted; `mcp__ccd_session_mgmt__stop_session` ends its turn. (`SendMessage` by title reaches only
+  live sessions.) An Antigravity helper: `post_message` wakes it, `set_helper({ helper, stop: true })` stops it.
 - `set_helper({ helper, release: true })` ends a pair. A helper cannot be taken from its lead.
 - **A helper whose work is done is deleted, not kept.** `set_helper({ helper, release: true, delete: true })`
   deletes its Antigravity conversation for good; the board ends the pair and archives its room (a zip with the

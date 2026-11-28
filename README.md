@@ -187,6 +187,12 @@ The board at `http://127.0.0.1:8787` shows one conversation at a time.
   session of a Claude account: a status line (unread mail for that window, stands, quota), a toast for new mail
   and a `/board` pane. It asks the board for a few hundred bytes every 20 seconds and writes nothing. Install
   once at user scope; see `claude-mod/README.md`.
+* **Leads watch their helpers' quota themselves.** `set_helper({quota: true})` shows what is left of the Antigravity quota, the pace it is
+  spent at and the minutes to the 5 % floor; the Claude mod's status line shows the same. A lead stops its helper
+  (`set_helper({helper, stop: true})`, the application's own Stop) while the owner can still switch the account, and resumes it
+  where it stopped. The board no longer messages leads about it (setting on the Settings tab) and stops helpers by itself only at the
+  floor. The plans of the leads (Pro / Max 5x / Max 20x) and of the helpers (Pro / Ultra) are chosen on the Settings tab: warnings
+  count in Pro-equivalent per cent, so 1 % of a large plan does not frighten anybody and a Pro plan is stopped in time.
 * **Settings tab.** Your name on the board, how long a session counts as active, how many helpers a lead may
   keep, the largest file between machines, and whether other machines can reach this board: each with what it does
   and its default, saved the moment it is changed, with a button back to the default. `bridge_config.json` is
@@ -563,6 +569,11 @@ MIT.
   Claude: рядок стану (непрочитане цього вікна, стенди, квота), спливаюче повідомлення про нову пошту і панель
   `/board`. Він кожні 20 секунд бере з дошки кілька сотень байтів і нічого не пише. Ставиться один раз на рівні
   користувача; див. `claude-mod/README.uk.md`.
+* **Ліди самі стежать за квотою своїх помічників.** `set_helper({quota: true})` показує залишок квоти Antigravity, темп витрати і хвилини
+  до межі 5 %; те саме — у рядку стану Claude-моду. Лід зупиняє помічника (`set_helper({helper, stop: true})`, власний Stop застосунку),
+  поки ти ще можеш перемкнути акаунт, і відновлює його з того місця, де він став. Міст більше не пише лідам про це (налаштування на
+  вкладці «Settings») і зупиняє помічників сам лише на межі. Плани лідів (Pro / Max 5x / Max 20x) і помічників (Pro / Ultra) обираються
+  на вкладці «Settings»: попередження рахуються у відсотках еквівалента Pro, тож 1 % великого плану нікого не лякає, а Pro зупиняється вчасно.
 * **Вкладка «Settings».** Твоє ім'я на дошці, скільки сесія вважається активною, скільки помічників може тримати
   лід, найбільший файл між машинами і чи можуть інші машини дістатися до цієї дошки: кожне з поясненням і значенням
   за замовчуванням, зберігається одразу при зміні, з кнопкою повернення до стандартного. `bridge_config.json`
