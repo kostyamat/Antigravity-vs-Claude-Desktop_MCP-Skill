@@ -8,7 +8,7 @@ never overwritten.
 
 ---
 
-## Unreleased
+## v2.8.18 — 2026-11-28
 
 **The save step is yours to set, and you are told which session saves.** Setting `contextSaveAt` (90 % by default, 0 switches it off): at that fill, and again at 94 %, the Stop hook holds a Claude session once until it rewrites its slice, puts findings in their places, commits, writes where it stopped and the exact next step, and says it is ready for the compaction. Each step also leaves a quiet message for you in the supervisor's room: which project, how full (no window, no sound). It replaces the earlier steps at 80, 88 and 94 %.
 
