@@ -33,7 +33,9 @@ const CLAUDE_AHEAD_MIN = 20;   // at the pace measured, would the stop come with
 // stops anyone — the other models still work — the owner is only told.
 // Owner 27.11.2026: quota is no concern of the sessions until 1 % is left — the weekly
 // limit warns at 2 % and stops at 1 %, never sooner (at 3 % it stopped working sessions).
-const WEEK_WARN_LEFT = 2, WEEK_STOP_LEFT = 1;
+// Pro-equivalent per cent (owner 28.11.2026: «on Ultra 1 % is about 20 % of Pro»): the plan chosen on the Settings tab scales what is
+// left, so 2 % / 1 % of a Max 20x week are the 40 / 20 below, and a Pro week is warned at 40 % and stopped at 20 %.
+const WEEK_WARN_LEFT = 40, WEEK_STOP_LEFT = 20;
 const WEEK_AHEAD_WARN_MIN = 120, WEEK_AHEAD_STOP_MIN = 30;   // at the pace: empty within this
 const MODEL_TELL_LEFT = 5;
 // A lead is told how much Antigravity quota its helper has: once when the warning comes, and at
@@ -60,15 +62,19 @@ const RESUME_WORD = rx(['resume', 'continue'].concat(words('resume')), true);
 const ONLY_GEMINI = rx(['gemini', 'antigravity', 'helper'].concat(words('gemini')));
 const ONLY_CLAUDE = rx(['claude', 'lead'].concat(words('claude')));
 
-function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, claude, config, save, isHuman }) {
+function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, claude, config, save, isHuman, plan }) {
+  // How many times larger than Pro the plan of `kind` ('claude' leads, 'antigravity' helpers) is.
+  const factor = kind => {
+    try { const f = plan && plan[kind] ? plan[kind]() : require('./settings').planFactor(kind); return f > 0 ? f : 1; } catch (_) { return 1; }
+  };
   const pctLeft = f => Math.round(f * 100);
   const mask = acc => String(acc || '').replace(/^(.{2})[^@]*(@.*)$/, '$1…$2');
   const short = id => String(id || '').slice(0, 8);
 
   function level(left, rate) {
-    const r = rate || 0;
-    if (left <= STOP_LEFT || left - r * GEMINI_AHEAD_STOP_MIN <= 5) return 2;
-    return left <= WARN_LEFT || left - r * GEMINI_AHEAD_WARN_MIN <= STOP_LEFT ? 1 : 0;
+    const r = rate || 0, f = factor('antigravity');
+    if (left * f <= STOP_LEFT || left - r * GEMINI_AHEAD_STOP_MIN <= 5) return 2;      // the last 5 % is a floor for every plan
+    return left * f <= WARN_LEFT || left - r * GEMINI_AHEAD_WARN_MIN <= STOP_LEFT / f ? 1 : 0;
   }
   // Per cent a minute the Antigravity quota went down since the last reading of the same account
   // and reset; the reading is kept for the next one.
@@ -94,11 +100,12 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
   }
   function claudeLevel(w) {
     const kind = limitKind(w.label);
-    if (kind === 'model') return w.left <= MODEL_TELL_LEFT ? 1 : 0;   // told, never stopped
-    // Claude's weekly limit: the pace may warn, but only 1 % stops (owner 27.11: nothing before 1 %).
-    if (kind === 'weekly') return w.left <= WEEK_STOP_LEFT ? 2 : Math.min(weekLevel(w.left, w.rate), 1);
-    if (w.left <= CLAUDE_STOP_LEFT) return 2;
-    return w.left <= CLAUDE_WARN_LEFT || w.left - (w.rate || 0) * CLAUDE_AHEAD_MIN <= CLAUDE_STOP_LEFT ? 1 : 0;
+    const f = factor('claude'), left = w.left * f, rate = (w.rate || 0) * f;      // Pro-equivalent per cent
+    if (kind === 'model') return left <= MODEL_TELL_LEFT ? 1 : 0;   // told, never stopped
+    // Claude's weekly limit: the pace may warn, but only the bottom stops (owner 27.11: nothing before 1 % of Max 20x = 20 Pro-equivalent).
+    if (kind === 'weekly') return left <= WEEK_STOP_LEFT ? 2 : Math.min(weekLevel(left, rate), 1);
+    if (left <= CLAUDE_STOP_LEFT) return 2;
+    return left <= CLAUDE_WARN_LEFT || left - rate * CLAUDE_AHEAD_MIN <= CLAUDE_STOP_LEFT ? 1 : 0;
   }
   // The limit that matters now: the highest level, the least left among equals.
   function claudeTop(a) {

@@ -105,7 +105,8 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
     const gemini = { read: async () => ({ account: ['owner', 'example.org'].join('@'), pools: [pool] }), remember: () => ({}),
                      alternatives: () => [], poolName: p => p.labels.join(', ') };
     let claudeNow = [];
-    const watch = createQuotaWatch({ bridgeDb, cardsLib, router, gemini, claude: { read: () => claudeNow },
+    let planClaude = 1;   // how many times larger than Pro the leads' plan is (settings.js PLANS)
+    const watch = createQuotaWatch({ plan: { claude: () => planClaude, antigravity: () => 1 }, bridgeDb, cardsLib, router, gemini, claude: { read: () => claudeNow },
       say: m => { said.push(m); return said.length; }, alert: { t: alertLib.t, when: () => 'soon', show: (h, l) => { shown.push({ h, l }); return ''; } },
       config: () => cfg, save: p => { cfg = Object.assign({}, cfg, p); return cfg; }, isHuman: s => /^human/.test(s) });
     const to = who => said.filter(m => m.toSession === who);
@@ -193,8 +194,14 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       assert.strictEqual(limitKind('You hit your weekly limit'), 'weekly');
       assert.strictEqual(limitKind('Fable weekly limit reached'), 'model');
       const wk = left => watch.claudeLevel({ label: 'Weekly · all models', left, rate: 0 });
+      planClaude = 20;     // the owner's plan, Max 20x: 1 % of it is about 20 % of Pro
       assert.deepStrictEqual([wk(21), wk(8), wk(3), wk(2), wk(1)], [0, 0, 0, 1, 2], '21 % of a week is plenty (owner, 20.11); nothing before 1 % but a warning at 2 % (owner, 27.11)');
       assert.strictEqual(watch.claudeLevel({ label: 'Weekly · all models', left: 15, rate: 0.6 }), 1, '15 - 0.6*30 < 0: empty within half an hour — warned, but only 1 % stops (owner, 27.11)');
+      planClaude = 1;      // a Pro plan: the same lines in Pro-equivalent per cent, so 20 % is the bottom
+      assert.deepStrictEqual([wk(60), wk(30), wk(20), wk(5)], [0, 1, 2, 2], 'on Pro a week is warned at 40 % and stopped at 20 %');
+      planClaude = 5;      // Max 5x: 4 % of it is 20 Pro-equivalent
+      assert.deepStrictEqual([wk(9), wk(7), wk(4)], [0, 1, 2]);
+      planClaude = 1;
       const fable = left => watch.claudeLevel({ label: 'Weekly · Fable', left, rate: 0 });
       assert.deepStrictEqual([fable(48), fable(5), fable(0)], [0, 1, 1], 'told, never stopped');
     });
@@ -223,7 +230,7 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       let cleared = 0;
       const ex = { at: new Date().toISOString(), why: 'hit your 5-hour limit', resetsAt: soon };
       let now = [{ account: 'acc-1', stale: false, ageMin: 2, worst: null, exhausted: ex }];
-      const w2 = createQuotaWatch({ bridgeDb, cardsLib, router, gemini, claude: { read: () => now, clearExhausted: () => { cleared++; now = []; } },
+      const w2 = createQuotaWatch({ plan: { claude: () => 1, antigravity: () => 1 }, bridgeDb, cardsLib, router, gemini, claude: { read: () => now, clearExhausted: () => { cleared++; now = []; } },
         say: m => { said.push(m); return said.length; }, alert: { t: alertLib.t, when: () => 'soon', show: () => '' },
         config: () => cfg, save: p => { cfg = Object.assign({}, cfg, p); return cfg; }, isHuman: s => /^human/.test(s) });
       await w2.tick('supervisor');
@@ -253,10 +260,12 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       assert.strictEqual(said.length, 0);
     });
     await t('weekly 21 % and Fable 48 % (the owner\'s screen, 20.11): nobody is told anything', async () => {
+      planClaude = 20;
       said.length = 0; shown.length = 0; cfg.quotaLevel = {};
       const ws = [{ label: 'Weekly · all models', left: 21, rate: 0, resetsAt: '' }, { label: 'Weekly · Fable', left: 48, rate: 0, resetsAt: '' }];
       claudeNow = [{ account: 'acc-1', stale: false, ageMin: 2, windows: ws, worst: ws[0] }];
       await watch.tick('supervisor');
+      planClaude = 1;
       assert.strictEqual(said.length + shown.length, 0);
     });
     await t('Fable running out: the owner is told once, no lead is stopped', async () => {
@@ -273,7 +282,7 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       const low = { remaining: 0.05, reset: 'R1', labels: ['Claude Opus'], stale: false };
       const roomy = { remaining: 0.8, reset: 'R1b', labels: ['Gemini Flash'], stale: false };
       const g2 = { read: async () => ({ account: 'a@b', pools: [low, roomy] }), remember: () => ({}), alternatives: () => [], poolName: p => p.labels.join(', ') };
-      const w3 = createQuotaWatch({ bridgeDb, cardsLib, router, gemini: g2, claude: { read: () => [] },
+      const w3 = createQuotaWatch({ plan: { claude: () => 1, antigravity: () => 1 }, bridgeDb, cardsLib, router, gemini: g2, claude: { read: () => [] },
         say: m => { said.push(m); return said.length; }, alert: { t: alertLib.t, when: () => 'soon', show: (h, l) => { shown.push({ h, l }); return ''; } },
         config: () => cfg, save: p => { cfg = Object.assign({}, cfg, p); return cfg; }, isHuman: s => /^human/.test(s) });
       const r = await w3.tick('supervisor');
