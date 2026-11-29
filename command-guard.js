@@ -32,6 +32,11 @@ const RULES = [
   { label: 'git commit --no-verify', test: g => g.sub === 'commit' && (g.has('--no-verify') || g.flag('n')) },
   { label: 'git filter-branch / filter-repo', test: g => g.sub === 'filter-branch' || g.sub === 'filter-repo' },
   { label: 'git update-ref -d', test: g => g.sub === 'update-ref' && g.flag('d') },
+  // A forced worktree removal deletes the folder recursively and follows junctions out of it:
+  // on 29.11.2026 it emptied a main tree's build output (134 builds) through a junction.
+  // Without --force git refuses a worktree that holds anything untracked, which is the safe form.
+  { label: 'git worktree remove --force (it deletes through junctions; remove the links first, then run it without --force)',
+    test: g => g.sub === 'worktree' && g.args[0] === 'remove' && (g.has('--force') || g.flag('f')) },
   // Recursive delete, with or without -f: that is how a project directory goes.
   { label: 'rm -r / rm -rf (recursive delete)', test: c => c.cmd === 'rm' && c.posixRecursive },
   { label: 'Remove-Item -Recurse', test: c => ['remove-item', 'ri', 'rm', 'rmdir', 'del', 'erase', 'rd'].includes(c.cmd) && c.args.some(a => /^-r(e(c(u(r(s(e)?)?)?)?)?)?$/i.test(a)) && c.isPowerShellish },
