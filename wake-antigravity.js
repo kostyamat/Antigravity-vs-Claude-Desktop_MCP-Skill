@@ -33,9 +33,20 @@ function modelFor(convId, rec) {
   return null;
 }
 
+// A helper that Antigravity does not know: the sender is told (helper-missing.js), the sweep ends a deleted one's pair.
+function missing(convId, rec) {
+  return why => {
+    try {
+      const m = require('./helper-missing');
+      m.report(convId, rec, why, { bridgeDb: require('./bridge-db'), gone: id => require('./antigravity-gone').gone(id) });
+    } catch (_) {}
+  };
+}
+
 function deliver(convId, prompt, where, rec) {
   const want = modelFor(convId, rec);
-  if (!want) return antigravity.send(convId, prompt, where);
+  const onMissing = missing(convId, rec);
+  if (!want) return antigravity.send(convId, prompt, where, onMissing);
   const models = require('./helper-models');
   models.catalogue().then(list => {
     // An effort alone keeps the helper's family: its standing model, else the one it began on.
@@ -46,10 +57,10 @@ function deliver(convId, prompt, where, rec) {
     }
     const r = models.resolve(list, w);
     if (r.error) throw new Error(r.error);
-    return antigravity.sendAs(convId, prompt, r.model.name, { where, waitMs });
+    return antigravity.sendAs(convId, prompt, r.model.name, { where, waitMs, onMissing });
   }).catch(e => {
     try { fs.appendFileSync(path.join(SCRIPTS_DIR, 'bridge_mcp.log'), `${new Date().toISOString()} wakeAntigravity: #${rec.id} on ${JSON.stringify(want)} - ${e.message}; delivered on its own model\n`); } catch (_) {}
-    antigravity.send(convId, prompt, where);
+    antigravity.send(convId, prompt, where, onMissing);
   });
 }
 

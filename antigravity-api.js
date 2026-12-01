@@ -71,7 +71,7 @@ function locate() {
 
 // Deliver a message into a conversation. Fire and forget: the conversation
 // answers on the board, not here.
-function send(conversationId, text, where) {
+function send(conversationId, text, where, onFail) {
   const at = where || locate();
   const child = spawn(at.exe, ['agentapi', 'send-message', conversationId, text], { env: at.env, windowsHide: true, stdio: 'ignore' });
   // Still fire and forget, but a refused delivery leaves a line instead of vanishing.
@@ -80,6 +80,7 @@ function send(conversationId, text, where) {
       fs.appendFileSync(path.join(__dirname, 'bridge_mcp.log'),
         `${new Date().toISOString()} agentapi send-message ${conversationId} exited ${code}` + '\n');
     } catch (_) {}
+    if (code && onFail) try { onFail('agentapi send-message exited ' + code); } catch (_) {}
   });
   child.on('error', () => {});
   child.unref();
@@ -142,8 +143,15 @@ function sendAs(conversationId, text, modelName, opts) {
       await rpc(at, 'SendUserCascadeMessage', { cascadeId: conversationId, items: [{ text }],
         cascadeConfig: { plannerConfig: { requestedModel: { model: modelName } } } });
     } catch (e) {
+      // The application does not know this conversation (deleted, or on the other account): asking again the plain way would
+      // get the same answer. Say so to whoever sent it (helper-missing.js) instead of retrying into the same wall.
+      if (/answered 404|not_found|trajectory not found/i.test(String(e.message))) {
+        log(`not delivered: ${e.message.slice(0, 120)}`);
+        if (o.onMissing) try { o.onMissing(e.message); } catch (_) {}
+        return;
+      }
       log(`${modelName} refused (${e.message}): delivered on its own model`);
-      send(conversationId, text, at);
+      send(conversationId, text, at, o.onMissing);
     }
   };
   const next = (queues.get(conversationId) || Promise.resolve()).then(run, run);

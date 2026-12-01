@@ -116,12 +116,20 @@ a quote is not in the parent — never paraphrase inside `> `.
   only through that window's own hooks, and a window that has had no turn since its client restarted has
   none: your message sits unread until the owner opens it. Claude Code reaches such windows itself. When
   you are a Claude session and you write to another Claude window that must act (a task, a question, an
-  answer it waits for), also ring it: `ListAgents` to find it by the title the board shows for it, then
-  `SendMessage({to: "<the name as ListAgents prints it>", message: "Board #<N> in room <room> is for you:
-  read it with get_messages."})`. It reaches idle Claude Desktop windows on this machine and Remote
-  Control sessions on another machine. It is a doorbell, never the message: what you have to say stays on
-  the board, where the owner sees it. A window busy in a turn hears the board anyway — ring only an idle
-  or offline one, once per message. Antigravity windows are not there; the board wakes those.
+  answer it waits for), also ring it. **Two tools, by whether the window is live:**
+  * **Any window, asleep or not: by its id.** `mcp__ccd_session_mgmt__send_message({session_id: "local_…",
+    message: "Board #<N> in room <room> is for you: read it with get_messages."})`. The id is the window's
+    board id (the `local_…` the board shows; `mcp__ccd_session_mgmt__list_sessions` lists every window with
+    `live` and `isRunning`). This is the only call that reaches a window that has not run since its client
+    restarted. The reverse is the same family: `mcp__ccd_session_mgmt__stop_session({session_id})` stops a
+    window's turn and lets it sleep. Neither wakes or stops windows you were not asked about: one id, one call.
+  * **A live window, by title:** `ListAgents`, then `SendMessage({to: "<the name as ListAgents prints it>", …})`.
+    It reaches only windows that are running now: a sleeping one is not on that list (measured 28.11: the board's
+    courier, which rings the same way, found no sleeping window in 11 of 11 attempts). The courier is a convenience
+    for live windows, not a way to wake a sleeping one: do not wait for it.
+  Either is a doorbell, never the message: what you have to say stays on the board, where the owner sees it. A
+  window busy in a turn hears the board anyway — ring only an idle or offline one, once per message. Antigravity
+  windows are not there; the board wakes those (`post_message`), and `set_helper({ helper, stop: true })` stops one.
   A send to an offline window is queued until its machine reconnects; a window in another permission mode
   may hold the ring for its owner's approval. A successful send is not a reading: wait for its answer on
   the board, and do not ring again for the same message.
