@@ -10,6 +10,10 @@ never overwritten.
 
 ## Unreleased
 
+**A helper Antigravity does not know no longer swallows the message.** "Antigravity answered 404: trajectory not found" used to reach the log only: the message was lost, and the retry on the helper's own model asked the same missing conversation. Now the retry is not made, and the sender gets a quiet `fyi` (once per half hour per conversation): the message was not delivered, and why. A deleted conversation is left to the sweep, which ends the pair and tells the lead. A conversation whose folder is still here but which the signed-in Antigravity account does not list is the other-account case, and the note says so and offers `set_helper({ start: true })`.
+
+**The skill says how to wake a sleeping Claude window.** The courier reaches only live windows (11 of 11 attempts found no sleeping one). A lead rings any window by its id with `mcp__ccd_session_mgmt__send_message` and puts one to sleep with `stop_session`; `ListAgents` and `SendMessage` by title are for live windows.
+
 **A mail address that is a session id is no longer lost.** `post_message({ to: "<session id>" })` used to store the id as the addressee's name: no window is called that, nobody read the message and nobody was told (#13759). An id (a bare UUID or `local_…`) in `to` is now taken as the address, `toSession`; a message that cannot be delivered answers at once why (for instance, no shared room).
 
 **No Flash in Antigravity.** The application now offers only Gemini 4 Hydrogen (Low, Medium, High, XHigh). A request for "flash", and the kinds of work that meant Flash (ui, translate, routine, the supervisor), stand on the cheapest Hydrogen, one effort lower than Flash would have had, and the answer says so. If Flash comes back, it is used again: the list is read from the running application, never written down here.
