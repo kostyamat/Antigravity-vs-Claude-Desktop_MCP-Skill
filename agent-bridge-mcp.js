@@ -1403,6 +1403,7 @@ function doPost(id, a) {
   let toSession = (a.toSession || '').trim();
   let topic = (a.topic || '').trim();
   let replyTo = typeof a.replyTo === 'number' ? a.replyTo : null;   // a helper's answer may be linked to the question below
+  { const fx = require('./address-fix').fixTo(toAgent, toSession); toAgent = fx.toAgent; toSession = fx.toSession; }   // a session id written as the addressee's name is an address (#13759)
 
   if (replyTo) {
     const parent = bridgeDb.getMessageById(replyTo);

@@ -150,5 +150,17 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
   } finally {
     srv.close();
   }
-  console.log(n + '/9 passed');
+  await t('no Flash offered (owner, 29.11: only Hydrogen, four efforts): "flash" and the Flash kinds stand on the cheapest Hydrogen', () => {
+    const only = models.fromConfigs(configs.filter(c => !/flash/i.test(c.label)));
+    const r = w => models.resolve(only, w);
+    assert.strictEqual(r({ kind: 'ui' }).model.id, 'gemini-4-hydrogen-low', 'taps: the least Hydrogen has');
+    assert.strictEqual(r({ kind: 'routine' }).model.id, 'gemini-4-hydrogen-low', 'Flash medium becomes Hydrogen low');
+    assert.strictEqual(r({ kind: 'translate' }).model.id, 'gemini-4-hydrogen-low');
+    assert.strictEqual(r({ model: 'flash' }).model.id, 'gemini-4-hydrogen-low');
+    assert.strictEqual(r({ model: 'flash', effort: 'high' }).model.id, 'gemini-4-hydrogen-high', 'an effort that is named is kept');
+    assert.match(r({ kind: 'routine' }).note, /Flash is not offered now/);
+    assert.strictEqual(r({ kind: 'code' }).note, undefined, 'a Hydrogen kind has nothing to explain');
+    assert.strictEqual(models.resolve(models.fromConfigs([]), { model: 'flash' }).error.slice(0, 20), 'no usable model "fla', 'no list at all: still an error');
+  });
+  console.log(n + '/10 passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

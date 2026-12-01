@@ -24,7 +24,7 @@ const SCHEMA = [
   { key: 'courier', type: 'bool', def: true,
     label: 'Courier rings sessions that cannot hear', help: 'After Claude Desktop restarts, no session hears the board until it has a turn. The courier (a one-off Claude on Haiku, low effort) rings a session for a message addressed to it, or to its project if it is active. It sees ids and names only.' },
   { key: 'supervisorEffort', type: 'choice', def: 'low', options: ['minimal', 'low', 'medium', 'high'],
-    label: 'Supervisor effort (Gemini Flash)', help: 'The board supervisor in Antigravity runs on Flash at this effort: describing pictures, rescue notes, catch-ups, answering you in its room.' },
+    label: 'Supervisor effort (Gemini)', help: 'The board supervisor in Antigravity runs on the cheapest Gemini model offered (Flash while it is offered, else Hydrogen) at this effort: describing pictures, rescue notes, catch-ups, answering you in its room.' },
   { key: 'claudePlan', type: 'choice', def: 'pro', options: ['pro', 'max5', 'max20'],
     label: 'Claude plan of your leads', help: 'Pro, Max 5x or Max 20x. The same per cent of a bigger plan is more work: 1 % of Max 20x is about 20 % of Pro. The board warns and stops leads by what is left in Pro-equivalent per cent, so a lead on Max 20x is not frightened at 3 % and one on Pro is stopped in time.' },
   { key: 'antigravityPlan', type: 'choice', def: 'pro', options: ['pro', 'ultra'],

@@ -76,17 +76,29 @@ function resolve(list, want) {
   const exact = list.find(m => m.id.toLowerCase() === asked);
   if (exact && !w.effort) return { model: exact };
   const fam = exact ? exact.family : asked;
-  const mine = list.filter(m => m.family === fam || m.family.split(/\s+/).includes(fam) || m.family.endsWith(' ' + fam));
+  const inFamily = f => list.filter(m => m.family === f || m.family.split(/\s+/).includes(f) || m.family.endsWith(' ' + f));
+  let mine = inFamily(fam);
+  // "flash" means the cheap family. Antigravity no longer offers Flash (owner, 29.11.2026: only Hydrogen, four efforts): the cheapest
+  // Hydrogen is then what "flash" asks for, at one effort lower than Flash would have had (medium → low), and the answer says so.
+  let stood = '';
+  if (!mine.length && fam === 'flash') {
+    mine = inFamily('hydrogen');
+    if (mine.length) {
+      stood = 'Flash is not offered now: the cheapest Hydrogen stands in for it.';
+      if (!effort || effort === 'medium') effort = 'low';
+    }
+  }
   if (!mine.length) return { error: `no usable model "${asked}" in Antigravity now — ${families(list)}` };
   const fams = [...new Set(mine.map(m => m.family))];
   if (fams.length > 1) return { error: `"${asked}" names several models (${fams.join(', ')}) — name one` };
   const ranked = mine.filter(m => m.effort).sort((a, b) => EFFORTS.indexOf(a.effort) - EFFORTS.indexOf(b.effort));
   if (!ranked.length) return { model: mine[0] };
   if (!effort) effort = ranked.some(m => m.effort === 'medium') ? 'medium' : ranked[0].effort;
-  if (effort === 'minimal') return { model: ranked[0] };
+  const note = stood ? { note: stood } : {};
+  if (effort === 'minimal') return Object.assign({ model: ranked[0] }, note);
   const at = EFFORTS.indexOf(effort);
   const below = ranked.filter(m => EFFORTS.indexOf(m.effort) <= at);
-  return { model: below.length ? below[below.length - 1] : ranked[0] };
+  return Object.assign({ model: below.length ? below[below.length - 1] : ranked[0] }, note);
 }
 
 // One line per family, efforts in order, quota left where the application gives it.
