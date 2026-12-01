@@ -8,7 +8,7 @@ never overwritten.
 
 ---
 
-## Unreleased
+## v2.8.19 — 2026-12-01
 
 **A helper Antigravity does not know no longer swallows the message.** "Antigravity answered 404: trajectory not found" used to reach the log only: the message was lost, and the retry on the helper's own model asked the same missing conversation. Now the retry is not made, and the sender gets a quiet `fyi` (once per half hour per conversation): the message was not delivered, and why. A deleted conversation is left to the sweep, which ends the pair and tells the lead. A conversation whose folder is still here but which the signed-in Antigravity account does not list is the other-account case, and the note says so and offers `set_helper({ start: true })`.
 
