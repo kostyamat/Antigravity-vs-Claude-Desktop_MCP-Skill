@@ -8,6 +8,12 @@ never overwritten.
 
 ---
 
+## Unreleased
+
+**A mail address that is a session id is no longer lost.** `post_message({ to: "<session id>" })` used to store the id as the addressee's name: no window is called that, nobody read the message and nobody was told (#13759). An id (a bare UUID or `local_…`) in `to` is now taken as the address, `toSession`; a message that cannot be delivered answers at once why (for instance, no shared room).
+
+**No Flash in Antigravity.** The application now offers only Gemini 4 Hydrogen (Low, Medium, High, XHigh). A request for "flash", and the kinds of work that meant Flash (ui, translate, routine, the supervisor), stand on the cheapest Hydrogen, one effort lower than Flash would have had, and the answer says so. If Flash comes back, it is used again: the list is read from the running application, never written down here.
+
 ## v2.8.18 — 2026-11-28
 
 **The save step is yours to set, and you are told which session saves.** Setting `contextSaveAt` (90 % by default, 0 switches it off): at that fill, and again at 94 %, the Stop hook holds a Claude session once until it rewrites its slice, puts findings in their places, commits, writes where it stopped and the exact next step, and says it is ready for the compaction. Each step also leaves a quiet message for you in the supervisor's room: which project, how full (no window, no sound). It replaces the earlier steps at 80, 88 and 94 %.
