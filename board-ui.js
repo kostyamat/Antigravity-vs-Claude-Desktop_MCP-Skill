@@ -39,6 +39,17 @@ const roomSearch = require('./room-search').createRoomSearch({ bridgeDb, router,
 const argonRoom = require('./argon-room').createArgonRoom({ bridgeDb, home: path.resolve(__dirname), post: d => apiPost(d) });
 const agQuota = require('./antigravity-quota');
 let quotaSeen = { at: 0, value: null };
+
+// The Antigravity quota, from the application itself, kept a minute. Read by the board page AND by the Claude mod's status line
+// (/api/mod/summary): before, only the page refreshed it, so with the page closed the status line showed the figure of the last
+// time anybody looked (owner, 4.12.2026: 82 % shown, 31 % in Antigravity; the 82 belonged to a quota window that had reset hours before).
+// A cached answer whose pools reset in the past is never served: it belongs to a window that is over.
+const quotaStale = v => require('./mod-summary').staleQuota(v);
+function freshQuota() {
+  if (Date.now() - quotaSeen.at < 60000 && quotaSeen.value && !quotaStale(quotaSeen.value)) return Promise.resolve(quotaSeen.value);
+  return agQuota.read().then(q => ({ account: q.account, pools: q.pools, unmetered: q.unmetered }), e => ({ error: e.message }))
+    .then(v => { quotaSeen = { at: Date.now(), value: v }; return v; });
+}
 const updater = require('./updater').createUpdater({ home: path.resolve(__dirname), bridgeDb, dbBackup });
 // The build this process was started from; the installer asks for it to know
 // whether the running dashboard is the code on disk.
@@ -614,12 +625,18 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url.startsWith('/api/mod/summary')) {
     let win = '';
     try { win = new URL(req.url, 'http://x').searchParams.get('window') || ''; } catch (_) {}
-    let body;
-    try {
-      body = require('./mod-summary').summary({ bridgeDb, router, mailbox: require('./mailbox').createMailbox(bridgeDb, router),
-        listening: require('./listening').listening, settings: require('./settings'), quota: quotaSeen && quotaSeen.value }, win);
-    } catch (e) { return send(res, 500, 'application/json; charset=utf-8', JSON.stringify({ error: e.message })); }
-    return send(res, 200, 'application/json; charset=utf-8', JSON.stringify(body));
+    // The quota is asked for, not only read from what the page happened to cache: a status line must not show a stale figure.
+    // A slow or silent application costs the status line its quota entry, never the whole summary.
+    const quotaOrNull = Promise.race([freshQuota(), new Promise(r => setTimeout(() => r(null), 4000))]).catch(() => null);
+    quotaOrNull.then(quota => {
+      let body;
+      try {
+        body = require('./mod-summary').summary({ bridgeDb, router, mailbox: require('./mailbox').createMailbox(bridgeDb, router),
+          listening: require('./listening').listening, settings: require('./settings'), quota: quota && !quota.error && !quotaStale(quota) ? quota : null }, win);
+      } catch (e) { return send(res, 500, 'application/json; charset=utf-8', JSON.stringify({ error: e.message })); }
+      return send(res, 200, 'application/json; charset=utf-8', JSON.stringify(body));
+    });
+    return;
   }
   if (req.url === '/api/settings' && req.method === 'GET') return send(res, 200, 'application/json; charset=utf-8', JSON.stringify(require('./settings').list()));
   if (req.url === '/api/settings' && req.method === 'POST') {
@@ -634,10 +651,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (req.method === 'GET' && req.url === '/api/quota') {
-    const answer = v => send(res, 200, 'application/json; charset=utf-8', JSON.stringify(v));
-    if (Date.now() - quotaSeen.at < 60000 && quotaSeen.value) return answer(quotaSeen.value);
-    agQuota.read().then(q => ({ account: q.account, pools: q.pools, unmetered: q.unmetered }), e => ({ error: e.message }))
-      .then(v => { quotaSeen = { at: Date.now(), value: v }; answer(v); });
+    freshQuota().then(v => send(res, 200, 'application/json; charset=utf-8', JSON.stringify(v)));
     return;
   }
   if (req.method === 'GET' && req.url === '/api/receipts') {

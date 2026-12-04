@@ -17,6 +17,14 @@ const heldList = text => String(text || '').split(/[,\n]/).map(x => x.trim()).fi
 
 // deps: { bridgeDb, router, mailbox, listening, settings, quota }. quota: the last /api/quota answer or null.
 // win: the window asking (local_…), or ''.
+// A quota answer is stale when a pool of it was due to reset in the past: it describes a window that is over (owner, 4.12.2026: the
+// status line showed 82 % from such an answer while Antigravity said 31 %). An answer with no pools (an error) is not usable either.
+function staleQuota(q, now) {
+  if (!q || !Array.isArray(q.pools)) return true;
+  const t = now === undefined ? Date.now() : now;
+  return q.pools.some(p => p && p.reset && Date.parse(p.reset) < t);
+}
+
 function summary(deps, win) {
   const { bridgeDb, router, mailbox, listening } = deps;
   const out = { at: new Date().toISOString(), paused: false, window: null, stands: [], helpers: 0, courier: { lastHour: 0, failed: 0 }, quota: null, hold: [] };
@@ -55,7 +63,7 @@ function summary(deps, win) {
 
   // The lowest Gemini pool of the signed-in Antigravity account, from the answer /api/quota already holds.
   try {
-    const pools = (deps.quota && deps.quota.pools) || [];
+    const pools = deps.quota && !staleQuota(deps.quota) ? deps.quota.pools : [];
     const gem = pools.filter(p => (p.labels || []).some(l => /^Gemini/i.test(l)) && typeof p.remaining === 'number');
     if (gem.length) {
       const low = gem.reduce((a, b) => (b.remaining < a.remaining ? b : a));
@@ -69,4 +77,4 @@ function summary(deps, win) {
   return out;
 }
 
-module.exports = { summary, heldList };
+module.exports = { summary, heldList, staleQuota };

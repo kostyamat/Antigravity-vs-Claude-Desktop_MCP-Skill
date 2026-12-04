@@ -43,3 +43,15 @@ assert.strictEqual(summary(deps, '').window, null, 'no window asked: no window p
 assert.strictEqual(summary(deps, 'not-a-window; DROP').window, null, 'an odd id is not taken');
 void hourAgo;
 console.log('ok 1/1 mod summary');
+
+// A quota answer that belongs to a window that has reset is not shown (owner, 4.12.2026: 82 % in the status line, 31 % in Antigravity).
+{
+  const ms = require('./mod-summary');
+  const now = Date.parse('2026-12-04T05:00:00Z');
+  const gem = (reset, remaining) => ({ pools: [{ remaining, reset, labels: ['Gemini 4 Hydrogen (High)'] }] });
+  assert.strictEqual(ms.staleQuota(gem('2026-12-04T03:58:02Z', 0.82), now), true, 'the reset was an hour ago: that window is over');
+  assert.strictEqual(ms.staleQuota(gem('2026-12-04T08:58:02Z', 0.29), now), false, 'the reset is still ahead');
+  assert.strictEqual(ms.staleQuota({ error: 'no answer' }, now), true);
+  assert.strictEqual(ms.staleQuota(null, now), true);
+  assert.strictEqual(ms.staleQuota({ pools: [{ remaining: 0.5, labels: ['x'] }] }, now), false, 'no reset time given: nothing says it is old');
+}
