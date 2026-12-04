@@ -235,4 +235,11 @@ function remove(conversationId) {
   });
 }
 
-module.exports = { locate, send, sendAs, runState, create, remove, lastModel, cancel };
+// Every conversation the application knows, by id: { status, lastUserInputTime, ... }. One light call (a few kilobytes).
+async function trajectories(where) {
+  const at = where || locate();
+  const j = await rpc(at, 'GetAllCascadeTrajectories', {}, 8000);
+  return j.trajectorySummaries || {};
+}
+
+module.exports = { locate, send, sendAs, runState, create, remove, lastModel, cancel, trajectories };

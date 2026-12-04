@@ -87,12 +87,14 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
     let cfg = { conversation: 'conv-1', room: 'supervisor' };
     const rows = [];                                   // messages the fake database returns
     const active = new Set(['gem-1']);                 // helpers that spoke lately
+    let boardDelivered = false;                          // did the board itself deliver a message to the helper a moment before its last input?
+    let traj = {};                                       // what Antigravity says about its conversations
     const bridgeDb = {
       readHelpers: () => [{ helper: 'gem-1', lead: 'c:/work/app', room: 'r1' }, { helper: 'gem-2', lead: 'c:/work/app', room: 'r2' },
                           { helper: 'gem-3', lead: 'c:/work/app', room: '' }],
       lineOf: id => ({ local_a1: 'c:/work/app', local_a2: 'c:/work/app', local_b1: 'c:/work/b' })[id] || '',
       getDb: () => ({ prepare: sql => ({
-        get: id => (/MAX\(ts\)/.test(sql) ? { t: active.has(id) ? 'now' : null } : null),
+        get: id => (/MAX\(ts\)/.test(sql) ? { t: active.has(id) ? 'now' : null } : /SELECT 1 x/.test(sql) ? (boardDelivered ? { x: 1 } : null) : null),
         all: () => rows.slice() }) })
     };
     const cardsLib = { claudeCardsEverywhere: () => [
@@ -109,8 +111,25 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
     let planClaude = 1;   // how many times larger than Pro the leads' plan is (settings.js PLANS)
     const watch = createQuotaWatch({ tellsLeads: () => tellsLeadsOn, plan: { claude: () => planClaude, antigravity: () => 1 }, bridgeDb, cardsLib, router, gemini, claude: { read: () => claudeNow },
       say: m => { said.push(m); return said.length; }, alert: { t: alertLib.t, when: () => 'soon', show: (h, l) => { shown.push({ h, l }); return ''; } },
-      config: () => cfg, save: p => { cfg = Object.assign({}, cfg, p); return cfg; }, isHuman: s => /^human/.test(s) });
+      config: () => cfg, save: p => { cfg = Object.assign({}, cfg, p); return cfg; }, isHuman: s => /^human/.test(s), trajectories: async () => traj });
     const to = who => said.filter(m => m.toSession === who);
+
+    await t('a helper the owner is talking to himself is not stopped (owner, 4.12: the Stop reached it mid-answer and it never answered)', () => {
+      const ago = min => new Date(Date.now() - min * 60000).toISOString();
+      const h = { helper: 'gem-1' };
+      watch.setTrajectories({ 'gem-1': { lastUserInputTime: ago(2) } });
+      boardDelivered = false;
+      assert.strictEqual(watch.ownerIsTalking(h), true, 'he typed to it two minutes ago, the board sent it nothing: it is his');
+      boardDelivered = true;
+      assert.strictEqual(watch.ownerIsTalking(h), false, 'the board delivered a message to it just before: that input was the board\'s');
+      boardDelivered = false;
+      watch.setTrajectories({ 'gem-1': { lastUserInputTime: ago(30) } });
+      assert.strictEqual(watch.ownerIsTalking(h), false, 'half an hour ago: he is not in the middle of an answer');
+      watch.setTrajectories({});
+      assert.strictEqual(watch.ownerIsTalking(h), false, 'unknown to the application: stopped as before');
+      watch.setTrajectories(null);
+      assert.strictEqual(watch.ownerIsTalking(h), false);
+    });
 
     await t('plenty left: nothing is said and nothing is shown', async () => {
       await watch.tick('supervisor');
@@ -367,7 +386,7 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       fs.utimesSync(slice, old - 600, old - 600);
       assert.ok(rescue.rescueProject(proj, { transcript: tr }).written);
     });
-    console.log(n + '/28 passed');
+    console.log(n + '/29 passed');
   } catch (e) {
     console.error(e);
     process.exitCode = 1;

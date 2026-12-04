@@ -68,7 +68,7 @@ const RESUME_WORD = rx(['resume', 'continue'].concat(words('resume')), true);
 const ONLY_GEMINI = rx(['gemini', 'antigravity', 'helper'].concat(words('gemini')));
 const ONLY_CLAUDE = rx(['claude', 'lead'].concat(words('claude')));
 
-function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, claude, config, save, isHuman, plan, tellsLeads }) {
+function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, claude, config, save, isHuman, plan, tellsLeads, trajectories }) {
   // How many times larger than Pro the plan of `kind` ('claude' leads, 'antigravity' helpers) is.
   const factor = kind => {
     try { const f = plan && plan[kind] ? plan[kind]() : require('./settings').planFactor(kind); return f > 0 ? f : 1; } catch (_) { return 1; }
@@ -76,6 +76,22 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
   const pctLeft = f => Math.round(f * 100);
   const mask = acc => String(acc || '').replace(/^(.{2})[^@]*(@.*)$/, '$1…$2');
   const short = id => String(id || '').slice(0, 8);
+
+  // The conversations Antigravity knows, read once per tick (trajectories()), so that a stop can tell the owner's own typing from the board's.
+  let trajNow = null;
+  const OWNER_TALKING_MIN = 20;
+  function ownerIsTalking(h) {
+    try {
+      const t = trajNow && trajNow[h.helper];
+      if (!t || !t.lastUserInputTime) return false;
+      const at = Date.parse(t.lastUserInputTime);
+      if (!(Date.now() - at < OWNER_TALKING_MIN * 60000)) return false;
+      // The board delivers its own messages as user input too: one sent to this helper within two minutes before is not the owner's.
+      const from = new Date(at - 120000).toISOString(), to = new Date(at + 5000).toISOString();
+      const r = bridgeDb.getDb().prepare("SELECT 1 x FROM messages WHERE to_session = ? AND ts BETWEEN ? AND ? AND from_session NOT LIKE 'human%' LIMIT 1").get(h.helper, from, to);
+      return !r;
+    } catch (_) { return false; }
+  }
 
   function level(left, rate) {
     const r = rate || 0, f = factor('antigravity');
@@ -228,14 +244,20 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
                  : `At ${stopAt} % (sooner at this pace${rate ? ', ' + (Math.round(rate * 10) / 10) + ' % a minute' : ''}) I stop the helpers ` +
                    'and ask you to switch the account.') + (others ? ` Other accounts: ${others}.` : '') });
     } else {
-      const helpers = workingHelpers();
+      // A helper the owner is talking to himself, in its own window, is NOT stopped (owner, 4.12.2026: he asked a helper directly, the
+      // board's Stop reached it in the middle of the answer and it stood still, and never answered him). Only the owner's own input counts:
+      // one the board itself delivered a moment before does not.
+      const working = workingHelpers();
+      const withOwner = working.filter(h => ownerIsTalking(h));
+      const helpers = working.filter(h => !withOwner.includes(h));
       for (const h of helpers) {
         // The application's own Stop first: a helper does not obey a message while it is spending the last of the quota.
         if (!process.env.AGENT_BRIDGE_NO_WAKE) { try { require('./antigravity-api').cancel(h.helper).catch(() => {}); } catch (_) {} }
         say({ to: 'Gemini', toSession: h.helper, room: h.room, status: 'blocked',
           text: `Supervisor, for the owner: the Antigravity quota is at ${left} % — STOP. Finish only the step you are in, commit or save it, ` +
             'post here three lines — the task, what is done, the exact next step — and then wait. Start nothing new and answer no ' +
-            'task until the board tells you the account was switched.' });
+            'task from the board or your lead until the board tells you the account was switched. The owner is different: when he writes ' +
+            'to you in your own window, you always answer him, briefly, and tell him the quota is low.' });
       }
       const paused = Object.assign({}, config().paused || {});
       paused.gemini = { at: new Date().toISOString(), account: q.account, left, helpers, resetsAt: pool.reset || '' };
@@ -250,6 +272,11 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
           'The leads go on working. Switch the Antigravity account if you want the helpers back before the quota refills: I see it ' +
           'and set them going myself (writing "resume" here does it too).' + (others ? ` Other accounts: ${others}.` : '') });
       res.stopped = helpers.length;
+      if (withOwner.length) {
+        say({ to: 'all', toSession: 'human/web', room, status: 'info', priority: 'fyi',
+          text: `Supervisor: not stopped, because you are talking to it yourself: ${withOwner.map(h => `"${h.name}"`).join(', ')}. ` +
+            'The quota is low; its lead has the numbers.' });
+      }
     }
     const no = alert.show(alert.t('head'), lines);
     if (no) res.alertError = no;
@@ -477,6 +504,10 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
   }
 
   async function tick(room, opts) {
+    trajNow = null;
+    if (!process.env.AGENT_BRIDGE_NO_WAKE || trajectories) {
+      try { trajNow = await (trajectories || (() => require('./antigravity-api').trajectories()))(); } catch (_) { trajNow = null; }
+    }
     const out = { at: new Date().toISOString() };
     try { out.resumed = heardResume(room); } catch (e) { out.resumeError = e.message; }
     if (opts && opts.wordsOnly) return out;
@@ -486,7 +517,7 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
     return out;
   }
 
-  return { tick, resume, workingHelpers, workingLeads, level, claudeLevel };
+  return { tick, resume, workingHelpers, workingLeads, level, claudeLevel, ownerIsTalking, setTrajectories: t => { trajNow = t; } };
 }
 
 module.exports = { createQuotaWatch, limitKind, ADVISE_LEFT, WARN_LEFT, STOP_LEFT, CLAUDE_WARN_LEFT, CLAUDE_STOP_LEFT, RESUME_WORD };
