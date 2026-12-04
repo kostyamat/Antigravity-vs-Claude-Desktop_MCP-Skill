@@ -212,10 +212,11 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       assert.strictEqual(watch.level(9, 0), 1);
       assert.strictEqual(watch.level(8, 0), 2);
     });
-    await t('Claude is warned at 25 %, or sooner when the pace would reach the stop within 20 minutes', () => {
+    await t('Claude is warned at 25 % (Pro-equivalent) and never sooner, whatever the pace (owner, 4.12)', () => {
       assert.strictEqual(watch.claudeLevel({ left: 40, rate: 0 }), 0);
       assert.strictEqual(watch.claudeLevel({ left: 24, rate: 0 }), 1);
-      assert.strictEqual(watch.claudeLevel({ left: 40, rate: 1.5 }), 1, '40 - 30 = 10: under the stop within 20 minutes');
+      assert.strictEqual(watch.claudeLevel({ left: 40, rate: 1.5 }), 0, 'a fast pace at 40 % no longer warns: it warned at 8 % of a week and three lines stopped');
+      assert.strictEqual(watch.claudeLevel({ left: 60, rate: 9 }), 0);
       assert.strictEqual(watch.claudeLevel({ left: 12, rate: 0 }), 2);
     });
     await t('a weekly limit is not a session, and one model\'s limit stops nobody', () => {
@@ -228,7 +229,9 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       const wk = left => watch.claudeLevel({ label: 'Weekly · all models', left, rate: 0 });
       planClaude = 20;     // the owner's plan, Max 20x: 1 % of it is about 20 % of Pro
       assert.deepStrictEqual([wk(21), wk(8), wk(3), wk(2), wk(1)], [0, 0, 0, 1, 2], '21 % of a week is plenty (owner, 20.11); nothing before 1 % but a warning at 2 % (owner, 27.11)');
-      assert.strictEqual(watch.claudeLevel({ label: 'Weekly · all models', left: 15, rate: 0.6 }), 1, '15 - 0.6*30 < 0: empty within half an hour — warned, but only 1 % stops (owner, 27.11)');
+      assert.strictEqual(watch.claudeLevel({ label: 'Weekly · all models', left: 15, rate: 0.6 }), 0, '15 % of a Max 20x week is 300 Pro-equivalent: nothing, however fast it fell (owner, 4.12: the pace warned at 8 %)');
+      assert.strictEqual(watch.claudeLevel({ label: 'Weekly · all models', left: 8, rate: 5 }), 0, 'the owner\'s own case: 8 % of the week, a fast pace: no word to the leads');
+      assert.strictEqual(watch.claudeLevel({ label: 'Weekly · all models', left: 2, rate: 0 }), 1, '2 % is a fyi (a current slice), 1 % stops');
       planClaude = 1;      // a Pro plan: the same lines in Pro-equivalent per cent, so 20 % is the bottom
       assert.deepStrictEqual([wk(60), wk(30), wk(20), wk(5)], [0, 1, 2, 2], 'on Pro a week is warned at 40 % and stopped at 20 %');
       planClaude = 5;      // Max 5x: 4 % of it is 20 Pro-equivalent
@@ -243,7 +246,9 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       claudeNow = [{ account: 'acc-1', stale: false, ageMin: 2, worst: { label: '5-hour limit', left: 20, resetsAt: soon } }];
       await watch.tick('supervisor');
       assert.strictEqual(to('c:/work/app').length, 1, 'one message per project, not per window');
-      assert.match(to('c:/work/app')[0].text, /Stop heavy operations/);
+      assert.match(to('c:/work/app')[0].text, /Supervisor fyi, nothing changes: .* Keep \.agents\/HANDOFF\.md current/);
+      assert.doesNotMatch(to('c:/work/app')[0].text, /Stop|stop|heavy/, 'no word of slowing down or stopping above the stop level');
+      assert.strictEqual(to('c:/work/app')[0].priority, 'fyi', 'and it wakes nobody');
       assert.strictEqual(to('c:/work/b').length, 0, 'an idle project is not disturbed');
       assert.strictEqual(shown.length, 1);
     });

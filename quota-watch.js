@@ -130,9 +130,13 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
     const f = factor('claude'), left = w.left * f, rate = (w.rate || 0) * f;      // Pro-equivalent per cent
     if (kind === 'model') return left <= MODEL_TELL_LEFT ? 1 : 0;   // told, never stopped
     // Claude's weekly limit: the pace may warn, but only the bottom stops (owner 27.11: nothing before 1 % of Max 20x = 20 Pro-equivalent).
-    if (kind === 'weekly') return left <= WEEK_STOP_LEFT ? 2 : Math.min(weekLevel(left, rate), 1);
+    // Owner, 4.12.2026: "Quotas are not the lines' problem. All the more not 8 % of Ultra." A pace read over a few minutes warned the leads at 8 % of a
+    // week ("stop heavy operations") and three lines stopped mid-work. The pace no longer decides anything for a Claude lead: only the thresholds do,
+    // in Pro-equivalent per cent (1 % of Max 20x = 20), and the warning below them is a one-line fyi that asks for nothing but a current slice.
+    void rate;
+    if (kind === 'weekly') return left <= WEEK_STOP_LEFT ? 2 : left <= WEEK_WARN_LEFT ? 1 : 0;
     if (left <= CLAUDE_STOP_LEFT) return 2;
-    return left <= CLAUDE_WARN_LEFT || left - rate * CLAUDE_AHEAD_MIN <= CLAUDE_STOP_LEFT ? 1 : 0;
+    return left <= CLAUDE_WARN_LEFT ? 1 : 0;
   }
   // The limit that matters now: the highest level, the least left among equals.
   function claudeTop(a) {
@@ -381,17 +385,15 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
                      alert.t('resets', { when: alert.when(w.resetsAt) }), ''];
       if (lvl === 1) {
         for (const l of leads) {
-          say({ to: 'Claude', toSession: l.line, room, status: 'question',
-            text: `Supervisor, for the owner: the Claude quota of this account is at ${w.left} % (${w.label}; resets ${w.resetsAt || 'time unknown'}). ` +
-              'Stop heavy operations now — builds, long research, wide refactors, anything that reads much. Commit what is verified, ' +
-              'rewrite .agents/HANDOFF.md with the exact next step and bring the documentation up to date. Start no new piece of work. ' +
-              `At ${stopAt} % you will be told to stop. Do not answer this.` });
+          // One line, no instruction to slow down or stop, and it wakes nobody (fyi): the owner's rule of 4.12 and 27.11.
+          say({ to: 'Claude', toSession: l.line, room, status: 'info', priority: 'fyi',
+            text: `Supervisor fyi, nothing changes: the Claude quota of this account is at ${w.left} % (${w.label}). Keep .agents/HANDOFF.md current. Do not answer this.` });
         }
         if (leads.length) lines.push(alert.t('leadsWarned', { n: leads.length, names }));
         lines.push(alert.t('next', { stop: stopAt }));
         say({ to: 'all', toSession: 'human/web', room, status: 'question',
           text: `Supervisor: Claude quota is at ${w.left} % for account ${acc} (${w.label}; resets ${w.resetsAt || 'time unknown'}). ` +
-            (leads.length ? `I told ${leads.length} lead(s) to drop heavy work and save: ${names}. ` : '') +
+            (leads.length ? `${leads.length} lead(s) got a one-line fyi to keep their slice current, nobody is slowed: ${names}. ` : '') +
             `At ${stopAt} % I tell them to stop and ask you to switch the account.` });
       } else {
         for (const l of leads) {
