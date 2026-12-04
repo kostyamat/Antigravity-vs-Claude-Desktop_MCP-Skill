@@ -116,22 +116,29 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       await watch.tick('supervisor');
       assert.strictEqual(said.length + shown.length, 0);
     });
-    await t('25 % of Gemini: the owner is warned once, nobody is stopped', async () => {
+    await t('14 % of Gemini: the owner is warned once, nobody is stopped (70 % and 25 % are the normal working state: no alert)', async () => {
+      pool = Object.assign({}, pool, { remaining: 0.70 });
+      cfg.geminiPace = null;
+      await watch.tick('supervisor');
+      assert.strictEqual(shown.length + to('human/web').length, 0, '70 % left: the owner is not alerted');
       pool = Object.assign({}, pool, { remaining: 0.25 });
+      await watch.tick('supervisor');
+      assert.strictEqual(shown.length + to('human/web').length, 0, '25 % left: the leads are advised (mod-summary), the owner is not alerted');
+      pool = Object.assign({}, pool, { remaining: 0.14 });
       cfg.geminiPace = null;
       await watch.tick('supervisor');
       assert.strictEqual(shown.length, 1);
       assert.strictEqual(to('human/web').length, 1);
       assert.strictEqual(to('gem-1').length, 0);
       assert.strictEqual(to('c:/work/app').length, 1, 'the lead is told its helper\'s quota');
-      assert.match(to('c:/work/app')[0].text, /"N:gem-1" — Antigravity quota 25 % left .*At 5 % pause at once any P0/);
+      assert.match(to('c:/work/app')[0].text, /"N:gem-1" — Antigravity quota 14 % left .*At 5 % pause at once any P0/);
       assert.strictEqual(to('c:/work/app')[0].priority, 'fyi');
       await watch.tick('supervisor');
       assert.strictEqual(shown.length, 1, 'not warned twice for the same level');
       assert.strictEqual(to('c:/work/app').length, 1, 'nor the lead');
     });
-    await t('12 % of Gemini: working helpers are stopped, their lead is told, the owner is asked to switch', async () => {
-      pool = Object.assign({}, pool, { remaining: 0.12 });
+    await t('7 % of Gemini: working helpers are stopped, their lead is told, the owner is asked to switch', async () => {
+      pool = Object.assign({}, pool, { remaining: 0.07 });
       const r = await watch.tick('supervisor');
       assert.strictEqual(r.gemini.stopped, 1);
       assert.match(to('gem-1')[0].text, /STOP/);
@@ -143,7 +150,7 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       assert.strictEqual(shown.length, 2);
       assert.match(to('human/web').pop().text, /The leads go on working/);
       const stop = to('c:/work/app')[1];
-      assert.match(stop.text, /12 % left .*PAUSE the P0/, 'the lead is told to pause the P0 at once');
+      assert.match(stop.text, /7 % left .*PAUSE the P0/, 'the lead is told to pause the P0 at once');
       assert.match(stop.text, /do NOT take them over/, 'the lead neither stops nor takes over the helper\'s work');
       assert.notStrictEqual(stop.priority, 'fyi', 'and is woken for it');
       assert.strictEqual(cfg.p0Paused.leads[0].lead, 'c:/work/app');
@@ -175,11 +182,13 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       assert.match(to('gem-1').pop().text, /quota is back — go on/);
       assert.strictEqual(cfg.paused.gemini, undefined);
     });
-    await t('Gemini at its pace: 40 % falling 2 % a minute is a warning, 20 % falling 3 % a minute a stop', () => {
-      assert.strictEqual(watch.level(40, 0), 0);
-      assert.strictEqual(watch.level(40, 2), 1, '40 - 2*20 = 0: the stop line within 20 minutes');
-      assert.strictEqual(watch.level(20, 3), 2, '20 - 3*8 = -4: gone within 8 minutes');
-      assert.strictEqual(watch.level(14, 0), 2);
+    await t('Gemini: no alert above 15 %, whatever the pace (the leads are advised then); the stop at 8 %, or sooner at a fast pace', () => {
+      assert.strictEqual(watch.level(70, 0), 0);
+      assert.strictEqual(watch.level(40, 2), 0, 'falling 2 % a minute at 40 %: the leads hear it, the owner is not alerted');
+      assert.strictEqual(watch.level(20, 3), 2, '20 - 3*8 = -4: the floor within 8 minutes: stop, however high it still is');
+      assert.strictEqual(watch.level(14, 0), 1);
+      assert.strictEqual(watch.level(9, 0), 1);
+      assert.strictEqual(watch.level(8, 0), 2);
     });
     await t('Claude is warned at 25 %, or sooner when the pace would reach the stop within 20 minutes', () => {
       assert.strictEqual(watch.claudeLevel({ left: 40, rate: 0 }), 0);

@@ -21,6 +21,7 @@ export const register: Register = on => {
   let seen = 0
   const touched = new Set<string>()      // topics already pointed at in this conversation (lib/knowledge.ts)
   const heldNow = new Set<string>()      // MCP servers held back at this session's start (lib/lean.ts)
+  let advice = ''                        // what the board says about this lead's helpers' quota, while it matters (helper-advice.js)
 
   on('session.start', async ($, e, next) => {
     forget()
@@ -46,6 +47,7 @@ export const register: Register = on => {
         const s = JSON.parse(res.text) as Summary
         await update($, summary, () => s)
         await update($, isOffline, () => false)
+        advice = s.advice ?? ''
 
         const parts: string[] = []
         if (s.window && s.window.unread > 0) parts.push(`📮 ${s.window.unread}`)
@@ -107,8 +109,13 @@ export const register: Register = on => {
   on('prompt.context', async ($, e, next) => {
     const out = await next(e)
     const topics = await load($, await $.session.cwd())
+    const extra = [
+      ...(topics.length ? [{ name: 'projectKnowledge', text: indexText(topics) }] : []),
+      // The lead is told about its helpers' quota here, and only while it is low or falling fast: no message, no wake-up, no alert.
+      ...(advice ? [{ name: 'helperQuota', text: advice }] : []),
+    ]
 
-    return topics.length ? { ...out, blocks: [...out.blocks, { name: 'projectKnowledge', text: indexText(topics) }] } : out
+    return extra.length ? { ...out, blocks: [...out.blocks, ...extra] } : out
   }).catch(($, e, next) => next(e))
   on('tool.call', { tool: 'Read' }, async ($, e, next) => attach($, touched, String((e as unknown as { file_path?: string }).file_path ?? ''), await next(e))).catch(
     ($, e, next) => next(e),

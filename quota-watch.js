@@ -16,10 +16,14 @@
 // the stop came after the quota was gone — nine helpers spend 5 % in a minute, and the supervisor's
 // own conversation runs on the same quota (owner, 18.11: by the time the supervisor stopped the
 // helpers the quota was gone, even for the supervisor itself).
-const WARN_LEFT = 30;          // per cent left: warn
-const STOP_LEFT = 15;          // per cent left: stop the helpers, ask for another account
-const GEMINI_AHEAD_WARN_MIN = 20;   // at the measured pace, the stop line within this: warn now
-const GEMINI_AHEAD_STOP_MIN = 8;    // …the quota itself (5 %) within this: stop now
+// Owner, 4.12.2026: 70 % left is the normal working state of Antigravity: he is alerted at 15 % and not before. The leads are the ones who
+// watch the quota from far above that (mod-summary.js advice, put into their context by the Claude mod), and wind their helpers down or
+// stop them in time; the board's own stop is the safety net, lower than before, and the pace still brings it forward when helpers
+// spend fast (nine helpers spend 5 % in a minute).
+const WARN_LEFT = 15;           // per cent left (Pro-equivalent): the owner's alert window and message
+const STOP_LEFT = 8;           // per cent left: the board stops the helpers, asks for another account
+const ADVISE_LEFT = 35;        // per cent left: the leads of working helpers get the advice (mod-summary.js); nobody else is told
+const GEMINI_AHEAD_STOP_MIN = 8;    // at the measured pace, the quota floor (5 %) within this: stop now
 // Claude is warned and stopped earlier: its figure is a report, minutes old, and saving a
 // lead's context costs a few per cent of its own — at 5 % there was no room left to save.
 const CLAUDE_WARN_LEFT = 25;
@@ -74,7 +78,7 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
   function level(left, rate) {
     const r = rate || 0, f = factor('antigravity');
     if (left * f <= STOP_LEFT || left - r * GEMINI_AHEAD_STOP_MIN <= 5) return 2;      // the last 5 % is a floor for every plan
-    return left * f <= WARN_LEFT || left - r * GEMINI_AHEAD_WARN_MIN <= STOP_LEFT / f ? 1 : 0;
+    return left * f <= WARN_LEFT ? 1 : 0;
   }
   // Per cent a minute the Antigravity quota went down since the last reading of the same account
   // and reset; the reading is kept for the next one.
@@ -478,4 +482,4 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
   return { tick, resume, workingHelpers, workingLeads, level, claudeLevel };
 }
 
-module.exports = { createQuotaWatch, limitKind, WARN_LEFT, STOP_LEFT, CLAUDE_WARN_LEFT, CLAUDE_STOP_LEFT, RESUME_WORD };
+module.exports = { createQuotaWatch, limitKind, ADVISE_LEFT, WARN_LEFT, STOP_LEFT, CLAUDE_WARN_LEFT, CLAUDE_STOP_LEFT, RESUME_WORD };

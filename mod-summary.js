@@ -74,6 +74,21 @@ function summary(deps, win) {
       } catch (_) {}
     }
   } catch (_) {}
+
+  // For a lead with helpers: what to do about their quota, only while it matters (helper-advice.js); the Claude mod puts it in the
+  // lead's context. Nothing is pushed, nobody is woken, a lead without helpers hears nothing.
+  try {
+    if (out.quota && /^local_[\w-]+$/.test(String(win || ''))) {
+      const hq = require('./helper-quota'), pace = hq.readPace();
+      const rows = (bridgeDb.readHelpers() || []).filter(h => !h.stopped && router.agentOf(h.helper) === 'Gemini');
+      const mine = rows.filter(h => router.same(h.lead, win)).map(h => norm(router.nameOf(h.helper)).slice(0, 30));
+      let factor = 1;
+      try { factor = deps.settings.planFactor('antigravity'); } catch (_) {}
+      const text = require('./helper-advice').advice({ left: out.quota.leftPct, factor, rate: pace ? pace.rate : 0,
+        minToFloor: out.quota.minToFloor, mine, all: rows.length });
+      if (text) out.advice = text;
+    }
+  } catch (_) {}
   return out;
 }
 
