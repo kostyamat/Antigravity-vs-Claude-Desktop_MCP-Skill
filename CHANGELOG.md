@@ -8,7 +8,7 @@ never overwritten.
 
 ---
 
-## Unreleased
+## v2.8.20 — 2026-12-04
 
 **The board no longer loads its whole history.** Ten thousand messages (14 MB) were fetched, parsed and drawn at every start of the page, and the Windows tab read the whole table once for every one of 350 sessions. Now the page takes the last 800 messages (0.9 MB), a room fetches its own last 300 when it is entered, draws the newest 400 and has a "Load earlier messages" button; the history is fetched in pages (`/api/board?limit=&before=&room=`). Measured on this machine: the page drew 23 236 elements in 907 ms, now 2 408 in 41 ms; the Windows tab took 1.2 s of a blocked server every minute, now 0.11 s; the owner's read receipts read two days, not the table. Nothing is moved or removed: older mail stays in the database, and a window that wakes in a week reads what was written to it by its cursor, never through the page.
 
