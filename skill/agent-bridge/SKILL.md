@@ -210,8 +210,8 @@ to its helper (an Antigravity window): research, adb, logs, clicking through a U
   the last task from its lead, what it did (files, commits, what is on the device), what is open, what
   the lead said it would do next. Facts only, short; then it waits for the lead.
 - **Pick the helper's model by the work, and its effort to spare the quota** (owner, 24.11). Antigravity's
-  efforts are models of their own — Gemini 4 Hydrogen (low, medium, high, xhigh), the stronger; Gemini 3.8
-  Flash (low, medium, high), the cheaper. `set_helper({ models: true })` lists what is there now, with quota.
+  efforts are models of their own — today Gemini 4 Hydrogen (low, medium, high, xhigh) and nothing else (Flash is gone, 4.12):
+  a request for "flash" or a cheap kind stands on the cheapest Hydrogen. `set_helper({ models: true })` lists what is there now, with quota.
   **Only Google's own models**: never Claude or GPT-OSS in Antigravity — Google gives very little quota for them
   (owner, 24.11). The bridge refuses them, and a helper begun on one is answered on Flash medium.
   When a pair is made the bridge reads the model the helper really answered on, records it and says so in the
@@ -228,7 +228,12 @@ to its helper (an Antigravity window): research, adb, logs, clicking through a U
   status line shows the same at a glance. Before a big task weigh it against the pace. Stop your helper while the owner can still switch
   the account: `set_helper({ helper, stop: true, why })` (the application's own Stop; it keeps its context), and
   `set_helper({ helper, resume: true })` sets it going again where it stopped — it is told to continue, not restart. The bridge itself
-  stops helpers only at the floor. Which plan the leads and the helpers are on is chosen on the board's Settings tab: the warning lines
+  stops helpers only as a safety net (at 8 %, or sooner when they spend fast). **You are told, not asked to watch** (owner, 4.12): when
+  the quota is at 35 % (Pro-equivalent) or the floor is within half an hour, and you have helpers, a note about it is put into your context
+  by the Claude mod, with the pace and your helpers' share; it is not a message and wakes nobody. 70 % left is the normal working state, and
+  the owner's own alert comes at 15 %. On the note, decide yourself: let a helper finish a task that fits in its share, stop one whose task
+  will not fit after it saves, lower the effort of the rest, start no big task, and if the work cannot finish, tell the owner the account must
+  be switched and where it stopped. Which plan the leads and the helpers are on is chosen on the board's Settings tab: the warning lines
   are counted in Pro-equivalent per cent.
 - **Waking and putting a session to sleep** (a lead may; no one's word is needed beyond the owner's standing permission for these tools):
   a Claude window, by its board id — `mcp__ccd_session_mgmt__send_message({ session_id: "local_…", message })` wakes it, also one that

@@ -8,6 +8,12 @@ never overwritten.
 
 ---
 
+## Unreleased
+
+**The status line no longer shows a stale Gemini figure.** It asked a cache that only the open board page refreshed, so with the page closed it showed the number of the last time anybody looked, even from a quota window that had already reset (82 % shown, 31 % in Antigravity). It now asks the application itself, at most once a minute, and never shows an answer whose reset time has passed.
+
+**Alerts at 15 %, advice for the leads far earlier.** 70 % left is the normal working state of Antigravity, so the owner's alert window comes at 15 % (it was 30 %, and earlier still when helpers spent fast), and the board stops the helpers at 8 % (it was 15 %), sooner when the pace would reach the 5 % floor within eight minutes. Far above that, at 35 % (Pro-equivalent) or when the floor is within half an hour, the leads that have helpers get a short note in their own context from the Claude mod: what is left, the pace and the share of each helper, and what to decide themselves (finish a task that fits, stop one that does not, lower the effort, start nothing big, ask the owner for the account switch with the exact point of stopping). Nothing is pushed and nobody is woken.
+
 ## v2.8.19 — 2026-12-01
 
 **A helper Antigravity does not know no longer swallows the message.** "Antigravity answered 404: trajectory not found" used to reach the log only: the message was lost, and the retry on the helper's own model asked the same missing conversation. Now the retry is not made, and the sender gets a quiet `fyi` (once per half hour per conversation): the message was not delivered, and why. A deleted conversation is left to the sweep, which ends the pair and tells the lead. A conversation whose folder is still here but which the signed-in Antigravity account does not list is the other-account case, and the note says so and offers `set_helper({ start: true })`.
