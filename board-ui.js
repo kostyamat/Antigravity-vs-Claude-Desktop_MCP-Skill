@@ -468,10 +468,14 @@ function apiRooms() {
 function apiSessions() {
   let reg = {};
   try { reg = bridgeDb.readSessions(); } catch (_) {}
-  const board = readBoard() || [];
+  let stats = {};
+  try { stats = bridgeDb.readSenderStats(); } catch (_) {}
+  let snapshot;
+  try { snapshot = bridgeDb.aliasSnapshot(); } catch (_) {}
   const out = Object.keys(reg).map(k => {
     const s = reg[k];
-    const msgs = board.filter(m => (m.fromSession || '') === s.sessionId);
+    const mine = stats[s.sessionId || ''] || { n: 0, last: '' };
+    const line = lineFor(s, snapshot);
     return {
       key: k,
       agent: s.agent,
@@ -481,13 +485,13 @@ function apiSessions() {
       client: s.client || '',
       cwd: s.cwd || '',
       title: s.title || '',
-      line: lineFor(s),
-      lineMembers: lineRoster(s),
+      line,
+      lineMembers: lineRoster(s, line),
       topics: (s.topics || []).slice(0, 14),
       summary: s.summary || '',
       project: s.project || '',
-      lastSeen: s.lastSeen || (msgs.length ? msgs[msgs.length - 1].ts : ''),
-      messages: msgs.length
+      lastSeen: s.lastSeen || mine.last,
+      messages: mine.n
     };
   });
   out.sort((a, b) => String(b.lastSeen).localeCompare(String(a.lastSeen)));
@@ -505,9 +509,9 @@ function apiSessions() {
 // that has none to give. They stay exactly as they were.
 // The line a session belongs to, found through its window: a label issued this
 // morning is not a member itself, but the window it belongs to is.
-function lineFor(s) {
+function lineFor(s, snapshot) {
   try {
-    for (const name of bridgeDb.resolveSessionAliases(s.sessionId, { agent: s.agent, lines: false })) {
+    for (const name of bridgeDb.resolveSessionAliases(s.sessionId, { agent: s.agent, lines: false, snapshot })) {
       const line = bridgeDb.lineOf(name);
       if (line) return line;
     }
@@ -517,8 +521,8 @@ function lineFor(s) {
 
 // The whole roster of a line, so the dashboard can filter by it even when some
 // members have never posted and therefore have no card of their own.
-function lineRoster(s) {
-  const line = lineFor(s);
+function lineRoster(s, line) {
+  if (arguments.length < 2) line = lineFor(s);
   return line ? bridgeDb.lineMembers(line).map(m => m.member) : [];
 }
 
@@ -616,6 +620,16 @@ const server = http.createServer((req, res) => {
     if (sinceParam !== null) {
       opts.since = Number(sinceParam) || 0;
     }
+    // A page of history instead of the whole table (10 000 messages were 14 MB, parsed and drawn at every start of the page):
+    // limit = the last N (at most 2000), before = only older than that id, room / square = one room, the Square being the
+    // messages with no room. Nothing is removed: what the page does not ask for stays in the database, and delivery does not
+    // depend on the page.
+    const lim = Number(q.get('limit'));
+    if (lim > 0) opts.limit = Math.min(2000, Math.floor(lim));
+    const bef = Number(q.get('before'));
+    if (bef > 0) opts.before = Math.floor(bef);
+    if (q.get('square') === '1') opts.room = '';
+    else if (q.get('room')) opts.room = String(q.get('room'));
     return send(res, 200, 'application/json; charset=utf-8', JSON.stringify(apiBoard(opts)));
   }
   // What became of each message the owner wrote in the last day: read, answered, how fast.
@@ -656,7 +670,8 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'GET' && req.url === '/api/receipts') {
     let out = {};
-    try { out = ownerWaiting.receipts(bridgeDb.readAllMessages()); } catch (e) { out = { error: e.message }; }
+    // Receipts look at the owner's messages of the last day and what answered them: the last two days of the table, not all of it.
+    try { out = ownerWaiting.receipts(bridgeDb.readAllMessages({ sinceTs: new Date(Date.now() - 48 * 3600e3).toISOString() })); } catch (e) { out = { error: e.message }; }
     return send(res, 200, 'application/json; charset=utf-8', JSON.stringify(out));
   }
   if (req.method === 'GET' && req.url.startsWith('/api/cards')) {
@@ -1109,7 +1124,7 @@ function listen(port, retries = 30) {
         console.log('📡 Port ' + port + ' is still busy; the old board could not be replaced.');
         process.exit(1);
       }
-      const req = http.get(`http://${LOCAL}:${port}/api/board`, res => {
+      const req = http.get(`http://${LOCAL}:${port}/api/board?limit=1`, res => {
         console.log('📡 Visualizer already active on port ' + port + '.');
         process.exit(0);
       });

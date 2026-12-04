@@ -621,6 +621,15 @@ function migrateFromJsonIfEmpty(db) {
 
 // ── Message CRUD ─────────────────────────────────────────────────────────────────────────
 
+// How many messages each session wrote and when it wrote the last one: one pass in SQL. The Windows tab asked for this by reading the
+// whole table and filtering it once for every session (200 sessions × 10 000 messages: one to two seconds of a blocked server, every
+// minute, for each open page).
+function readSenderStats() {
+  const out = {};
+  for (const r of getDb().prepare('SELECT from_session s, COUNT(*) n, MAX(ts) last FROM messages GROUP BY from_session').all()) out[r.s || ''] = { n: r.n, last: r.last || '' };
+  return out;
+}
+
 function readAllMessages(options = {}) {
   const db = getDb();
   let sql = 'SELECT * FROM messages WHERE 1=1';
@@ -637,6 +646,20 @@ function readAllMessages(options = {}) {
   if (options.thread) {
     sql += ' AND (id = ? OR reply_to = ?)';
     params.push(options.thread, options.thread);
+  }
+  // Pages of history, for the board page: older than an id, of one room (the Square is room ''), and since a moment (the owner's
+  // receipts need only the last day, not the whole table).
+  if (typeof options.before === 'number' && options.before > 0) {
+    sql += ' AND id < ?';
+    params.push(options.before);
+  }
+  if (typeof options.room === 'string') {
+    sql += " AND COALESCE(room, '') = ?";
+    params.push(options.room);
+  }
+  if (typeof options.sinceTs === 'string' && options.sinceTs) {
+    sql += ' AND ts > ?';
+    params.push(options.sinceTs);
   }
   if (options.to) {
     sql += ' AND (LOWER(to_agent) = LOWER(?) OR to_agent = "all")';
@@ -807,6 +830,23 @@ function readCursors() {
 // options.lines  (default true) follows line membership. Addressing wants it —
 //                a message to the line reaches every window on it. Read cursors
 //                do not: see getCursor.
+// What resolveSessionAliases reads, taken once: the window <-> conversation file and the sessions, aliases and line members tables.
+function aliasSnapshot() {
+  const db = getDb();
+  let convs = {};
+  const convsFile = path.join(SCRIPTS_DIR, 'gemini_convs.json');
+  try {
+    if (fs.existsSync(convsFile)) convs = JSON.parse(fs.readFileSync(convsFile, 'utf8')) || {};
+  } catch (_) { convs = {}; }
+  let sessions = [];
+  let aliasRows = [];
+  let members = [];
+  try { sessions = db.prepare('SELECT agent, key, session_id, custom_name, canonical_id FROM sessions').all(); } catch (_) {}
+  try { aliasRows = db.prepare('SELECT alias, canonical_id FROM session_aliases').all(); } catch (_) {}
+  try { members = db.prepare('SELECT member, line FROM line_members').all(); } catch (_) {}
+  return { convs, sessions, aliasRows, members };
+}
+
 function resolveSessionAliases(sessionId, options) {
   const s = String(sessionId || '').trim();
   if (!s) return new Set();
@@ -817,18 +857,9 @@ function resolveSessionAliases(sessionId, options) {
   const aliases = new Set([s]);
   const db = getDb();
 
-  let convs = {};
-  const convsFile = path.join(SCRIPTS_DIR, 'gemini_convs.json');
-  try {
-    if (fs.existsSync(convsFile)) convs = JSON.parse(fs.readFileSync(convsFile, 'utf8')) || {};
-  } catch (_) { convs = {}; }
-
-  let sessions = [];
-  let aliasRows = [];
-  let members = [];
-  try { sessions = db.prepare('SELECT agent, key, session_id, custom_name, canonical_id FROM sessions').all(); } catch (_) {}
-  try { aliasRows = db.prepare('SELECT alias, canonical_id FROM session_aliases').all(); } catch (_) {}
-  try { members = db.prepare('SELECT member, line FROM line_members').all(); } catch (_) {}
+  // Each call read a file and three whole tables. A caller that resolves many sessions in a row (the Windows tab: 350 of them,
+  // a second and a half) passes one snapshot taken once; everyone else gets a fresh one, as before.
+  const { convs, sessions, aliasRows, members } = opts.snapshot || aliasSnapshot();
   const lineNames = new Set(members.map(m => String(m.line || '').trim()).filter(Boolean));
 
   let grew = true;
@@ -1744,6 +1775,8 @@ module.exports = {
   DB_PATH,
   getDb,
   readAllMessages,
+  readSenderStats,
+  aliasSnapshot,
   getMessageById,
   findRecentDuplicate,
   addMessage,

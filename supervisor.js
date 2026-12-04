@@ -227,7 +227,7 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
   function chaseOwnersMail() {
     const handled = Object.assign({}, config().handled || {});
     const chased = [];
-    const rc = ownerWaiting.receipts(bridgeDb.readAllMessages());
+    const rc = ownerWaiting.receipts(bridgeDb.readAllMessages({ sinceTs: new Date(Date.now() - 48 * 3600e3).toISOString() }));
     for (const [id, r] of Object.entries(rc)) {
       if (r.first || r.waitingMin < ACK_AFTER_MIN || r.waitingMin > ACK_UNTIL_MIN || handled['ack:' + id]) continue;
       if (!r.asked && !r.toSession) continue;          // said to a room at large: nobody in particular to chase

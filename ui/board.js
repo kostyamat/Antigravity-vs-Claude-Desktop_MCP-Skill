@@ -242,6 +242,8 @@ function enterRoom(id) {
   fillTo();
   renderChips();
   markSeen();
+  CAP = DRAW_FIRST;
+  if (!COMPLETE[id] && messagesHere().length < 60) fetchRoomPage(id).then(n => { if (n && ROOM === id) renderFeed(true); });
   if (!$('#panel-windows').hidden) renderWindows();
   if (!$('#panel-docs').hidden && DOC_ROOM != null) { DOC_ROOM = ROOM === SQUARE ? null : ROOM; renderDocs(); }
 }
@@ -728,9 +730,9 @@ function renderFeed(full) {
       feed.innerHTML = '<div class="empty">' + (ROOM === SQUARE ? 'Nothing on the square.' : 'No messages in this room yet. Write the first one below.') + '</div>';
       return;
     }
-    feed.innerHTML = '';
+    feed.innerHTML = (items.length > CAP || !COMPLETE[ROOM]) ? '<button class="older" data-older type="button">Load earlier messages</button>' : '';
   }
-  const start = SHOWN_LAST ? items.findIndex(m => m.id > SHOWN_LAST.id) : 0;
+  const start = SHOWN_LAST ? items.findIndex(m => m.id > SHOWN_LAST.id) : Math.max(0, items.length - CAP);
   if (start < 0) return;
   if (feed.firstElementChild && feed.firstElementChild.classList.contains('empty')) feed.innerHTML = '';
   let html = '';
@@ -755,6 +757,7 @@ function redraw(id) {
 $('#feed').addEventListener('click', e => {
   const jump = e.target.closest('[data-jump]');
   if (jump) { focusMessage(Number(jump.dataset.jump)); return; }
+  if (e.target.closest('[data-older]')) { loadEarlier(); return; }
   const more = e.target.closest('[data-more]');
   if (more) { const id = Number(more.dataset.more); OPEN.has(id) ? OPEN.delete(id) : OPEN.add(id); redraw(id); return; }
   if (e.target.tagName === 'IMG') { window.open(e.target.src, '_blank'); return; }
@@ -794,10 +797,41 @@ function focusMessage(id) {
   setTimeout(() => el.classList.remove('flash'), 1400);
 }
 
+// History comes in pages (owner, 4.12.2026: 10 000 messages, 14 MB, were fetched, parsed and drawn at every start of the page). The first
+// load is the last PAGE_FIRST messages of everything; a room fetches its own last PAGE_ROOM when it is entered with little of it here;
+// "Load earlier messages" goes further back. Nothing is removed from the board: older mail is in the database, and a window that wakes
+// in a week still gets what was written to it, because delivery never goes through this page.
+const PAGE_FIRST = 800, PAGE_ROOM = 300, DRAW_FIRST = 400;
+let CAP = DRAW_FIRST;      // how many of the room's newest messages are drawn
+const COMPLETE = {};       // rooms whose whole history is already here
+
+async function fetchRoomPage(room, before) {
+  const q = (room === SQUARE ? 'square=1' : 'room=' + encodeURIComponent(room)) + '&limit=' + PAGE_ROOM + (before ? '&before=' + before : '');
+  let j;
+  try { j = await (await fetch('/api/board?' + q)).json(); } catch (_) { return 0; }
+  if (j.error) return 0;
+  const got = j.messages || [];
+  const have = new Set(DATA.map(m => m.id));
+  for (const m of got) if (!have.has(m.id)) DATA.push(m);
+  DATA.sort((a, b) => a.id - b.id);
+  if (got.length < PAGE_ROOM) COMPLETE[room] = true;
+  return got.length;
+}
+
+async function loadEarlier() {
+  const feed = $('#feed');
+  const items = messagesHere();
+  const before = feed.scrollHeight - feed.scrollTop;
+  if (items.length <= CAP && !COMPLETE[ROOM]) await fetchRoomPage(ROOM, items.length ? items[0].id : 0);
+  CAP += PAGE_ROOM;
+  renderFeed(true);
+  feed.scrollTop = feed.scrollHeight - before;
+}
+
 async function load(full) {
   const top = !full && DATA.length ? DATA[DATA.length - 1].id : 0;
   let j;
-  try { j = await (await fetch(top ? '/api/board?since=' + top : '/api/board')).json(); } catch (_) { return; }
+  try { j = await (await fetch(top ? '/api/board?since=' + top : '/api/board?limit=' + PAGE_FIRST)).json(); } catch (_) { return; }
   if (j.error) return;
   const incoming = j.messages || [];
   if (!top) {

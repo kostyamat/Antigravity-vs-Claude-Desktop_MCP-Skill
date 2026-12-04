@@ -313,3 +313,6 @@ details.wgroup > summary .count { color: var(--ink-3); letter-spacing: 0; }
 .setting-row input[type="text"].field { width: 100%; }
 .setting .muted { font-size: 12px; line-height: 1.4; }
 .setting-note { padding: 8px 4px; font-size: 13px; }
+
+.older { display: block; margin: 10px auto; padding: 6px 16px; border: 1px solid var(--line, #8884); border-radius: 14px; background: transparent; color: inherit; font: inherit; cursor: pointer; opacity: .8 }
+.older:hover { opacity: 1 }
