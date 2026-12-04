@@ -182,10 +182,13 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       assert.match(to('gem-1').pop().text, /quota is back — go on/);
       assert.strictEqual(cfg.paused.gemini, undefined);
     });
-    await t('Gemini: no alert above 15 %, whatever the pace (the leads are advised then); the stop at 8 %, or sooner at a fast pace', () => {
+    await t('Gemini: no alert above 15 %, whatever the pace (the leads are advised then); the stop at 8 %, or at 20 % and below sooner at a fast pace', () => {
       assert.strictEqual(watch.level(70, 0), 0);
       assert.strictEqual(watch.level(40, 2), 0, 'falling 2 % a minute at 40 %: the leads hear it, the owner is not alerted');
-      assert.strictEqual(watch.level(20, 3), 2, '20 - 3*8 = -4: the floor within 8 minutes: stop, however high it still is');
+      assert.strictEqual(watch.level(20, 3), 2, '20 - 3*8 = -4: the floor within 8 minutes at 20 %: stop');
+      assert.strictEqual(watch.level(40, 4.5), 0, '4.12: 4.5 % a minute at 40 % stopped two helpers; above 20 % the pace only advises the leads');
+      assert.strictEqual(watch.level(25, 9), 0, 'nor at 25 %, however fast');
+      assert.strictEqual(watch.level(19, 3), 2, 'at 19 % the pace may stop');
       assert.strictEqual(watch.level(14, 0), 1);
       assert.strictEqual(watch.level(9, 0), 1);
       assert.strictEqual(watch.level(8, 0), 2);

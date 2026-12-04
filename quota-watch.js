@@ -24,6 +24,8 @@ const WARN_LEFT = 15;           // per cent left (Pro-equivalent): the owner's a
 const STOP_LEFT = 8;           // per cent left: the board stops the helpers, asks for another account
 const ADVISE_LEFT = 35;        // per cent left: the leads of working helpers get the advice (mod-summary.js); nobody else is told
 const GEMINI_AHEAD_STOP_MIN = 8;    // at the measured pace, the quota floor (5 %) within this: stop now
+const PACE_STOP_MAX = 20;           // per cent left (Pro-equivalent): the pace may bring the stop forward only at or below this
+const PACE_MIN_WINDOW_MIN = 3;      // the pace is measured over at least this many minutes: one step of a rounded per cent is not a pace
 // Claude is warned and stopped earlier: its figure is a report, minutes old, and saving a
 // lead's context costs a few per cent of its own — at 5 % there was no room left to save.
 const CLAUDE_WARN_LEFT = 25;
@@ -77,7 +79,9 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
 
   function level(left, rate) {
     const r = rate || 0, f = factor('antigravity');
-    if (left * f <= STOP_LEFT || left - r * GEMINI_AHEAD_STOP_MIN <= 5) return 2;      // the last 5 % is a floor for every plan
+    // The pace brings the stop forward only near the bottom (owner, 4.12.2026: a stop at 40 %, from a pace of 4.5 % a minute measured
+    // over a few seconds, is the board deciding what the leads are to decide). Above PACE_STOP_MAX the pace only advises the leads.
+    if (left * f <= STOP_LEFT || (left * f <= PACE_STOP_MAX && left - r * GEMINI_AHEAD_STOP_MIN <= 5)) return 2;      // the last 5 % is a floor for every plan
     return left * f <= WARN_LEFT ? 1 : 0;
   }
   // Per cent a minute the Antigravity quota went down since the last reading of the same account
@@ -88,10 +92,13 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
     let rate = 0;
     if (was && was.account === account && was.reset === (reset || '') && left < was.left) {
       const min = (now - Date.parse(was.at)) / 60000;
-      if (min >= 0.5) rate = (was.left - left) / min;
+      // Seconds apart, a drop of two or three whole per cent looked like 4.5 % a minute and stopped two helpers at 40 % (4.12).
+      if (min >= PACE_MIN_WINDOW_MIN) rate = (was.left - left) / min;
       else rate = was.rate || 0;
     }
-    if (!was || was.account !== account || was.reset !== (reset || '') || left !== was.left || (now - Date.parse(was.at)) > 15 * 60000) {
+    // The reference point is renewed only when it is old enough to measure against, or the account or the quota window changed.
+    if (!was || was.account !== account || was.reset !== (reset || '') || left > was.left || (now - Date.parse(was.at)) > 15 * 60000 ||
+        (left < was.left && (now - Date.parse(was.at)) / 60000 >= PACE_MIN_WINDOW_MIN)) {
       save({ geminiPace: { account, reset: reset || '', left, at: new Date(now).toISOString(), rate: Math.round(rate * 100) / 100 } });
     }
     return rate;
