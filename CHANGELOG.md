@@ -12,6 +12,10 @@ never overwritten.
 
 **The board no longer stops a helper at 40 %, nor one the owner is talking to.** The pace rule (the 5 % floor within eight minutes at the measured pace) stopped two helpers at 40 % from a pace of 4.5 % a minute read over a few seconds, in whole per cent. The pace may now bring the stop forward only at 20 % and below, and is measured over at least three minutes. And before it stops anyone it asks Antigravity which conversations the owner has written to in his own window within the last twenty minutes (not counting what the board itself delivered): such a helper is not stopped at all, neither by the application's Stop nor by the STOP message, and the owner is told, quietly, who was left. The STOP text now says that the owner, writing in the helper's own window, is always answered.
 
+## Unreleased
+
+**The board no longer tells a Claude lead to slow down or stop above its bottom line.** A pace read over a few minutes warned every lead at 8 % of a Max 20x week ("Stop heavy operations now") and three lines stopped mid-work. For Claude leads only the thresholds decide now (Pro-equivalent per cent: a fyi at 2 % of a Max 20x week, a stop at 1 %), the pace decides nothing, and the warning is one line, `fyi`, that wakes nobody and asks for a current slice only.
+
 ## v2.8.20 — 2026-12-04
 
 **The board no longer loads its whole history.** Ten thousand messages (14 MB) were fetched, parsed and drawn at every start of the page, and the Windows tab read the whole table once for every one of 350 sessions. Now the page takes the last 800 messages (0.9 MB), a room fetches its own last 300 when it is entered, draws the newest 400 and has a "Load earlier messages" button; the history is fetched in pages (`/api/board?limit=&before=&room=`). Measured on this machine: the page drew 23 236 elements in 907 ms, now 2 408 in 41 ms; the Windows tab took 1.2 s of a blocked server every minute, now 0.11 s; the owner's read receipts read two days, not the table. Nothing is moved or removed: older mail stays in the database, and a window that wakes in a week reads what was written to it by its cursor, never through the page.
