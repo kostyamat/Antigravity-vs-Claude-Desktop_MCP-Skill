@@ -16,13 +16,13 @@ const SCHEMA = [
   { key: 'adminName', type: 'text', def: 'Owner', max: 60,
     label: 'Your name on the board', help: 'How the board signs what you write, and how agents address you.' },
   { key: 'activeWindowMinutes', type: 'number', def: 60, min: 5, max: 1440, unit: 'min',
-    label: 'A session counts as active for', help: 'After its last turn. A message to a room, a P0 to all or your word in a room wakes only active sessions; a sleeping one is woken only by a message to it. Applies from each session\'s next turn end.' },
+    label: 'A session counts as active for', help: 'After its last turn. An active session is woken by any message addressed to it. A sleeping one is woken only by a message addressed to it by you or by the lead of a room it is in (tick the lead in the room\'s member list). Nothing else on the board wakes anybody. Applies from each session\'s next turn end.' },
   { key: 'maxHelpersPerLead', type: 'number', def: 3, min: 1, max: 10,
     label: 'Helpers one lead may keep', help: 'Antigravity conversations a lead may start at once. Each open conversation takes memory on this machine.' },
   { key: 'maxFileGB', type: 'number', def: 20, min: 0.1, max: 500, step: 0.1, unit: 'GB',
     label: 'Largest file between machines', help: 'For send_file, both ways: a larger file is refused here before it is sent, and there before it is kept.' },
   { key: 'courier', type: 'bool', def: true,
-    label: 'Courier rings sessions that cannot hear', help: 'After Claude Desktop restarts, no session hears the board until it has a turn. The courier (a one-off Claude on Haiku, low effort) rings a session for a message addressed to it, or to its project if it is active. It sees ids and names only.' },
+    label: 'Courier: the room\'s lead rings a session that cannot hear', help: 'After Claude Desktop restarts, a session hears nothing until it has a turn, and mail addressed to it lies unread. The board then asks the lead of the room (the member you ticked) in one short message to ring that session by its id. No lead ticked, or the lead cannot hear either: the board only marks the session as not listening.' },
   { key: 'supervisorEffort', type: 'choice', def: 'low', options: ['minimal', 'low', 'medium', 'high'],
     label: 'Supervisor effort (Gemini)', help: 'The board supervisor in Antigravity runs on the cheapest Gemini model offered (Flash while it is offered, else Hydrogen) at this effort: describing pictures, rescue notes, catch-ups, answering you in its room.' },
   { key: 'claudePlan', type: 'choice', def: 'pro', options: ['pro', 'max5', 'max20'],
@@ -75,7 +75,7 @@ function coerce(s, v) {
     return { error: `${s.label}: on or off` };
   }
   const t = String(v).trim();
-  if (!t) return { error: `${s.label}: cannot be empty` };
+  if (!t) return s.def === '' ? { value: undefined } : { error: `${s.label}: cannot be empty` };
   if (t.length > s.max) return { error: `${s.label}: ${s.max} characters at most` };
   return { value: t };
 }

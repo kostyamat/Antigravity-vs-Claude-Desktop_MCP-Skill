@@ -6,22 +6,23 @@
 // What can be decided by a rule is decided here, in the board's own process,
 // with no model involved: which project is asleep on mail addressed to it, which
 // stand has been held too long, which attachment still has no description, which
-// project's session went quiet with work its handover slice does not cover. A
-// sleeping project is nudged from here — a message addressed to it is what wakes
-// a Claude window (bridge-hook.js watch), and a second message is the only
-// second chance there is.
+// project's session went quiet with work its handover slice does not cover.
+//
+// The supervisor never wakes or pokes a session (owner, 06.12.2026). It used to nudge a
+// project asleep on its mail, chase the owner's unanswered messages and have the model
+// write catch-up timelines and rescue notes to sleeping projects: every one of those was
+// a turn spent by a session to learn that somebody had noticed it was idle. Who sleeps on
+// what is shown to the owner on the board, and he decides whom to wake. The one message
+// the supervisor addresses to a session is the quota stop (quota-watch.js), once, to the
+// lead that owns the line.
 //
 // What needs reading and judgement goes to one Antigravity conversation on a
 // fast, cheap model (Gemini Flash by default), started by the board itself and
-// held to a short written rule sheet (SUPERVISOR.md): describe a picture, write
-// a rescue note for a project whose session died at its limits, write a sleeping
-// project the timeline of what arrived while it slept — into that project's own
-// room, so a waking session reads one message instead of the whole backlog —
-// answer the owner in its own room. It reads every room and may post a timeline
-// or a routing note into any of them; it hands out no tasks and changes no project.
+// held to a short written rule sheet (SUPERVISOR.md): describe a picture, answer
+// the owner in its own room. It hands out no tasks and changes no project.
 //
 // All of it is the owner's to switch: bridge_config.json → supervisor, and the
-// switch on the board. Off means off — no tick, no conversation, no nudge.
+// switch on the board. Off means off: no tick, no conversation.
 
 const fs = require('fs');
 const path = require('path');
@@ -34,8 +35,6 @@ const { createMailbox } = require('./mailbox');
 const { projectName } = require('./project-line');
 const { STALE_HOURS } = require('./stands');
 const { createGuard } = require('./db-guard');
-const ownerWaiting = require('./owner-waiting');
-const peerLink = require('./peer-link');
 const quota = require('./antigravity-quota');
 const claudeQuota = require('./claude-quota');
 const alert = require('./alert');
@@ -46,21 +45,14 @@ const { isHuman } = require('./room-routing');
 const ME = 'supervisor/board';
 const DEFAULTS = { enabled: false, model: 'flash', everyMinutes: 10, nudgeAfterMinutes: 10, catchUpAfterMinutes: 30,
                    conversation: '', room: '', rulesSeen: '', guard: null, handled: {} };
-const NUDGE_EVERY_MIN = 30;
-const NUDGE_MAX = 3;
 const RESCUE_QUIET_MIN = 30;   // no commit, no slice, no changed file younger than this: the project is really quiet
-const ACK_AFTER_MIN = 3;      // the owner's message with no reply this long is chased, once
-const ACK_UNTIL_MIN = 60;
 const DAY = 24 * 3600e3;
 
 function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
   const configFile = path.join(home, 'bridge_config.json');
   const mailbox = createMailbox(bridgeDb, router);
   const guard = createGuard({ bridgeDb, home });
-  const loadNudges = () => { try { for (const [k, v] of Object.entries(config().nudges || {})) nudged.set(k, v); } catch (_) {} };
   let lastAlarm = '';
-  const nudged = new Map();            // project → { at, count, top }; kept in the config, so a restarted board
-                                       // does not remind everyone again from the start
   let status = { lastTick: '', sleepers: [], stands: [], describing: 0, rescues: [], catchups: [], lastError: '', sent: '' };
   let timer = null;
 
@@ -74,10 +66,10 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
   }
 
   // A line on the board from the supervisor itself (the rule half, not the model).
-  function say({ to, toSession, room, text, status: st, replyTo, priority }) {
+  function say({ to, toSession, room, text, status: st, replyTo, priority, topic }) {
     const rec = {
       ts: new Date().toISOString(), from: 'Supervisor', fromSession: ME, room: room || '', to: to || 'all',
-      toSession: toSession || '', replyTo: replyTo || null, topic: 'supervisor', priority: priority || 'normal', status: st || 'info',
+      toSession: toSession || '', replyTo: replyTo || null, topic: topic || 'supervisor', priority: priority || 'normal', status: st || 'info',
       progress: '', message: text, file: null, readBy: []
     };
     rec.id = bridgeDb.addMessage(rec).id;
@@ -221,29 +213,6 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
     return { ok: g.ok, problem: g.problem, lost: g.lost, repaired: g.repaired, snapshot: g.snapshot };
   }
 
-  // The owner wrote to somebody and has had no word back. One reminder, in the room where
-  // he is waiting, as a reply to his message — so he sees there that the agent was chased,
-  // and the agent is woken a second time with the rule in front of it.
-  function chaseOwnersMail() {
-    const handled = Object.assign({}, config().handled || {});
-    const chased = [];
-    const rc = ownerWaiting.receipts(bridgeDb.readAllMessages({ sinceTs: new Date(Date.now() - 48 * 3600e3).toISOString() }));
-    for (const [id, r] of Object.entries(rc)) {
-      if (r.first || r.waitingMin < ACK_AFTER_MIN || r.waitingMin > ACK_UNTIL_MIN || handled['ack:' + id]) continue;
-      if (!r.asked && !r.toSession) continue;          // said to a room at large: nobody in particular to chase
-      // A window on another machine is chased by that machine's own supervisor once the
-      // message arrives; chased from here, the reminder only waits in the outbox (16.11, #4600).
-      if (peerLink.parseAddress(r.toSession)) { handled['ack:' + id] = 1; continue; }
-      say({ to: r.asked || 'all', toSession: r.toSession, room: r.room, replyTo: Number(id), status: 'question',
-        text: `Supervisor: the owner has had no reply to #${id} for ${r.waitingMin} min (` +
-          (r.read ? 'it was read' : 'it has not been read') + '). ' + ownerWaiting.RULE });
-      handled['ack:' + id] = 1;
-      chased.push(Number(id));
-    }
-    if (chased.length) save({ handled });
-    return chased;
-  }
-
   // Quotas have a ticker of their own (quota-watch.js): Antigravity's and Claude's, the
   // warning window, stopping the helpers and the leads, and starting them again on the
   // owner's word. Every minute it listens for that word; every second minute it measures.
@@ -301,28 +270,6 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
     return r;
   }
 
-  function nudge(sleepers, room) {
-    const now = Date.now();
-    const out = [];
-    for (const s of sleepers) {
-      const top = s.ids[s.ids.length - 1];
-      const prev = nudged.get(s.line) || { at: 0, count: 0, top: 0 };
-      if (top > prev.top) { prev.count = 0; prev.top = top; }          // new mail: start over
-      s.nudges = prev.count;
-      if (prev.count >= NUDGE_MAX) { s.gaveUp = true; nudged.set(s.line, prev); continue; }
-      if (now - prev.at < NUDGE_EVERY_MIN * 60000) { nudged.set(s.line, prev); continue; }
-      say({ to: 'Claude', toSession: s.line, room, status: 'question',
-        text: `Supervisor: project "${s.name}" has ${s.ids.length} unread on the board for ${s.minutes} min: ` +
-          s.ids.slice(-6).map(i => '#' + i).join(', ') + '. Read them now with get_messages and answer each in its own room' +
-          (s.rooms.length ? ` (${s.rooms.join(', ')})` : '') + '. Do not answer this reminder.' });
-      prev.at = now; prev.count += 1; s.nudges = prev.count;
-      nudged.set(s.line, prev);
-      out.push(s.name);
-    }
-    if (out.length) save({ nudges: Object.fromEntries([...nudged].filter(([line]) => sleepers.some(s => s.line === line))) });
-    return out;
-  }
-
   // ── the model half ─────────────────────────────────────────────────────────────────────
 
   async function ensureConversation() {
@@ -356,17 +303,6 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
     for (const q of d.describing.slice(0, 3)) {
       tasks.push({ kind: 'describe', key: q.md, text: `DESCRIBE — source: ${q.source} — write into: ${q.md}` });
     }
-    for (const r of d.rescues.slice(0, 2)) {
-      tasks.push({ kind: 'rescue', key: 'rescue:' + r.line, value: r.key,
-        text: `RESCUE — project "${r.name}" — folder: ${r.line} — toSession: ${r.line} — its session has been silent for ` +
-          `${r.idleMinutes} min; uncommitted files: ${r.dirty}; handover slice: ${r.slice}` });
-    }
-    for (const c of d.catchups.slice(0, 2)) {
-      tasks.push({ kind: 'catchup', key: 'catchup:' + c.line, value: c.top,
-        text: `CATCH-UP — project "${c.name}" — toSession: ${c.line} — post into room: ${c.into || '(none — use your own room)'} — ` +
-          `asleep for ${c.minutes} min; unread: ${c.ids.slice(-40).map(i => '#' + i).join(', ')}` +
-          (c.rooms.length ? `; rooms to read: ${c.rooms.join(', ')}` : '') });
-    }
     return tasks;
   }
 
@@ -377,7 +313,6 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
     const next = { lastTick: new Date().toISOString(), sleepers: [], stands: [], describing: 0, rescues: [], catchups: [], lastError: '', sent: '' };
     try {
       next.database = watchDatabase(cfg0.room || '');
-      next.chased = chaseOwnersMail();
       next.quota = status.quota || null;
       next.cut = rescueCutOff(cfg0.room || '');
       const d = digest();
@@ -390,7 +325,7 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
       // so on a quiet machine the owner switched the supervisor on and found nothing in
       // Antigravity and no room to write to it in (16.11.2026, the second machine).
       const first = !cfg0.conversation || !cfg0.room;
-      if (cfg0.enabled || tasks.length || d.sleepers.length) {
+      if (cfg0.enabled || tasks.length) {
         try {
           cfg = await ensureConversation();
           if (first && cfg.conversation && cfg.room) {
@@ -407,11 +342,10 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
           next.lastError = 'Antigravity: ' + e.message;
           // There is work for the model, or the supervisor has never been started, and its
           // application is closed: start it; the next round delivers.
-          const need = tasks.length || d.sleepers.length || first;
+          const need = tasks.length || first;
           try { if (need && launch && launch('antigravity').length) next.lastError += ' — Antigravity was started, the supervisor follows next round'; } catch (_) {}
         }
       }
-      next.nudged = nudge(d.sleepers, cfg.room || '');
       next.catchups = d.catchups.map(c => ({ name: c.name, into: c.into, unread: c.ids.length, minutes: c.minutes }));
       // A conversation that read an older rule sheet reads the new one first — also when
       // there is no task, because the owner may write to it at any moment.
@@ -430,7 +364,6 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
         const handled = Object.assign({}, cfg.handled || {});
         for (const t of tasks) {
           if (t.kind === 'describe') bridgeDb.setDescriptionState(t.key, 'asked');
-          if (t.kind === 'rescue' || t.kind === 'catchup') handled[t.key] = t.value;
         }
         save(reread ? { handled, rulesSeen: print } : { handled });
         next.sent = `${tasks.length} task(s) to the supervisor conversation`;
@@ -443,7 +376,6 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
   }
 
   function schedule() {
-    if (!nudged.size) loadNudges();
     if (timer) { clearInterval(timer); timer = null; }
     if (quotaTimer) { clearInterval(quotaTimer); quotaTimer = null; }
     const cfg = config();

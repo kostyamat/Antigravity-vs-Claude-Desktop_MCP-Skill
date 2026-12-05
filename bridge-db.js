@@ -239,6 +239,10 @@ function initSchema(db) {
   try {
     db.exec("ALTER TABLE rooms ADD COLUMN pinned_at TEXT DEFAULT ''");
   } catch (_) {}
+  // The lead of a room: the member the owner ticked (06.12.2026). Any agent, one per room.
+  try {
+    db.exec('ALTER TABLE room_members ADD COLUMN lead INTEGER DEFAULT 0');
+  } catch (_) {}
   // The bridge version each window has been told about. A session reads the
   // skill once, at its start, and keeps that copy for its whole life: a new
   // release changes files it will never look at again. See release-notes.js.
@@ -1445,9 +1449,30 @@ function getRoom(id) {
   const db = getDb();
   const room = db.prepare('SELECT * FROM rooms WHERE id = ?').get(String(id));
   if (!room) return null;
-  room.members = db.prepare('SELECT card, agent FROM room_members WHERE room = ? ORDER BY agent, card')
+  room.members = db.prepare('SELECT card, agent, lead FROM room_members WHERE room = ? ORDER BY agent, card')
     .all(room.id);
   return room;
+}
+
+// The owner names the lead of a room: one member, or nobody (card ''). A lead is whoever he ticked, a Claude
+// window or an Antigravity conversation alike; it is a property of the room, never of a setting or a window id.
+function setRoomLead(room, card) {
+  const db = getDb();
+  const rid = String(room), c = String(card || '').trim();
+  if (!db.prepare('SELECT 1 FROM rooms WHERE id = ?').get(rid)) throw new Error('no such room: ' + room);
+  if (c && !db.prepare('SELECT 1 FROM room_members WHERE room = ? AND card = ?').get(rid, c)) throw new Error('not a member of that room: ' + c);
+  db.prepare('UPDATE room_members SET lead = CASE WHEN card = ? THEN 1 ELSE 0 END WHERE room = ?').run(c, rid);
+  return getRoom(rid);
+}
+
+// The leads of every room that any of these cards is a member of: [{ room, card, agent }].
+function leadsOver(cards) {
+  const ids = [...new Set([...(cards || [])].map(x => String(x || '').trim()).filter(Boolean))];
+  if (!ids.length) return [];
+  try {
+    return getDb().prepare('SELECT DISTINCT l.room room, l.card card, l.agent agent FROM room_members l JOIN room_members m ON m.room = l.room ' +
+      'WHERE l.lead = 1 AND m.card IN (' + ids.map(() => '?').join(',') + ')').all(...ids);
+  } catch (_) { return []; }
 }
 
 // Rooms of one account, busiest last used first. A room with no account set is
@@ -1462,7 +1487,7 @@ function readRooms() {
   const db = getDb();
   const rows = db.prepare('SELECT * FROM rooms').all();
   for (const r of rows) {
-    r.members = db.prepare('SELECT card, agent FROM room_members WHERE room = ? ORDER BY agent, card').all(r.id);
+    r.members = db.prepare('SELECT card, agent, lead FROM room_members WHERE room = ? ORDER BY agent, card').all(r.id);
     const c = db.prepare('SELECT COUNT(*) AS n, MAX(id) AS last, MAX(ts) AS lastTs FROM messages WHERE room = ?').get(r.id);
     r.messages = (c && c.n) || 0;
     r.lastMessage = (c && c.last) || 0;
@@ -1803,6 +1828,8 @@ module.exports = {
   saveDocIndex,
   createRoom,
   getRoom,
+  setRoomLead,
+  leadsOver,
   addRoomMember,
   removeRoomMember,
   removedFromRoom,

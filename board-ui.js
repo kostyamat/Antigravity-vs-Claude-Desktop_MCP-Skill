@@ -705,6 +705,9 @@ const server = http.createServer((req, res) => {
           } else {
             out = await ownerRoomMember(what, String(d.id || ''), String(d.card || ''), d.agent || '', String(d.from || '').trim());
           }
+        } else if (what === 'lead') {
+          // The owner ticks the lead of the room (or unticks: card ''). Any member, Claude or Antigravity.
+          out = bridgeDb.setRoomLead(String(d.id || ''), String(d.card || ''));
         } else if (what === 'pin') {
           out = bridgeDb.pinRoom(d.id, d.pinned !== false);
         } else if (what === 'rename') {

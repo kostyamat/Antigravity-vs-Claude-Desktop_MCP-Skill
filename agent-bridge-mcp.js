@@ -532,8 +532,9 @@ const TOOLS = [
   {
     name: 'get_messages',
     description:
-      'Read messages from the board. By default returns ONLY NEW messages for your session (tracked by personal cursor) ' +
-      'plus a few recent messages for context. ' +
+      'Read messages from the board. By default returns ONLY NEW messages ADDRESSED TO your session (toSession = your window or ' +
+      'your project; tracked by personal cursor). What was said in your rooms to nobody in particular is only counted in the ' +
+      'header: read a room on demand with `room: "<id>"`, never as a routine. ' +
       'MANDATORY: pass `reader` ("Claude"/"Gemini") and `sessionId` (your session identifier) so your read cursor is ' +
       'maintained independently of parallel sessions and you do not consume tasks intended for other sessions. ' +
       'The response header indicates unread counts, pending P0s, and unanswered questions. ' +
@@ -551,7 +552,7 @@ const TOOLS = [
         title: { type: 'string', description: 'Window title, so the human recognises the session in the board.' },
         only: { type: 'string', enum: ['new', 'for_me', 'all'], description: 'Filter: new (default) | for_me | all' },
         thread: { type: 'number', description: 'Retrieve complete discussion thread around message #N.' },
-        room: { type: 'string', description: 'Only this room, so the crowd outside it stays outside.' },
+        room: { type: 'string', description: 'This room\'s latest messages, whoever they were for. On demand only.' },
         topic: { type: 'string', description: 'Filter by specific topic.' },
         since: { type: 'number', description: 'Retrieve messages with ID greater than this value.' },
         limit: { type: 'number', description: 'Maximum number of messages to return (default 20).' },
@@ -1667,8 +1668,10 @@ function doGet(id, a) {
   }
   // What is for this window and what is its own echo: mailbox.js, the one rule.
   const box = mailbox.open(reader, sessionId, a.canonicalId);
-  const { myLine, myWindow, cursor, isForMe, isMyOwn } = box;
-  const only = a.only || (reader ? 'new' : 'all');
+  const { myLine, myWindow, cursor, isForMe, isMyOwn, isDirect } = box;
+  // A plain read is this window's DIRECT mail only (mailbox.js). A room is read on demand, by naming it: then the
+  // room's latest talk is shown, whoever it was for.
+  const only = a.only || (!reader || a.room ? 'all' : 'new');
   const limit = typeof a.limit === 'number' && a.limit > 0 ? a.limit : DEFAULT_LIMIT;
 
   if (typeof a.thread === 'number') {
@@ -1687,19 +1690,21 @@ function doGet(id, a) {
   if (a.topic) list = list.filter(m => (m.topic || '').toLowerCase() === String(a.topic).toLowerCase());
   if (typeof a.since === 'number') list = list.filter(m => m.id > a.since);
   if (only === 'for_me') list = list.filter(m => isForMe(m));
-  if (only === 'new') list = list.filter(m => m.id > cursor && isForMe(m) && !isMyOwn(m));
+  if (only === 'new') list = list.filter(m => m.id > cursor && isDirect(m) && !isMyOwn(m));
 
   const header = [];
   if (reader) {
-    const mine = board.filter(m => isForMe(m) && !isMyOwn(m));
-    const unread = mine.filter(m => m.id > cursor);
+    const fresh = board.filter(m => m.id > cursor && isForMe(m) && !isMyOwn(m));
+    const unread = fresh.filter(m => isDirect(m));
+    const inRooms = fresh.length - unread.length;
     const p0 = pendingP0({ board, agent: reader, myWindow: new Set([...myWindow, a.canonicalId].filter(Boolean)),
-                           myLine, cursor, roomAdmits: router.roomAdmits });
+                           myLine, cursor, roomAdmits: router.roomAdmits }).filter(m => isDirect(m));
     const asks = unread.filter(m => m.status === 'question' || m.status === 'blocked');
     const sessTag = sessionId ? ` [session: ${sessionId}]` : '';
     header.push(`📬 ${reader}${sessTag}: ${unread.length} new` +
       (p0.length ? ` · 🚨 P0: ${p0.map(m => '#' + m.id).join(', ')}` : '') +
-      (asks.length ? ` · ❓ awaiting reply: ${asks.map(m => '#' + m.id).join(', ')}` : ''));
+      (asks.length ? ` · ❓ awaiting reply: ${asks.map(m => '#' + m.id).join(', ')}` : '') +
+      (inRooms ? ` · 💬 ${inRooms} in your rooms, not addressed to you (only if you need them: get_messages({room: "<id>"}))` : ''));
     const hint = workflowHint(a.cwd);
     if (hint) header.push(hint);
     // A release changes rules a running window read before it: tell it once.
@@ -1736,7 +1741,7 @@ function doGet(id, a) {
     // Silence from every window, while they talk among themselves, is what he
     // reads as being ignored.
     if (sessionId) {
-      const owed = router.ownerWaiting(board, myWindow, isMyOwn);
+      const owed = router.ownerWaiting(board, myWindow, isMyOwn).filter(m => isDirect(m));
       if (owed.length) {
         header.push(`👤 The owner is waiting for an answer on the board: ` +
           owed.map(m => '#' + m.id + (m.room ? ` (room ${m.room})` : '')).join(', ') +
@@ -1752,7 +1757,7 @@ function doGet(id, a) {
 
   const shown = list.slice(-limit);
   const body = shown.map(m => {
-    const isNew = cursor > 0 && (m.id > cursor) && isForMe(m) && !isMyOwn(m);
+    const isNew = cursor > 0 && (m.id > cursor) && isDirect(m) && !isMyOwn(m);
     return renderOne(m, !!a.full, isNew);
   }).join('\n\n───\n\n');
   const tailNote = list.length > shown.length
@@ -1761,7 +1766,9 @@ function doGet(id, a) {
 
   if (reader && !a.peek) {
     const maxSeen = shown.reduce((mx, m) => Math.max(mx, m.id || 0), cursor);
-    if (sessionId) {
+    // Only a plain read moves the cursor: looking into a room or at older messages must not carry it past direct
+    // mail that was not shown.
+    if (only !== 'new') { /* the cursor stays */ } else if (sessionId) {
       for (const a of myWindow) {
         bridgeDb.writeCursor(`${reader}/${a}`, maxSeen);
       }

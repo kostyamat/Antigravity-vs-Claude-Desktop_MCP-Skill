@@ -227,7 +227,7 @@ async function loadRooms() {
   // until the page was reloaded. Rebuilt only when the members change, so a poll does not close
   // an open dropdown.
   const r = roomById(ROOM);
-  const sig = r ? r.id + ':' + r.members.map(m => m.card).join(',') : '';
+  const sig = r ? r.id + ':' + r.members.map(m => m.card + (m.lead ? '*' : '')).join(',') : '';
   if (sig !== loadRooms.sig) { loadRooms.sig = sig; fillTo($('#to').value); }
 }
 
@@ -269,6 +269,8 @@ function renderHead() {
   $('#roomSub').innerHTML = r.members.map(m => {
     const n = windowName(m.card, m.agent);
     return '<span class="member" title="' + esc(n + ' · ' + clientName(m.agent)) + '"><i class="c-' + kind(m.agent) + '"></i><span>' + esc(n) + '</span>' +
+      '<label class="member-lead" title="Lead of this room: may wake a sleeping member with a message addressed to it, and is the one the board asks to ring a session that cannot hear">' +
+      '<input type="checkbox" data-lead="' + esc(m.card) + '"' + (m.lead ? ' checked' : '') + '> lead</label>' +
       '<button type="button" class="member-x" data-card="' + esc(m.card) + '" title="Remove from this room">×</button></span>';
   }).join('') + '<button type="button" class="link-btn" id="addWindow">+ Add a session</button>' +
     '<span id="leaveBtns"></span>';
@@ -280,6 +282,14 @@ function renderHead() {
       if (!confirm('Remove ' + windowName(card) + ' from "' + r.name + '"? It is told, and only you can invite it back.')) return;
       const j = await post('/api/room/remove', { id: r.id, card, from: ME });
       if (j && j.error) { alert(j.error); return; }
+      await loadRooms();
+    };
+  }
+  // One lead per room: ticking one unticks the other; unticking leaves the room without a lead.
+  for (const c of $('#roomSub').querySelectorAll('input[data-lead]')) {
+    c.onchange = async () => {
+      const j = await post('/api/room/lead', { id: r.id, card: c.checked ? c.dataset.lead : '' });
+      if (j && j.error) alert(j.error);
       await loadRooms();
     };
   }
@@ -860,13 +870,14 @@ function fillTo(keep) {
   const r = roomById(ROOM);
   let html;
   if (r) {
-    html = '<option value="">Everyone in this room</option>' +
-      r.members.map(m => '<option value="card:' + esc(m.card) + '|' + esc(m.agent) + '">' + esc(short(windowName(m.card, m.agent), 48)) + '</option>').join('');
+    // A word to the whole room wakes nobody (only a message addressed to a session reaches it), and the list says so.
+    html = '<option value="">The room (read on demand, wakes nobody)</option>' +
+      r.members.map(m => '<option value="card:' + esc(m.card) + '|' + esc(m.agent) + '">' + (m.lead ? '★ ' : '') + esc(short(windowName(m.card, m.agent), 48)) + '</option>').join('');
   } else {
     const opt = c => '<option value="card:' + esc(c.id) + '|' + esc(c.agent) + '">' + esc(short(c.name || c.id, 48)) + '</option>';
-    html = '<option value="">Everyone</option>' +
-      '<option value="agent:Claude">Any Claude window</option>' +
-      '<option value="agent:Gemini">Any Antigravity window</option>' +
+    html = '<option value="">Everyone (read on demand, wakes nobody)</option>' +
+      '<option value="agent:Claude">Any Claude window (wakes nobody)</option>' +
+      '<option value="agent:Gemini">Any Antigravity window (wakes nobody)</option>' +
       '<optgroup label="Claude">' + CARDS.filter(c => c.agent === 'Claude' && !c.elsewhere && !c.machine).map(opt).join('') + '</optgroup>' +
       '<optgroup label="Antigravity">' + CARDS.filter(c => c.agent !== 'Claude' && !c.machine).map(opt).join('') + '</optgroup>' +
       [...new Set(CARDS.filter(c => c.machine).map(c => c.machine))].sort().map(m =>
@@ -876,6 +887,8 @@ function fillTo(keep) {
   if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
   // One window in the room: there is nobody else to mean.
   else if (r && r.members.length === 1) sel.selectedIndex = 1;
+  // The room has a lead: what the owner writes here goes to the lead unless he picks somebody else.
+  else if (r && r.members.some(m => m.lead)) sel.selectedIndex = 1 + r.members.findIndex(m => m.lead);
   $('#text').placeholder = r ? 'Message ' + short(r.name, 60) : 'Write a message';
 }
 
@@ -1045,10 +1058,9 @@ $('#compose').addEventListener('submit', async e => {
     j = await post('/api/edit', { id: EDIT.id, text, editedBy: ME });
   } else {
     const many = quotedAuthors(text);
-    const inRoom = ROOM && ROOM !== SQUARE;
-    // Several agents quoted. In a room the message is addressed to the room — every member
-    // is woken by what the owner says there. Outside a room each quoted agent gets it by name.
-    const targets = many.length > 1 ? (inRoom ? [{ to: 'all', toSession: '' }] : many.map(a => ({ to: a.agent, toSession: a.card }))) : [target()];
+    // Several agents quoted: each of them gets it by name, in a room as outside one. A word to the
+    // room at large reaches nobody's session, so it must not be what a reply to three agents becomes.
+    const targets = many.length > 1 ? many.map(a => ({ to: a.agent, toSession: a.card })) : [target()];
     for (const t of targets) j = await post('/api/post', {
       toRoom: many.length > 1,
       from: ME, room: ROOM || '', to: t.to, toSession: t.toSession,

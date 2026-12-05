@@ -74,6 +74,7 @@ function wakeAntigravity(rec) {
     const to = (rec.to || 'all').toLowerCase();
     const from = (rec.from || '').toLowerCase();
     if (to !== 'gemini' && to !== 'all') return;
+    if (String(rec.priority || '').toLowerCase() === 'fyi' || rec.status === 'ack') return;   // read whenever, never injected
 
 
     // Resolve target conversation IDs
@@ -104,49 +105,10 @@ function wakeAntigravity(rec) {
           }
         } catch (_) {}
       }
-    } else if ((rec.room || '').trim()) {
-      // A message in a room is for that room. Waking every Antigravity window
-      // for an urgent line in one room is how a P0 in one conversation woke all
-      // of them: the room's members are the whole audience, nobody else.
-      try {
-        const bridgeDb = require('./bridge-db');
-        const room = bridgeDb.getRoom(rec.room.trim());
-        for (const m of (room && room.members) || []) {
-          if (isUuid(m.card)) targetConvIds.add(m.card);
-        }
-      } catch (_) {}
-    } else {
-      // Broadcast addressing: to: "all" or no specific toSession.
-      // Do NOT wake all sessions on normal messages! Injecting prompts into
-      // every open IDE window interrupts unrelated tasks and burns LLM tokens.
-      // ONLY wake on explicit P0 broadcast emergency.
-      if ((rec.priority || '').toUpperCase() === 'P0') {
-        const convsFile = path.join(SCRIPTS_DIR, 'gemini_convs.json');
-        if (fs.existsSync(convsFile)) {
-          try {
-            const convs = JSON.parse(fs.readFileSync(convsFile, 'utf8'));
-            for (const [k, v] of Object.entries(convs)) {
-              if (isUuid(v)) targetConvIds.add(v);
-              if (isUuid(k)) targetConvIds.add(k);
-            }
-          } catch (_) {}
-        }
-
-        try {
-          const bridgeDb = require('./bridge-db');
-          const sessions = bridgeDb.readSessions();
-          for (const [k, s] of Object.entries(sessions)) {
-            if (s && (s.agent || '').toLowerCase() === 'gemini') {
-              if (isUuid(s.sessionId)) targetConvIds.add(s.sessionId);
-              const aliases = bridgeDb.resolveSessionAliases(s.sessionId);
-              for (const a of aliases) {
-                if (isUuid(a)) targetConvIds.add(a);
-              }
-            }
-          }
-        } catch (_) {}
-      }
     }
+    // Nothing else reaches a conversation (owner, 06.12.2026): a word to a room, `to: all` and a P0 to everyone
+    // used to be injected into every member's conversation, each of which then read the board to find it was not
+    // for it. A conversation is given only what names it.
 
     // Do not wake sender session if sender is Gemini
     if (from.startsWith('gemini')) {
