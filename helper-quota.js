@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const FLOOR = 5;                 // per cent: the last of it is a floor for every plan (quota-watch.js)
+const FLOOR = 5;                 // per cent: what the pace is counted down to when a lead is shown how long is left
 const FRESH_MS = 30 * 60e3;      // a pace measured longer ago than this says nothing about now
 
 const readCfg = () => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'bridge_config.json'), 'utf8')) || {}; } catch (_) { return {}; } };
@@ -31,7 +31,7 @@ const mask = acc => String(acc || '').replace(/^(.{2})[^@]*(@.*)$/, '$1…$2');
 function report(q, helpers, opts) {
   const o = opts || {};
   const pace = readPace(o.cfg);
-  const lines = [`Antigravity quota${q && q.account ? ' (account ' + mask(q.account) + ')' : ''}${o.plan ? `, plan ${o.plan.name} (×${o.plan.factor} Pro)` : ''}:`];
+  const lines = [`Antigravity quota${q && q.account ? ' (account ' + mask(q.account) + ')' : ''}${o.plan ? `, plan ${o.plan.plan}` : ''}:`];
   const pools = (q && q.pools) || [];
   const gem = pools.filter(p => (p.labels || []).some(l => /^Gemini/i.test(l)) && typeof p.remaining === 'number');
   const low = gem.length ? gem.reduce((a, b) => (b.remaining < a.remaining ? b : a)) : null;
@@ -44,7 +44,8 @@ function report(q, helpers, opts) {
   }
   if (!pools.length) lines.push('- no figure (is Antigravity running?)');
   if (low && !pace) lines.push('Pace: not measured now (nobody is spending it, or it was measured over half an hour ago).');
-  lines.push(`The board stops helpers by itself only at the floor (${FLOOR} %, or earlier at a fast pace). Before that it is yours: see how much the next task needs against ` +
+  const stops = o.plan ? `at this account's thresholds: 5-hour ${o.plan.session} %, weekly ${o.plan.weekly} %, monthly ${o.plan.monthly} % left (0 = never)` : 'at the thresholds of this account\'s plan';
+  lines.push(`The board stops helpers by itself only ${stops}, and tells you once when it does. Before that it is yours: see how much the next task needs against ` +
     'the pace above, stop your helper with set_helper({ helper, stop: true, why }) while the owner can still switch the account, ' +
     'and set_helper({ helper, resume: true }) goes on from where it stopped.');
   if (helpers && helpers.length) {

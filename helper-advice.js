@@ -7,32 +7,33 @@
 // frightened by messages: so nothing is pushed. The Claude mod puts this text into the lead's context (prompt.context) while it is
 // true, and says nothing otherwise. The wording lives here, in one place; the mod only carries it.
 
-const { ADVISE_LEFT, WARN_LEFT, STOP_LEFT } = require('./quota-watch');
-
-const SOON_MIN = 30;   // the 5 % floor within this many minutes at the measured pace: advise even above ADVISE_LEFT
+const ADVISE_LEFT = 35;   // per cent left: from here down the lead of working helpers is advised; nobody else is told
+const SOON_MIN = 30;      // the stop within this many minutes at the measured pace: advise even above ADVISE_LEFT
 
 const r1 = n => Math.round(n * 10) / 10;
 
-// { left: per cent left as the application shows it, factor: plan factor (Pro = 1), rate: per cent a minute or 0, minToFloor,
-//   mine: [names of this lead's helpers], all: how many helpers spend the quota (the whole board) } -> text, or ''.
-function advice({ left, factor, rate, minToFloor, mine, all }) {
+// { left: per cent left as the application shows it, stopAt: the account's stop threshold for that window (quota-plans.js; 0 = never
+//   stopped), rate: per cent a minute or 0, minToFloor, mine: [names of this lead's helpers], all: how many helpers spend the quota
+//   (the whole board) } -> text, or ''.
+function advice({ left, stopAt, rate, minToFloor, mine, all }) {
   const names = (mine || []).filter(Boolean);
   if (!names.length || !(left >= 0)) return '';
-  const f = factor > 0 ? factor : 1;
+  const stop = stopAt > 0 ? stopAt : 0;
   const near = minToFloor !== null && minToFloor !== undefined && minToFloor <= SOON_MIN;
-  if (left * f > ADVISE_LEFT && !near) return '';
+  if (left > ADVISE_LEFT && !near) return '';
   const spenders = Math.max(1, all || names.length);
   const pace = rate > 0
     ? `the quota is going down ${r1(rate)} % a minute in all (about ${r1(rate / spenders)} % each of ${spenders} helpers)` +
-      (near || minToFloor ? `, ${minToFloor} min to the 5 % floor` : '')
+      (near || minToFloor ? `, ${minToFloor} min to the bottom` : '')
     : 'no pace is measured now';
   return `Antigravity quota of your helpers (${names.slice(0, 4).join(', ')}): ${left} % left; ${pace}. ` +
-    `The owner is alerted at ${WARN_LEFT} % and the board stops every helper at ${STOP_LEFT} % (sooner at a fast pace). ` +
+    (stop ? `The owner is alerted at ${stop * 2} % and the board stops every helper at ${stop} % (the threshold of this account's plan). `
+          : 'The board does not stop helpers on this window: it runs until it is empty. ') +
     'Decide now, yourself, without asking the owner and without watching it: let a helper finish a task that fits in its share of what is left ' +
-    `(its share is what is above ${STOP_LEFT} %, divided between the helpers working); have one whose task will not fit save its work and stop ` +
+    `(its share is what is above ${stop} %, divided between the helpers working); have one whose task will not fit save its work and stop ` +
     '(set_helper({ helper, stop: true, why })); give the rest a lower effort (post_message effort: "low", or a cheaper kind) and start no big task on a helper now; ' +
     'if the work cannot be finished on what is left, tell the owner the account must be switched, naming the exact point it stopped at. ' +
     'The full picture, per pool, with the models: set_helper({ quota: true }). Do not mention this note to anyone.';
 }
 
-module.exports = { advice, SOON_MIN };
+module.exports = { advice, SOON_MIN, ADVISE_LEFT };

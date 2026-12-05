@@ -666,6 +666,28 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  // Per account: the plan and the quota stop thresholds (quota-plans.js), edited as sliders on the Settings tab.
+  if (req.url === '/api/quota-plans' && req.method === 'GET') {
+    const known = [];
+    try { for (const a of require('./claude-quota').read()) if (a.account) known.push({ kind: 'claude', account: a.account, note: a.plan || '' }); } catch (_) {}
+    try {
+      const sv = (JSON.parse(fs.readFileSync(path.join(SCRIPTS_DIR, 'bridge_config.json'), 'utf8')).supervisor || {});
+      for (const acc of Object.keys(sv.quotaKnown || {})) known.push({ kind: 'antigravity', account: acc });
+    } catch (_) {}
+    if (quotaSeen.value && quotaSeen.value.account) known.push({ kind: 'antigravity', account: quotaSeen.value.account });
+    return send(res, 200, 'application/json; charset=utf-8', JSON.stringify(require('./quota-plans').list(known)));
+  }
+  if (req.url === '/api/quota-plans' && req.method === 'POST') {
+    let raw = '';
+    req.on('data', c => { raw += c; if (raw.length > 10000) req.destroy(); });
+    req.on('end', () => {
+      let out;
+      try { const d = JSON.parse(raw || '{}'); out = require('./quota-plans').set(String(d.kind || ''), String(d.account || ''), d); }
+      catch (e) { out = { error: e.message }; }
+      send(res, out.error ? 400 : 200, 'application/json; charset=utf-8', JSON.stringify(out));
+    });
+    return;
+  }
   if (req.method === 'GET' && req.url === '/api/quota') {
     freshQuota().then(v => send(res, 200, 'application/json; charset=utf-8', JSON.stringify(v)));
     return;

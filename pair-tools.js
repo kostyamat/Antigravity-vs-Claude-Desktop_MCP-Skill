@@ -150,8 +150,9 @@ function createPairTools({ bridgeDb, cardsLib, router, rules, stands, ok, fail, 
       try { stopped = h.stopped ? JSON.parse(h.stopped) : null; } catch (_) {}
       states.push({ name: router.nameOf(h.helper), helper: h.helper, state: state === 'running' ? 'working' : 'idle', stopped });
     }
-    const settings = require('./settings');
-    const plan = { name: settings.get('antigravityPlan'), factor: settings.planFactor('antigravity') };
+    // The plan and the stop thresholds of the signed-in Antigravity account (quota-plans.js).
+    let plan = null;
+    try { plan = q && q.account ? require('./quota-plans').forAccount('antigravity', q.account) : null; } catch (_) {}
     return ok(id, helperQuota.report(q, states, { plan }));
   }
 

@@ -308,6 +308,12 @@ details.wgroup > summary .count { color: var(--ink-3); letter-spacing: 0; }
 .member .member-lead input { margin: 0; }
 .member .member-lead:has(input:checked) { opacity: 1; font-weight: 600; }
 
+/* Settings tab: quota stops per account (board.js renderQuotaPlans). */
+.quota-acc { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(128, 128, 128, .25); }
+.quota-acc .quota-name { flex: 0 0 110px; font-size: 12px; }
+.quota-acc input[type=range] { flex: 1 1 auto; min-width: 80px; }
+.quota-acc .quota-val { flex: 0 0 48px; font-size: 12px; text-align: right; }
+
 /* Settings tab (settings.js): one block per setting. */
 .setting { padding: 10px 4px; border-bottom: 1px solid var(--line); }
 .setting label { display: block; margin-bottom: 6px; }

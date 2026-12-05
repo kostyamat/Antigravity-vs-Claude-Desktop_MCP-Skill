@@ -623,6 +623,47 @@ async function renderSettings(note) {
     el.onchange = () => save(el.dataset.key, el.type === 'checkbox' ? el.checked : el.value);
   });
   box.querySelectorAll('[data-reset]').forEach(el => { el.onclick = () => save(el.dataset.reset, null); });
+  renderQuotaPlans(box);
+}
+
+// Per account: its plan and the three quota stop thresholds, as sliders (quota-plans.js on the board's side).
+// 0 on a slider: that window never stops anybody. Saved the moment a slider is let go or a plan is chosen.
+async function renderQuotaPlans(box) {
+  let d;
+  try { d = await (await fetch('/api/quota-plans')).json(); } catch (e) { return; }
+  const names = { session: '5-hour window', weekly: 'Weekly limit', monthly: 'Monthly limit' };
+  const wrap = document.createElement('div');
+  wrap.className = 'setting';
+  wrap.innerHTML = '<b>Quota stops, per account</b>' +
+    '<div class="muted">When so little of a limit is left (per cent of that account\'s own limit), the board stops the work on it: Claude leads save and stop, ' +
+    'Antigravity helpers are stopped and their lead is told once. You are alerted at twice the figure. 0: that window never stops anybody. ' +
+    'Defaults: Pro 5 % everywhere; Max 1 %; Ultra 1 % weekly and monthly, the 5-hour window never.</div>' +
+    (d.accounts.length ? '' : '<div class="muted">No account has been measured yet: they appear here once the board has seen their quota.</div>') +
+    d.accounts.map((a, i) => {
+      const id = 'qp' + i;
+      return `<div class="quota-acc" data-kind="${esc(a.kind)}" data-account="${esc(a.account)}">` +
+        `<div class="setting-row"><b>${a.kind === 'claude' ? 'Claude' : 'Antigravity'}</b> <span class="muted">${esc(a.account)}</span> ` +
+        `<select class="field" data-plan>` + Object.keys(d.plans).map(p => `<option value="${p}"${p === a.plan ? ' selected' : ''}>${esc(d.plans[p].label)}</option>`).join('') + '</select>' +
+        (a.set ? ' <button type="button" class="link-btn" data-qreset>default</button>' : '') + '</div>' +
+        d.windows.map(w => `<div class="setting-row"><label for="${id + w}" class="quota-name">${names[w]}</label>` +
+          `<input type="range" id="${id + w}" data-win="${w}" min="0" max="20" step="0.5" value="${a[w]}"> <span class="quota-val">${a[w] ? a[w] + ' %' : 'never'}</span></div>`).join('') +
+        '</div>';
+    }).join('');
+  box.appendChild(wrap);
+  const send = async (el, patch) => {
+    const acc = el.closest('.quota-acc');
+    let r;
+    try { r = await (await fetch('/api/quota-plans', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ kind: acc.dataset.kind, account: acc.dataset.account }, patch)) })).json(); }
+    catch (e) { r = { error: e.message }; }
+    renderSettings(r.error ? '✖ ' + r.error : '✔ Saved.');
+  };
+  wrap.querySelectorAll('input[type=range]').forEach(el => {
+    el.oninput = () => { el.nextElementSibling.textContent = Number(el.value) ? el.value + ' %' : 'never'; };
+    el.onchange = () => send(el, { [el.dataset.win]: Number(el.value) });
+  });
+  wrap.querySelectorAll('[data-plan]').forEach(el => { el.onchange = () => send(el, { plan: el.value }); });
+  wrap.querySelectorAll('[data-qreset]').forEach(el => { el.onclick = () => send(el, { reset: true }); });
 }
 document.querySelectorAll('#tabs button').forEach(b => {
   b.onclick = () => { if (b.dataset.panel === 'docs') DOC_ROOM = null; showPanel(b.dataset.panel); };

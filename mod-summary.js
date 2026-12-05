@@ -12,9 +12,6 @@ const { STALE_HOURS } = require('./stands');
 
 const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
 
-// The MCP servers the owner keeps out of a session's start (Settings tab): a comma / line separated list of names.
-const heldList = text => String(text || '').split(/[,\n]/).map(x => x.trim()).filter(Boolean).slice(0, 60);
-
 // deps: { bridgeDb, router, mailbox, listening, settings, quota }. quota: the last /api/quota answer or null.
 // win: the window asking (local_…), or ''.
 // A quota answer is stale when a pool of it was due to reset in the past: it describes a window that is over (owner, 4.12.2026: the
@@ -27,8 +24,7 @@ function staleQuota(q, now) {
 
 function summary(deps, win) {
   const { bridgeDb, router, mailbox, listening } = deps;
-  const out = { at: new Date().toISOString(), paused: false, window: null, stands: [], helpers: 0, courier: { lastHour: 0, failed: 0 }, quota: null, hold: [] };
-  try { out.hold = heldList(deps.settings.get('heldMcpServers')); } catch (_) {}
+  const out = { at: new Date().toISOString(), paused: false, window: null, stands: [], helpers: 0, courier: { lastHour: 0, failed: 0 }, quota: null };
   try { out.paused = !!bridgeDb.boardPaused(); } catch (_) {}
 
   if (/^local_[\w-]+$/.test(String(win || ''))) {
@@ -58,7 +54,7 @@ function summary(deps, win) {
     const db = bridgeDb.getDb();
     const since = new Date(Date.now() - 3600e3).toISOString();
     const rows = db.prepare('SELECT result FROM courier_rings WHERE at > ?').all(since);
-    out.courier = { lastHour: rows.length, failed: rows.filter(r => /^(failed|not found)/.test(r.result || '')).length };
+    out.courier = { lastHour: rows.length, failed: rows.filter(r => !/^relayed/.test(r.result || '')).length };
   } catch (_) {}
 
   // The lowest Gemini pool of the signed-in Antigravity account, from the answer /api/quota already holds.
@@ -82,9 +78,9 @@ function summary(deps, win) {
       const hq = require('./helper-quota'), pace = hq.readPace();
       const rows = (bridgeDb.readHelpers() || []).filter(h => !h.stopped && router.agentOf(h.helper) === 'Gemini');
       const mine = rows.filter(h => router.same(h.lead, win)).map(h => norm(router.nameOf(h.helper)).slice(0, 30));
-      let factor = 1;
-      try { factor = deps.settings.planFactor('antigravity'); } catch (_) {}
-      const text = require('./helper-advice').advice({ left: out.quota.leftPct, factor, rate: pace ? pace.rate : 0,
+      let stopAt = 0;
+      try { const qp = require('./quota-plans'); stopAt = qp.forAccount('antigravity', deps.quota.account)[qp.poolWindow(out.quota.reset)]; } catch (_) {}
+      const text = require('./helper-advice').advice({ left: out.quota.leftPct, stopAt, rate: pace ? pace.rate : 0,
         minToFloor: out.quota.minToFloor, mine, all: rows.length });
       if (text) out.advice = text;
     }
@@ -92,4 +88,4 @@ function summary(deps, win) {
   return out;
 }
 
-module.exports = { summary, heldList, staleQuota };
+module.exports = { summary, staleQuota };
