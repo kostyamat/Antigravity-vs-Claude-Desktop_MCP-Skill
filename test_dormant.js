@@ -1,10 +1,11 @@
 'use strict';
-// node test_dormant.js - a session is touched only by what is addressed to it (owner, 06.12.2026: "every session
-// re-reads every message that was not addressed to it"). A window that is not addressed gets ZERO hook text and
-// ZERO wake-ups: not at the end of a turn (stop), not at a prompt, not from its watchman - for a word to its
-// room, the owner's word to the room, a P0 to all, an fyi, a status post or another window's mail. A sleeping
-// window is woken only by direct mail from the owner or from the lead of a room it is in. A watchman leaves
-// with the window that started it. Run in a copy of the code.
+// node test_dormant.js - a session is touched only by its mail (mailbox.js; owner, 06.12.2026: "every session
+// re-reads every message that was not addressed to it"). A window gets ZERO hook text and ZERO wake-ups - not at
+// the end of a turn (stop), not at a prompt, not from its watchman - for a member's status note or "done" to its
+// room, an fyi, a P0 to all on the Square, another window's mail or a reply addressed to somebody else. Its mail
+// (addressed to it; the owner's or the lead's word to its room; a member who is waiting) reaches it while it is at
+// work. A sleeping window is woken only by the owner's Wake and by direct mail from the lead of its room. A
+// watchman leaves with the window that started it. Run in a copy of the code.
 const assert = require('assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { spawn } = require('child_process');
@@ -48,23 +49,24 @@ const ok = name => { n++; console.log('ok ' + name); };
     db.getDb().prepare('INSERT OR REPLACE INTO cursors (reader, last_read_id) VALUES (?, ?)').run('Claude/' + WIN, read);
 
     // Everything that is NOT addressed to this window.
-    post({ fromSession: 'human/web', from: 'Owner', to: 'all', status: 'question', message: 'the owner to the room' });
-    post({ message: 'a question to the room' });
-    post({ status: 'blocked', message: 'blocked, to the room' });
-    post({ to: 'all', toSession: 'all', priority: 'P0', room: '', message: 'a P0 to all' });
-    post({ priority: 'fyi', status: 'info', message: 'an fyi' });
-    post({ status: 'done', message: 'a status post' });
+
+    post({ status: 'info', message: 'a status note to the room' });
+    post({ status: 'done', message: 'done, to the room' });
+    post({ status: 'answer', message: 'an answer to the room' });
+    post({ to: 'all', toSession: 'all', priority: 'P0', room: '', message: 'a P0 to all on the Square' });
+    post({ priority: 'fyi', status: 'question', message: 'an fyi' });
+    post({ fromSession: 'human/web', from: 'Owner', to: 'all', room: '', status: 'question', message: 'the owner on the Square' });
     post({ toSession: OTHER, fromSession: LEAD, status: 'answer', message: 'for the other window of the room' });
-    post({ replyTo: read, fromSession: LEAD, to: 'all', status: 'answer', message: 'a reply in a thread it did not start' });
+    post({ replyTo: read, fromSession: LEAD, to: 'Owner', toSession: 'human/web', status: 'answer', message: 'a reply addressed to the owner' });
 
     let r = await watch(6000, 3600e3);
-    assert.strictEqual(r.code, null, 'an ACTIVE window is not woken by anything that is not addressed to it: ' + r.err);
+    assert.strictEqual(r.code, null, 'a window AT WORK is not woken by anything that is not its mail: ' + r.err);
     assert.strictEqual(r.err, '', 'and the watchman says nothing');
-    ok('not addressed: zero wake-ups, even for an active window');
+    ok('not its mail: zero wake-ups, even for a window at work');
 
     assert.strictEqual(await hook('stop'), '', 'the end of a turn: no "do not go idle", no text at all');
     assert.strictEqual(await hook('prompt'), '', 'a prompt: no "unread on the board", no text at all');
-    ok('not addressed: zero hook text at the end of a turn and at a prompt');
+    ok('not its mail: zero hook text at the end of a turn and at a prompt');
 
     // A window in a turn listens: it reads its mail at the turn's end.
     const lis = require(path.join(dir, 'listening.js'));
@@ -76,29 +78,57 @@ const ok = name => { n++; console.log('ok ' + name); };
     lis.clearBusy(WIN, rd);
     ok('a window in a turn counts as listening, so nobody is told to ring it');
 
-    // Addressed to it by an ordinary session: an active window is woken and held, a sleeping one is not.
+    const readAll = () => db.getDb().prepare('INSERT OR REPLACE INTO cursors (reader, last_read_id) VALUES (?, (SELECT MAX(id) FROM messages))').run('Claude/' + WIN);
+
+    // Addressed to it by an ordinary session: a window at work is woken and held, a sleeping one is not.
     const mine = post({ toSession: WIN, status: 'answer', message: 'for this window by its id' });
     r = await watch(6000, 1);
     assert.strictEqual(r.code, null, 'asleep: an ordinary session\'s mail does not wake it: ' + r.err);
-    ok('a sleeping window is not woken by an ordinary session, even by its id');
-
     assert.match(await hook('stop'), new RegExp('"decision":"block"[^]*#' + mine + '\\b'), 'at the end of its own turn it is held for it');
     r = await watch(6000, 3600e3);
-    assert.strictEqual(r.code, 2, 'active: its own mail wakes it');
+    assert.strictEqual(r.code, 2, 'at work: its own mail wakes it');
     assert.match(r.err, new RegExp('#' + mine + '\\b'));
-    assert.doesNotMatch(r.err, /to the room|a P0 to all|for the other window/, 'and only its own mail is named');
-    ok('an active window is woken and held for mail addressed to it, and only that is named');
+    assert.doesNotMatch(r.err, /status note|on the Square|for the other window|addressed to the owner/, 'and only its mail is named');
+    ok('mail addressed to it: wakes and holds a window at work, not a sleeping one; only its mail is named');
+    readAll();
 
-    // A sleeping window: the lead of its room and the owner wake it.
+    // A word to its room: a member who is waiting, the owner, the lead - to those at work, not to sleepers.
+    const asked = post({ status: 'question', message: 'a member asks the room' });
+    r = await watch(6000, 1);
+    assert.strictEqual(r.code, null, 'asleep: a question to the room does not wake it: ' + r.err);
+    r = await watch(6000, 3600e3);
+    assert.strictEqual(r.code, 2, 'at work: a question to its room reaches it');
+    assert.match(r.err, new RegExp('#' + asked + '\\b[^\\n]*\\[' + room.id + '\\]'), 'and names the room it came from');
+    readAll();
+    const said = post({ fromSession: 'human/web', from: 'Owner', to: 'all', status: 'info', message: 'the owner to the room (Deliver)' });
+    r = await watch(6000, 1);
+    assert.strictEqual(r.code, null, 'asleep: the owner\'s Deliver to the room does not wake it: ' + r.err);
+    r = await watch(6000, 3600e3);
+    assert.strictEqual(r.code, 2, 'at work: the owner\'s word to its room reaches it');
+    assert.match(r.err, new RegExp('#' + said + '\\b'));
+    readAll();
+    ok('a word to its room (the owner, a member who waits) reaches a window at work and wakes no sleeper');
+
+    // A sleeping window: the owner's Wake (to it, or to everyone in the room) and the lead's direct mail.
+    post({ toSession: WIN, fromSession: 'human/web', from: 'Owner', message: 'from the owner, Deliver' });
+    r = await watch(6000, 1);
+    assert.strictEqual(r.code, null, 'asleep: the owner\'s Deliver to it does not wake it: ' + r.err);
+    readAll();
+    const wakeOne = post({ toSession: WIN, fromSession: 'human/web', from: 'Owner', priority: 'wake', message: 'from the owner, Wake' });
+    r = await watch(6000, 1);
+    assert.strictEqual(r.code, 2, 'asleep: the owner\'s Wake wakes it');
+    assert.match(r.err, new RegExp('#' + wakeOne + '\\b'));
+    readAll();
+    const wakeAll = post({ fromSession: 'human/web', from: 'Owner', to: 'all', priority: 'wake', message: 'Wake everyone' });
+    r = await watch(6000, 1);
+    assert.strictEqual(r.code, 2, 'asleep: Wake everyone in its room wakes it');
+    assert.match(r.err, new RegExp('#' + wakeAll + '\\b'));
+    readAll();
     const fromLead = post({ toSession: WIN, fromSession: LEAD, status: 'question', message: 'from the lead' });
     r = await watch(6000, 1);
     assert.strictEqual(r.code, 2, 'asleep, addressed by the lead of its room: woken');
     assert.match(r.err, new RegExp('#' + fromLead + '\\b'));
-    const fromOwner = post({ toSession: WIN, fromSession: 'human/web', from: 'Owner', message: 'from the owner' });
-    r = await watch(6000, 1);
-    assert.strictEqual(r.code, 2, 'asleep, addressed by the owner: woken');
-    assert.match(r.err, new RegExp('#' + fromOwner + '\\b'));
-    ok('a sleeping window is woken by direct mail from the lead of its room and from the owner');
+    ok('a sleeping window is woken only by the owner\'s Wake (to it or to its room) and by its lead\'s direct mail');
 
     // A watchman dies with its window: started through a parent that goes away, it leaves within a round or two.
     const starter = path.join(dir, 'starter.js');
