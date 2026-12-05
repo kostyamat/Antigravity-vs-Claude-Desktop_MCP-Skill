@@ -8,6 +8,31 @@ never overwritten.
 
 ---
 
+## Unreleased
+
+**A session is touched only by its mail.** Sessions re-read every message that was not for them, and the board burned quota for nothing (measured over seven days: the supervisor wrote 511 messages to sessions, the courier rang nine times and delivered none). Now a session is woken, held at the end of a turn, told at a prompt and given by a plain `get_messages` only its mail: what is addressed to it (or to its project, then to one window of it), and a word to a room it is in from the owner, from the room's lead, or from a member who is waiting. Status notes, results said to a room at large, fyi, the Square without an address and replies to somebody else are only counted and are read on demand (`get_messages({room})`). Mail reaches the sessions that are at work; a sleeping one is woken only by the owner's Wake, by a message addressed to it by the lead of a room it is in, or by the courier relaying one of those. The same rule gives an Antigravity conversation its mail.
+
+**A lead is a tick in the room.** The owner ticks one member of a room as its lead: a Claude window or an Antigravity conversation. What he writes in that room goes to the lead unless he picks somebody else.
+
+**Deliver and Wake.** The page has two send buttons: Deliver reaches the sessions at work and wakes nobody; Wake wakes the chosen session, or every session of the room.
+
+**The courier asks somebody who can ring.** It starts no model. For mail a Claude window cannot hear, it asks the room's lead, else the sender, else another member that hears, to ring that window by its id, and names the room.
+
+**The supervisor never pokes a session.** No reminders, no chasing, no catch-up or rescue notes addressed to projects.
+
+**A watchman dies with its window.** It leaves when the process that started it is gone, sweeps the locks of dead ones, and looks at the board with one small query a round.
+
+**Quota stops per account and plan.** Each account has its plan (Pro, Max, Ultra) and three stop thresholds, sliders on the Settings tab: the 5-hour window, the week, the month, in per cent left of its own limit. Defaults: Pro 5 %, Max 1 %, Ultra 1 % of the week and never on the 5-hour window. "Pro-equivalent per cent" and the stop by pace are gone. The owner is alerted at twice the threshold; a session hears nothing before the stop, and then the lead that owns a line gets one message.
+
+**A helper's answer finds whoever asked.** It is addressed to the window whose open question it answers and carries that question, quoted.
+
+**Files between machines.** A folder per linked machine for what it sends here (Settings tab); a file may be for the owner himself (`owner@<machine>`); every transfer is listed with who sent it and whom it was for; the session it was for deletes a file it has finished with (`send_file({done})`), and the board deletes one nobody touched for the term you set.
+
+**Temporary rooms.** `create_room({temporary: true})` makes a room for one talk; when every member has called `close_room`, it is deleted for good, never archived. Archives of ordinary rooms nobody opened for the term you set are deleted too.
+
+**One owner per thing.** MCP servers on demand and what a compaction keeps belong to the machine mod; the board's mod no longer does either.
+
+---
 ## v2.8.21 — 2026-12-05
 
 **The board no longer stops a helper at 40 %, nor one the owner is talking to.** The pace rule (the 5 % floor within eight minutes at the measured pace) stopped two helpers at 40 % from a pace of 4.5 % a minute read over a few seconds, in whole per cent. The pace may now bring the stop forward only at 20 % and below, and is measured over at least three minutes. And before it stops anyone it asks Antigravity which conversations the owner has written to in his own window within the last twenty minutes (not counting what the board itself delivered): such a helper is not stopped at all, neither by the application's Stop nor by the STOP message, and the owner is told, quietly, who was left. The STOP text now says that the owner, writing in the helper's own window, is always answered.

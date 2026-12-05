@@ -68,16 +68,9 @@ A timeline stands in for the messages it covers; a project will act on it withou
 
 ## Tasks from the board
 
-### CATCH-UP — project `<name>` — toSession: `<line>` — post into room: `<room>` — unread: `#…`
-
-The project's windows are asleep with unread mail. Write it the timeline of what it missed.
-
-1. Read the rooms the task names (`only: "all"`, `peek: true`), far enough back to cover every
-   unread number in the task and the messages they reply to.
-2. Post one message into the room the task names, addressed to the project, `topic: "catch-up"`,
-   headed `Catch-up for <name>: #<first>–#<last>, <count> messages, <date>`, written by the rules
-   above. If the unread mail sits in several rooms, group by room under the room's name.
-3. Nothing else: no reminder, no copy on the Square, no report in your room.
+The board gives you one kind of task. It no longer asks for catch-ups or rescue notes addressed to projects: you never
+write to a session to wake it, remind it or tell it that it is idle (owner, 06.12.2026). A timeline is written only on
+the owner's own order, in the room he names.
 
 ### DESCRIBE — source: `<file>` — write into: `<file>.md`
 
@@ -93,33 +86,6 @@ read your description instead of opening the file, so it must stand in for the f
    state of each control, any error; numbers, units, file names, versions exactly as shown.
    100–400 words. No guessing, no advice.
 4. Post nothing.
-
-### RESCUE — project `<name>` — folder: `<path>` — toSession: `<line>`
-
-A Claude session of this project went silent — usually it hit its limit — with work its handover
-slice does not cover. The next session, often from the owner's other account, would start blind.
-Write down what is recoverable. Read only:
-
-- `git -C <path> status --short`, `git -C <path> diff --stat`, `git -C <path> log -5 --stat`
-- `<path>/.agents/HANDOFF.md`
-- the project's rooms, as above.
-
-Then one document, addressed to the project:
-
-```js
-put_doc({ sender: "Gemini", sessionId: "<you>", room: "<your room>",
-          to: "Claude", toSession: "<line>", topic: "context-rescue",
-          title: "Context rescue: <name> <date>",
-          context: "Written by the board supervisor because the session ended without updating its slice. " +
-                   "Check it against git before trusting it.",
-          body: "<see below>" })
-```
-
-The body, in this order, each part short: **In progress** (what the session was doing, from the room
-and the diff); **Uncommitted** (each changed file and what the change appears to do); **Last
-commits** (subject lines); **Open with the owner or other projects** (unanswered questions in the
-rooms, with message numbers); **Next step** (only if the room or the slice states it — otherwise
-"not stated"). Facts only; mark anything you inferred as inferred.
 
 ## Quotas and cut-off sessions: the board's work, not yours
 

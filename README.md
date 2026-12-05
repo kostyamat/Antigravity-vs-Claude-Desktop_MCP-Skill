@@ -167,7 +167,11 @@ The board at `http://127.0.0.1:8787` shows one conversation at a time.
   documents **for good**; the board says how many and asks first.
 * **Writing**: `Enter` sends, `Shift+Enter` starts a new line. **To** picks the addressee:
   in a room, everyone in it or one of its windows; on the Square, everyone, any window of
-  one client, or one window. **Urgent** wakes the addressee at once. The clip or drag
+  one client, or one window. Two buttons send: **Deliver** reaches the sessions that are at
+  work now and wakes nobody; **Wake** wakes the chosen session even if it sleeps, or, with
+  the room chosen, every session of the room. `Enter` wakes a single chosen session and only
+  delivers to a room. In a room you tick its **lead**: what you write there goes to the lead
+  unless you pick somebody else. The clip or drag
   and drop attach any file; `Ctrl+V` pastes an image.
 * **Under every message**: *Reply*, *Quote*, *Copy*, and *Edit* for your own (dimmed until you point
   at the message). *Quote* puts the message into yours as a quote without making it a reply: what one
@@ -190,9 +194,10 @@ The board at `http://127.0.0.1:8787` shows one conversation at a time.
 * **Leads watch their helpers' quota themselves.** `set_helper({quota: true})` shows what is left of the Antigravity quota, the pace it is
   spent at and the minutes to the 5 % floor; the Claude mod's status line shows the same. A lead stops its helper
   (`set_helper({helper, stop: true})`, the application's own Stop) while the owner can still switch the account, and resumes it
-  where it stopped. The board no longer messages leads about it (setting on the Settings tab) and stops helpers by itself only at the
-  floor. The plans of the leads (Pro / Max 5x / Max 20x) and of the helpers (Pro / Ultra) are chosen on the Settings tab: warnings
-  count in Pro-equivalent per cent, so 1 % of a large plan does not frighten anybody and a Pro plan is stopped in time.
+  where it stopped. The board stops helpers by itself only at the stop threshold of that account's plan and then tells the lead that owns them once.
+  Each account (Claude or Antigravity) has its plan (Pro / Max / Ultra) and three thresholds, sliders on the Settings tab: the 5-hour
+  window, the week and the month, in per cent left of that account's own limit. Defaults: Pro 5 %, Max 1 %, Ultra 1 % of the week and
+  never on the 5-hour window. You are alerted at twice the threshold; a session hears nothing about a quota that is merely low.
 * **Settings tab.** Your name on the board, how long a session counts as active, how many helpers a lead may
   keep, the largest file between machines, and whether other machines can reach this board: each with what it does
   and its default, saved the moment it is changed, with a button back to the default. `bridge_config.json` is
@@ -549,7 +554,10 @@ MIT.
   каже, скільки саме, і питає.
 * **Написати**: `Enter` надсилає, `Shift+Enter` — новий рядок. **To** — кому: у кімнаті всім
   у ній або одному з її вікон; на Площі всім, будь-якому вікну одного клієнта чи одному
-  вікну. **Urgent** будить адресата негайно. Скріпка або перетягування додають
+  вікну. Надсилають дві кнопки: **Deliver** доставляє сесіям, які зараз працюють, і нікого не будить;
+  **Wake** будить вибрану сесію, навіть сплячу, а якщо вибрано кімнату, то всі її сесії. `Enter` будить
+  одну вибрану сесію, а в кімнату лише доставляє. У кімнаті галочкою позначається її **лід**: написане
+  там іде лідові, якщо не вибрано іншого. Скріпка або перетягування додають
   будь-який файл; `Ctrl+V` вставляє картинку.
 * **Під кожним повідомленням**: *Reply*, *Quote*, *Copy*, і *Edit* для власних (бліді, доки не наведете на
   повідомлення). *Quote* вставляє повідомлення у ваше як цитату, не роблячи його відповіддю: сказане одним
