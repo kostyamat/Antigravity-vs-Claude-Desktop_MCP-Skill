@@ -243,6 +243,12 @@ function initSchema(db) {
   try {
     db.exec('ALTER TABLE room_members ADD COLUMN lead INTEGER DEFAULT 0');
   } catch (_) {}
+  // A temporary room (owner, 06.12.2026): made for one negotiation, deleted for good - never archived - once every
+  // member has said the talk is over (room_close holds who has).
+  try {
+    db.exec('ALTER TABLE rooms ADD COLUMN temporary INTEGER DEFAULT 0');
+  } catch (_) {}
+  db.exec('CREATE TABLE IF NOT EXISTS room_close (room TEXT NOT NULL, card TEXT NOT NULL, at TEXT, PRIMARY KEY (room, card))');
   // The bridge version each window has been told about. A session reads the
   // skill once, at its start, and keeps that copy for its whole life: a new
   // release changes files it will never look at again. See release-notes.js.
@@ -1465,6 +1471,28 @@ function setRoomLead(room, card) {
   return getRoom(rid);
 }
 
+// A room is marked temporary, or made an ordinary one again (then nobody's word to close it stands).
+function setRoomTemporary(room, on) {
+  const db = getDb();
+  const rid = String(room);
+  if (!db.prepare('SELECT 1 FROM rooms WHERE id = ?').get(rid)) throw new Error('no such room: ' + room);
+  db.prepare('UPDATE rooms SET temporary = ? WHERE id = ?').run(on ? 1 : 0, rid);
+  if (!on) db.prepare('DELETE FROM room_close WHERE room = ?').run(rid);
+  return getRoom(rid);
+}
+
+// A member says the talk in a temporary room is over. -> { voted: [cards], waiting: [cards], all }.
+// `card` is the member's card as the room holds it. Votes of cards that are no longer members do not count.
+function voteCloseRoom(room, card) {
+  const db = getDb();
+  const rid = String(room);
+  if (card) db.prepare('INSERT OR REPLACE INTO room_close (room, card, at) VALUES (?, ?, ?)').run(rid, String(card), new Date().toISOString());
+  const members = db.prepare('SELECT card FROM room_members WHERE room = ?').all(rid).map(r => r.card);
+  const votes = new Set(db.prepare('SELECT card FROM room_close WHERE room = ?').all(rid).map(r => r.card));
+  const voted = members.filter(m => votes.has(m));
+  return { voted, waiting: members.filter(m => !votes.has(m)), all: members.length > 0 && voted.length === members.length };
+}
+
 // The leads of every room that any of these cards is a member of: [{ room, card, agent }].
 function leadsOver(cards) {
   const ids = [...new Set([...(cards || [])].map(x => String(x || '').trim()).filter(Boolean))];
@@ -1829,6 +1857,8 @@ module.exports = {
   createRoom,
   getRoom,
   setRoomLead,
+  setRoomTemporary,
+  voteCloseRoom,
   leadsOver,
   addRoomMember,
   removeRoomMember,

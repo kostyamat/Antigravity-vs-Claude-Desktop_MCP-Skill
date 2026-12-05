@@ -140,7 +140,7 @@ function alive(pid) {
 
 // ── stamp ────────────────────────────────────────────────────────────────────────────────
 
-const AS_SENDER = ['post_message', 'put_doc', 'invite_to_room', 'set_helper', 'book_stand', 'create_room', 'report_usage'];
+const AS_SENDER = ['post_message', 'put_doc', 'invite_to_room', 'set_helper', 'book_stand', 'create_room', 'close_room', 'report_usage'];
 const AS_READER = ['get_messages', 'mark_read', 'list_docs', 'read_doc', 'ack_doc', 'board_status'];
 
 function stamp(input) {

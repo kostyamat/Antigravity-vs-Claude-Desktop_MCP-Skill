@@ -62,7 +62,8 @@ function createBrief(bridgeDb, cardsLib, router, rules, stands) {
         const room = bridgeDb.getRoom(r.id);
         const others = ((room && room.members) || []).filter(m => !mine.has(String(m.card)))
           .map(m => router.nameOf(m.card));
-        return `"${r.name}" [${r.id}]` + (full && others.length ? ` with ${[...new Set(others)].slice(0, 4).join(', ')}` : '');
+        return `"${r.name}" [${r.id}]` + (room && room.temporary ? ' (temporary: close_room when the talk is over)' : '') +
+          (full && others.length ? ` with ${[...new Set(others)].slice(0, 4).join(', ')}` : '');
       };
       out.push('🚪 Your rooms: ' + rooms.slice(0, 8).map(withWhom).join('; ') +
         (rooms.length > 8 ? ` and ${rooms.length - 8} more (list_rooms)` : '') +

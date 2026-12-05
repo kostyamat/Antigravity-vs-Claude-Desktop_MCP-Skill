@@ -262,6 +262,18 @@ function renderHead() {
   $('#roomPin').hidden = !!r.fixed;
   $('#roomPin').textContent = r.ownerPinned ? 'Unpin' : 'Pin';
   $('#roomPin').title = r.ownerPinned ? 'Let the room move with the conversation again' : 'Keep the room at the top of the list';
+  // A temporary room: for one talk. Its members close it themselves (close_room), all of them, and it is deleted for good.
+  $('#roomTemp').hidden = !!r.fixed;
+  $('#roomTemp').textContent = r.temporary ? '⏳ Temporary: on' : 'Make temporary';
+  $('#roomTemp').title = r.temporary
+    ? 'A room for one talk: when every member has said it is over, it is deleted for good, with nothing archived. Click to make it an ordinary room.'
+    : 'Mark this room as one for a single talk: its members may then close it together, and it is deleted for good, with nothing archived.';
+  $('#roomTemp').onclick = async () => {
+    if (!r.temporary && !confirm('Make "' + r.name + '" temporary? When every member has closed it, the room and everything said in it is deleted for good.')) return;
+    const j = await post('/api/room/temporary', { id: r.id, on: !r.temporary });
+    if (j && j.error) alert(j.error);
+    await loadRooms();
+  };
   const docs = DOCS.filter(d => d.room === r.id).length;
   // A button that leads to an empty list is noise; it appears with the first document.
   $('#roomDocs').hidden = !docs;

@@ -112,6 +112,7 @@ function createArchiver(bridgeDb, bridgeDir) {
       const delDoc = db.prepare('DELETE FROM docs_index WHERE name = ?');
       for (const d of docs) delDoc.run(d.name);
       db.prepare('DELETE FROM room_members WHERE room = ?').run(room.id);
+      try { db.prepare('DELETE FROM room_close WHERE room = ?').run(room.id); } catch (_) {}
       db.prepare('DELETE FROM rooms WHERE id = ?').run(room.id);
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }

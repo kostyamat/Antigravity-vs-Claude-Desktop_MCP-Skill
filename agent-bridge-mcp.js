@@ -480,7 +480,7 @@ function fail(id, message) {
   sendResponse({ jsonrpc: '2.0', id, error: { code: -32000, message } });
 }
 
-const IDENTITY_TOOLS = new Set(['post_message', 'get_messages', 'put_doc', 'invite_to_room', 'set_helper', 'book_stand', 'send_file', 'reserve_files', 'report_usage',
+const IDENTITY_TOOLS = new Set(['post_message', 'get_messages', 'put_doc', 'invite_to_room', 'set_helper', 'book_stand', 'send_file', 'reserve_files', 'report_usage', 'close_room',
   'mark_read', 'list_docs', 'read_doc', 'ack_doc']);
 const WRITING_TOOLS = new Set(['post_message', 'put_doc', 'invite_to_room', 'set_helper', 'book_stand', 'send_file', 'reserve_files']);
 
@@ -784,7 +784,8 @@ const TOOLS = [
       properties: {
         name: { type: 'string', description: 'What the human will see, e.g. "Calls" or "Me and DialerKM".' },
         cards: { type: 'array', items: { type: 'string' }, description: 'Card ids of the windows in the room.' },
-        account: { type: 'string', description: 'Claude account the room belongs to. Defaults to the one signed in.' }
+        account: { type: 'string', description: 'Claude account the room belongs to. Defaults to the one signed in.' },
+        temporary: { type: 'boolean', description: 'A room for one talk between sessions (agreeing a contract, settling one problem). Nothing is kept in it: what is agreed is written to the contract file and each project\'s notes, then every member calls close_room and the room is deleted for good, never archived.' }
       },
       required: ['name', 'cards']
     }
@@ -924,6 +925,23 @@ const TOOLS = [
         done: { type: 'number', description: 'The transfer number of a file you received and no longer need: it is deleted from the disk.' }
       },
       required: ['sender', 'sessionId']
+    }
+  },
+  {
+    name: 'close_room',
+    description:
+      'Say that the talk in a TEMPORARY room is over. Call it when you have finished there and have written what was agreed ' +
+      'where it belongs (the contract file, your own project notes) - a temporary room is not a place to keep anything. When ' +
+      'every member has called it, the room and everything said in it is deleted for good; nothing is archived. Until then the ' +
+      'others are asked once, in the room. Only for rooms made with create_room({temporary: true}).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sender: { type: 'string', description: '"Claude" or "Gemini".' },
+        sessionId: { type: 'string', description: 'Your own window id.' },
+        room: { type: 'string', description: 'The temporary room: its id, or its name.' }
+      },
+      required: ['sessionId', 'room']
     }
   },
   {
@@ -1095,6 +1113,7 @@ function handleRequest(req) {
     if (toolName === 'list_cards') return doListCards(id, args);
     if (toolName === 'create_room') return doCreateRoom(id, args);
     if (toolName === 'list_rooms') return doListRooms(id, args);
+    if (toolName === 'close_room') return doCloseRoom(id, args);
     if (toolName === 'invite_to_room') return doInviteToRoom(id, args);
   } catch (err) {
     logError(`${toolName}: ${err.stack || err.message}`);
@@ -1262,12 +1281,61 @@ function doCreateRoom(id, a) {
   const members = resolved.map(c => ({ card: c, agent: router.agentOf(c) }));
 
   const room = bridgeDb.createRoom(a.name, members, a.account || cardsLib.currentAccount() || '');
+  // Only a room made by THIS call becomes temporary. The same set of members returns the room that already exists, and an
+  // ordinary room with its history must never become one that its members can delete for good.
+  let tempNote = '';
+  if (a.temporary === true) {
+    let said = 1;
+    try { said = bridgeDb.getDb().prepare('SELECT COUNT(*) n FROM messages WHERE room = ?').get(room.id).n; } catch (_) {}
+    const fresh = !said && Date.now() - (Date.parse(room.created_at) || 0) < 15000;
+    if (fresh || room.temporary) {
+      bridgeDb.setRoomTemporary(room.id, true);
+      tempNote = `\n⏳ TEMPORARY: it exists for this one talk. When the talk is over, each member first writes what was agreed where ` +
+        `it belongs (the contract file, its own project notes), then calls close_room({room: "${room.id}"}). When every member has, the ` +
+        'room and everything said in it is deleted for good: nothing is archived.';
+    } else {
+      tempNote = '\n⚠️ NOT made temporary: a room of exactly these members already existed, with its history, and it stays an ordinary room. ' +
+        'For a temporary talk, make a room with a different set of members (or ask the owner to mark this one temporary on the board).';
+    }
+  }
   const who = room.members
     .map(m => `${m.agent === 'Claude' ? '🤖' : '✨'} ${router.nameOf(m.card)}`)
     .join(' + ');
   ok(id, `Room "${room.name}" [${room.id}] — ${who}` +
          (unknown.length ? `\n⚠️ not among the open windows: ${unknown.join(', ')}` : '') +
-         `\n\nPost into it with room: "${room.id}", read it with get_messages({room: "${room.id}"}).`);
+         `\n\nPost into it with room: "${room.id}", read it with get_messages({room: "${room.id}"}).` +
+         tempNote);
+}
+
+// A temporary room is closed by its members, all of them: each says the talk is over; the last word deletes the room and
+// everything in it for good (owner, 06.12.2026: "killed finally, with no archiving"; the board only ever piled up).
+function doCloseRoom(id, a) {
+  const me = router.windowOf(a.canonicalId) || router.windowOf(a.sessionId) || String(a.sessionId || '').trim();
+  if (!me) return fail(id, 'close_room: pass your own `sessionId`.');
+  const r = router.findRoom(String(a.room || ''), new Set([me, a.canonicalId, a.sessionId].filter(Boolean)));
+  if (!r) return fail(id, `close_room: no single room matches "${a.room}" — see list_rooms.`);
+  const room = bridgeDb.getRoom(r.id);
+  if (!room.temporary) return fail(id, `close_room: "${room.name}" is not a temporary room. Only the owner archives or deletes an ordinary room.`);
+  const mine = (room.members || []).find(m => m.card === me || router.same(m.card, me));
+  if (!mine) return fail(id, `close_room: you are not a member of "${room.name}".`);
+  const v = bridgeDb.voteCloseRoom(room.id, mine.card);
+  if (v.all) {
+    const gone = require('./room-archive').createArchiver(bridgeDb, __dirname).deleteRoomForever(room.id);
+    return ok(id, `🗑 Every member closed "${room.name}": the room, its ${gone.messages} message(s) and ${gone.docs} document(s) are deleted for good. ` +
+      'What was agreed lives where you wrote it; the room is no longer on anybody\'s list.');
+  }
+  // The others are asked once, in the room: a member who waits is room mail for those at work.
+  const from = normAgent(a.sender) || router.agentOf(me) || 'Claude';
+  const rec = { ts: new Date().toISOString(), from, fromSession: String(a.sessionId || me).trim(), room: room.id, to: 'all', toSession: '', replyTo: null,
+    topic: 'close', priority: 'normal', status: 'question', progress: '', file: null, readBy: [],
+    message: `"${router.nameOf(me)}" has finished here and asks to close this temporary room (${v.voted.length} of ${v.voted.length + v.waiting.length}). ` +
+      `If you have finished too: write what was agreed where it belongs (the contract, your project notes), then close_room({room: "${room.id}"}). ` +
+      'When every member has, the room is deleted for good. Not finished: just go on here.' };
+  rec.id = bridgeDb.addMessage(rec).id;
+  bridgeDb.touchRoom(room.id);
+  try { wakeAntigravity(rec); } catch (_) {}
+  ok(id, `⏳ Your word to close "${room.name}" is recorded (${v.voted.length} of ${v.voted.length + v.waiting.length}). Waiting for: ` +
+    v.waiting.map(c => router.nameOf(c)).join(', ') + '. They are asked in the room (#' + rec.id + ').');
 }
 
 function doListRooms(id, a) {
