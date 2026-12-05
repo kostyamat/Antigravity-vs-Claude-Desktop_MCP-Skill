@@ -688,6 +688,31 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  // Files between machines (file-transfer.js): what was sent and received, with who sent it and whom it was for; the
+  // inbox folder of each linked machine; deleting a received file.
+  if (req.url === '/api/files' && req.method === 'GET') {
+    const ft = require('./file-transfer');
+    const cfg = peerLink.readConfig();
+    const machines = (cfg.peers || []).map(p => String(p.name || '')).filter(Boolean).map(m => ({ machine: ft.cleanName(m), folder: ft.inboxDir(m, cfg), set: !!((cfg.fileInbox || {})[ft.cleanName(m)]) }));
+    const rows = ft.all(bridgeDb, 100).map(r => Object.assign(r, { toName: r.dir === 'in' ? (r.target === 'human/web' ? ownerName() : router.nameOf(r.target)) : r.target + '@' + r.machine }));
+    return send(res, 200, 'application/json; charset=utf-8', JSON.stringify({ machines, files: rows }));
+  }
+  if (req.url === '/api/files' && req.method === 'POST') {
+    let raw = '';
+    req.on('data', c => { raw += c; if (raw.length > 10000) req.destroy(); });
+    req.on('end', () => {
+      let out;
+      try {
+        const d = JSON.parse(raw || '{}');
+        const ft = require('./file-transfer');
+        if (d.delete) out = ft.finish(bridgeDb, d.delete, null, 'deleted by the owner');
+        else if (d.machine) out = ft.setInbox(String(d.machine), d.folder);
+        else out = { error: 'nothing asked' };
+      } catch (e) { out = { error: e.message }; }
+      send(res, out.error ? 400 : 200, 'application/json; charset=utf-8', JSON.stringify(out));
+    });
+    return;
+  }
   if (req.method === 'GET' && req.url === '/api/quota') {
     freshQuota().then(v => send(res, 200, 'application/json; charset=utf-8', JSON.stringify(v)));
     return;
@@ -1264,6 +1289,31 @@ setInterval(() => {
       listening: require('./listening').listening, settings: require('./settings'), say: fileSay }).catch(() => {});
   } catch (_) {}
 }, 30e3).unref();
+
+// Worked-out material does not pile up (owner, 06.12.2026): received files nobody touched for fileKeepDays and room
+// archives nobody opened for archiveKeepDays are deleted. The term is counted from the day this rule first ran on
+// this machine (bridge_config.json retentionSince), so what was already lying here gets the whole term first.
+function retentionSweep() {
+  try {
+    const settings = require('./settings');
+    const file = path.join(SCRIPTS_DIR, 'bridge_config.json');
+    let cfg = {};
+    try { cfg = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (_) { return; }
+    if (!cfg.retentionSince) {
+      cfg.retentionSince = new Date().toISOString();
+      fs.writeFileSync(file + '.tmp', JSON.stringify(cfg, null, 2), 'utf8');
+      fs.renameSync(file + '.tmp', file);
+    }
+    const floor = Date.parse(cfg.retentionSince) || Date.now();
+    const files = require('./file-transfer').sweep(bridgeDb, settings.get('fileKeepDays', cfg), Date.now(), floor);
+    const zips = archiver.sweep(settings.get('archiveKeepDays', cfg), Date.now(), floor);
+    if (files.length || zips.length) {
+      try { fs.appendFileSync(path.join(SCRIPTS_DIR, 'bridge_mcp.log'), `${new Date().toISOString()} retention: files ${JSON.stringify(files)}, archives ${JSON.stringify(zips)}\n`); } catch (_) {}
+    }
+  } catch (_) {}
+}
+setTimeout(retentionSweep, 90e3).unref();
+setInterval(retentionSweep, 6 * 3600e3).unref();
 
 // A window the owner archives leaves the board within the hour, not at the next install.
 setInterval(() => { try { require('./project-line').dropArchived(bridgeDb, cardsLib); } catch (_) {} }, 3600e3).unref();

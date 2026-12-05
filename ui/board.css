@@ -314,6 +314,11 @@ details.wgroup > summary .count { color: var(--ink-3); letter-spacing: 0; }
 .quota-acc input[type=range] { flex: 1 1 auto; min-width: 80px; }
 .quota-acc .quota-val { flex: 0 0 48px; font-size: 12px; text-align: right; }
 
+.setting-range { flex: 1 1 auto; min-width: 100px; }
+.file-list { margin-top: 8px; font-size: 12px; }
+.file-row { padding: 3px 0; border-top: 1px solid rgba(128, 128, 128, .2); overflow-wrap: anywhere; }
+.file-row.gone { opacity: .5; }
+
 /* Settings tab (settings.js): one block per setting. */
 .setting { padding: 10px 4px; border-bottom: 1px solid var(--line); }
 .setting label { display: block; margin-bottom: 6px; }

@@ -9,8 +9,15 @@
 // connection resumes where it stopped; the receiver checks the whole file's SHA-256 and only then
 // keeps it, and tells the window it was for in a message that wakes it.
 //
-// What arrives is somebody else's bytes: it lands in exchange/inbox/<machine>/, under a cleaned
-// name, and nothing there is ever opened or run by the board. The receiving agent decides.
+// What arrives is somebody else's bytes: it lands in the inbox folder of the machine it came from -
+// the folder the owner chose for that machine on the Settings tab (bridge_config.json fileInbox), else
+// exchange/inbox/<machine>/ - under a cleaned name, and nothing there is ever opened or run by the
+// board. The receiving agent decides. Each file is on record with who sent it, whom it was for (a
+// window, a project, or the owner) and when; the page lists them.
+//
+// A received file does not stay for ever (owner, 06.12.2026: the disk is not endless). The session it
+// was for removes it when it has finished with it (send_file({done: N})); the owner removes it from
+// the page; and one nobody touched for fileKeepDays is removed by the board (sweep).
 //
 // Only linked machines reach the door (peer-link.js admits). A machine that does not answer is
 // tried again for RETRY_HOURS, as a message is; the sender is told once after a few minutes.
@@ -53,6 +60,28 @@ const now = () => new Date().toISOString();
 const human = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 const cleanName = s => String(s || 'file').split(/[\\/]/).pop().replace(/[^\w.\-]+/g, '_').replace(/^\.+/, '').slice(0, 120) || 'file';
 const maxBytes = cfg => require('./settings').get('maxFileGB', cfg || {}) * 1073741824;
+const OWNER = /^(owner|human|human\/web|me)$/i;      // a file for the owner himself, not for a session
+
+const readCfg = () => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'bridge_config.json'), 'utf8')) || {}; } catch (_) { return {}; } };
+// Where files from `machine` land: the folder chosen for it, else exchange/inbox/<machine>/.
+function inboxDir(machine, cfg) {
+  const set = ((cfg || readCfg()).fileInbox || {})[cleanName(machine)];
+  return set && path.isAbsolute(String(set)) ? path.resolve(String(set)) : path.join(EXCHANGE_DIR, 'inbox', cleanName(machine));
+}
+// The owner chooses the folder for a machine ('' puts the default back). It is created now, so a wrong path is told at once.
+function setInbox(machine, folder) {
+  const m = cleanName(machine);
+  const f = String(folder || '').trim();
+  if (f && !path.isAbsolute(f)) return { error: 'a full path, e.g. D:\\Incoming\\' + m };
+  if (f) { try { fs.mkdirSync(f, { recursive: true }); } catch (e) { return { error: 'that folder cannot be made: ' + e.message }; } }
+  const file = path.join(__dirname, 'bridge_config.json');
+  const cfg = readCfg();
+  cfg.fileInbox = Object.assign({}, cfg.fileInbox || {});
+  if (f) cfg.fileInbox[m] = path.resolve(f); else delete cfg.fileInbox[m];
+  fs.writeFileSync(file + '.tmp', JSON.stringify(cfg, null, 2), 'utf8');
+  fs.renameSync(file + '.tmp', file);
+  return { machine: m, folder: inboxDir(m, cfg), set: !!f };
+}
 
 // ── the sender's window: queue a file ────────────────────────────────────────────────────
 
@@ -82,7 +111,53 @@ function list(bridgeDb, win) {
   if (!rows.length) return 'No files sent or received by this window.';
   return rows.map(r => r.dir === 'out'
     ? `#${r.id} → ${r.target}@${r.machine}: ${r.name} ${human(r.size)} — ${r.state}${r.state === 'sending' || r.state === 'waiting' ? ' ' + Math.floor(100 * r.sent / Math.max(1, r.size)) + ' %' : ''}${r.error ? ' (' + r.error + ')' : ''}`
-    : `#${r.id} ← ${r.from_session}: ${r.name} ${human(r.size)} at ${r.path}`).join('\n');
+    : `#${r.id} ← ${r.from_session}: ${r.name} ${human(r.size)} ` + (r.state === 'removed' ? `— removed (${r.error || 'finished with'})` : `at ${r.path} — finished with it? send_file({done: ${r.id}})`)).join('\n');
+}
+
+// Every transfer on record, newest first, for the owner's page: who sent it, whom it was for, when, where it is.
+function all(bridgeDb, limit) {
+  ensureTable(bridgeDb);
+  return bridgeDb.getDb().prepare('SELECT id, dir, machine, target, from_session, name, size, sha256, sent, note, state, error, path, created, updated FROM file_transfers ORDER BY id DESC LIMIT ?')
+    .all(Math.max(1, Math.min(500, Number(limit) || 100)));
+}
+
+// A received file is finished with: it is deleted from the disk and its record says so. `allowed(target)` says whether
+// the asker may: the window it was for (or its project), or the owner from the page (no check).
+function finish(bridgeDb, id, allowed, why) {
+  ensureTable(bridgeDb);
+  const db = bridgeDb.getDb();
+  const r = db.prepare("SELECT * FROM file_transfers WHERE id = ? AND dir = 'in'").get(Number(id));
+  if (!r) return { error: `no received file #${id}` };
+  if (allowed && !allowed(r.target)) return { error: `file #${id} was not sent to you` };
+  if (r.state === 'removed') return { text: `#${id} ${r.name} was removed already.` };
+  // Only a file inside an inbox folder is ever deleted here, and only the one on record.
+  try { if (fs.existsSync(r.path) && fs.statSync(r.path).isFile()) fs.unlinkSync(r.path); } catch (e) { return { error: `could not delete ${r.path}: ${e.message}` }; }
+  db.prepare("UPDATE file_transfers SET state = 'removed', error = ?, updated = ? WHERE id = ?").run(String(why || 'finished with'), now(), r.id);
+  return { id: r.id, text: `🗑 #${r.id} ${r.name} (${human(r.size)}) from ${r.from_session} is deleted from ${r.path}.` };
+}
+
+// Received files nobody has touched for `days` are removed (0: never), and pieces of transfers that never finished after two days.
+// floorMs: nothing counts as unused before that moment (the day the rule came into force on this machine), so what
+// was already lying there when the board learned to delete gets the full term first.
+function sweep(bridgeDb, days, nowMs, floorMs) {
+  ensureTable(bridgeDb);
+  const t = nowMs || Date.now();
+  const out = [];
+  if (Number(days) > 0) {
+    for (const r of bridgeDb.getDb().prepare("SELECT id, path, updated FROM file_transfers WHERE dir = 'in' AND state = 'done'").all()) {
+      let last = Date.parse(r.updated) || 0;
+      try { const st = fs.statSync(r.path); last = Math.max(last, st.mtimeMs, st.atimeMs); } catch (_) {}
+      last = Math.max(last, Number(floorMs) || 0);
+      if (t - last < Number(days) * 86400e3) continue;
+      const f = finish(bridgeDb, r.id, null, `not used for ${days} days`);
+      if (!f.error) out.push(r.id);
+    }
+  }
+  try {
+    const dir = path.join(EXCHANGE_DIR, 'partial');
+    for (const f of fs.readdirSync(dir)) { const p = path.join(dir, f); if (t - fs.statSync(p).mtimeMs > 2 * 86400e3) fs.unlinkSync(p); }
+  } catch (_) {}
+  return out;
 }
 
 // ── the board: send what is queued ───────────────────────────────────────────────────────
@@ -199,7 +274,7 @@ async function handle(req, res, deps, machine) {
   const sha = String(req.headers['x-file-sha256'] || '').toLowerCase();
   if (!(size >= 0) || !/^[0-9a-f]{64}$/.test(sha)) return send(400, { error: 'size and SHA-256 are required' });
   if (size > maxBytes(deps.cfg)) return send(413, { error: `the file is ${human(size)}; this machine takes ${human(maxBytes(deps.cfg))} at most` });
-  const box = path.join(EXCHANGE_DIR, 'inbox', cleanName(machine));
+  const box = inboxDir(machine, deps.cfg && deps.cfg.fileInbox ? deps.cfg : null);
   const part = path.join(EXCHANGE_DIR, 'partial', cleanName(machine) + '_' + key + '.part');
   const done = bridgeDb.getDb().prepare("SELECT path FROM file_transfers WHERE dir = 'in' AND machine = ? AND remote_key = ?").get(machine, key);
   if (done) return send(200, { done: true, have: size, path: done.path });
@@ -209,7 +284,8 @@ async function handle(req, res, deps, machine) {
 
   // Who it is for, checked before a byte is kept.
   const target = h('x-file-target');
-  const win = router.windowOf(target) || '';
+  const forOwner = OWNER.test(target.trim());
+  const win = forOwner ? 'human/web' : (router.windowOf(target) || '');
   if (!win) return send(404, { error: `"${target}" is no window and no project on this machine` });
 
   if (req.method === 'GET') return send(200, { have });
@@ -241,13 +317,18 @@ async function handle(req, res, deps, machine) {
   fs.renameSync(part, dest);
   const from = `${h('x-file-from') || 'unknown'}@${machine}`;
   const note = h('x-file-note');
-  bridgeDb.getDb().prepare(`INSERT INTO file_transfers (dir, machine, target, from_session, from_agent, path, name, size, sha256, sent, note, state, remote_key, created, updated)
+  const ins = bridgeDb.getDb().prepare(`INSERT INTO file_transfers (dir, machine, target, from_session, from_agent, path, name, size, sha256, sent, note, state, remote_key, created, updated)
     VALUES ('in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'done', ?, ?, ?)`).run(machine, win, from, h('x-file-agent'), dest, path.basename(dest), size, sha, size, note, key, now(), now());
-  deps.say({ from: h('x-file-agent') || 'Board', fromSession: from, to: router.agentOf(win) || 'all', toSession: win, room: '', topic: 'file',
+  const tid = Number(ins.lastInsertRowid);
+  let keep = 0;
+  try { keep = require('./settings').get('fileKeepDays'); } catch (_) {}
+  deps.say({ from: h('x-file-agent') || 'Board', fromSession: from, to: forOwner ? 'all' : (router.agentOf(win) || 'all'), toSession: win, room: '', topic: 'file',
     priority: 'normal', status: 'answer',
-    message: `📦 A file from ${from}: ${path.basename(dest)} (${human(size)}), SHA-256 ${sha} checked. It is at ${dest}.` +
-      (note ? ` Note: ${note}` : '') + ' It is somebody else\'s file: look before you open or run it.' });
+    message: `📦 A file from ${from}${forOwner ? ' for the owner' : ''}: ${path.basename(dest)} (${human(size)}), SHA-256 ${sha} checked. It is at ${dest}.` +
+      (note ? ` Note: ${note}` : '') + ' It is somebody else\'s file: look before you open or run it.' +
+      (forOwner ? '' : ` When you have finished with it, delete it: send_file({done: ${tid}}).`) +
+      (keep ? ` Untouched for ${keep} days, the board deletes it.` : '') });
   return send(200, { done: true, have: size, path: dest });
 }
 
-module.exports = { queue, list, pump, handle, ensureTable, cleanName, EXCHANGE_DIR, CHUNK };
+module.exports = { queue, list, all, finish, sweep, pump, handle, inboxDir, setInbox, ensureTable, cleanName, EXCHANGE_DIR, CHUNK };

@@ -909,8 +909,10 @@ const TOOLS = [
       'Send a file to a window or a project on another linked machine (a friend\'s, or your own second one): ' +
       'to "<window or project>@<machine>", file = its path here. Any size up to maxFileGB (20 GB by default); it ' +
       'goes in pieces, resumes after a dropped connection, and its SHA-256 is checked there. The board sends it and ' +
-      'tells you when it arrived; the window it is for is woken with its path (exchange/inbox/<machine>/ there). ' +
-      'A folder: zip it first. Without file: the transfers of this window and where they stand.',
+      'tells you when it arrived; the window it is for is told its path there (that machine\'s inbox folder for yours). ' +
+      'A file for the owner of that machine himself: to "owner@<machine>". A folder: zip it first. Without file: the transfers ' +
+      'of this window and where they stand. A file you RECEIVED and have finished with: `done: <its transfer number>` deletes it ' +
+      'from the disk - do that as soon as you no longer need it; an untouched one is deleted by the board after the term the owner set.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -918,7 +920,8 @@ const TOOLS = [
         sessionId: { type: 'string', description: 'Your own window id.' },
         to: { type: 'string', description: '"<window or project>@<machine>", e.g. "qf_dvr@artempc". list_cards shows a machine\'s windows.' },
         file: { type: 'string', description: 'Absolute path of the file on this machine.' },
-        note: { type: 'string', description: 'What it is and what to do with it — told to the receiver with the file.' }
+        note: { type: 'string', description: 'What it is and what to do with it — told to the receiver with the file.' },
+        done: { type: 'number', description: 'The transfer number of a file you received and no longer need: it is deleted from the disk.' }
       },
       required: ['sender', 'sessionId']
     }
@@ -1191,6 +1194,11 @@ function doListCards(id, a) {
 function doSendFile(id, a) {
   const files = require('./file-transfer');
   const me = router.windowOf(a.canonicalId) || router.windowOf(a.sessionId) || String(a.sessionId || '');
+  // Finished with a received file: it is deleted (owner, 06.12.2026: a worked-out file must not stay on the disk).
+  if (a.done !== undefined && a.done !== null && String(a.done).trim() !== '') {
+    const r = files.finish(bridgeDb, a.done, target => target === me || router.same(target, me), 'finished with by its session');
+    return r.error ? fail(id, 'send_file: ' + r.error) : ok(id, r.text);
+  }
   if (!String(a.file || '').trim()) return ok(id, files.list(bridgeDb, me));
   const r = files.queue(bridgeDb, { to: a.to, file: a.file, note: a.note, fromSession: me, fromAgent: normAgent(a.sender),
     parseAddress: s => peerLink.parseAddress(s), cfg: peerLink.readConfig() });

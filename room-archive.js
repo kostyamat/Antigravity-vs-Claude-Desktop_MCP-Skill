@@ -150,7 +150,29 @@ function createArchiver(bridgeDb, bridgeDir) {
     return { name: g.room.name, messages: g.messages.length, docs: g.docs.length };
   }
 
-  return { archiveRoom, deleteRoomForever, describe, ARCHIVE_DIR: OUT };
+  // Archives nobody opened for `days` are deleted (0: kept for ever): the board archived and never threw anything
+  // away (owner, 06.12.2026). A zip that was opened or copied lately has a fresh access time and stays.
+  // floorMs: nothing counts as unopened before that moment (the day this rule came into force here).
+  function sweep(days, nowMs, floorMs) {
+    const out = [];
+    if (!(Number(days) > 0)) return out;
+    const t = nowMs || Date.now();
+    let names = [];
+    try { names = fs.readdirSync(OUT); } catch (_) { return out; }
+    for (const n of names) {
+      if (!/\.zip$/i.test(n)) continue;
+      const p = path.join(OUT, n);
+      try {
+        const st = fs.statSync(p);
+        if (t - Math.max(st.mtimeMs, st.atimeMs, Number(floorMs) || 0) < Number(days) * 86400e3) continue;
+        fs.unlinkSync(p);
+        out.push(n);
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  return { archiveRoom, deleteRoomForever, describe, sweep, ARCHIVE_DIR: OUT };
 }
 
 module.exports = { createArchiver, zip };

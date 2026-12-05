@@ -605,11 +605,15 @@ async function renderSettings(note) {
       ? `<input type="checkbox" id="${id}" data-key="${esc(s.key)}" ${s.value ? 'checked' : ''}>`
       : s.type === 'choice'
       ? `<select class="field" id="${id}" data-key="${esc(s.key)}">` + s.options.map(o => `<option${o === s.value ? ' selected' : ''}>${esc(o)}</option>`).join('') + '</select>'
+      : s.slider
+      ? `<input id="${id}" data-key="${esc(s.key)}" type="range" min="${s.min}" max="${s.max}" step="${s.step || 1}" value="${esc(String(s.value))}" class="setting-range"` +
+        ` oninput="this.nextElementSibling.textContent = Number(this.value) ? this.value + ' ${esc(s.unit || '')}' : 'never'">` +
+        `<span class="quota-val">${Number(s.value) ? esc(String(s.value)) + ' ' + esc(s.unit || '') : 'never'}</span>`
       : `<input class="field" id="${id}" data-key="${esc(s.key)}" type="${s.type === 'number' ? 'number' : 'text'}" value="${esc(String(s.value))}"` +
         (s.type === 'number' ? ` min="${s.min}" max="${s.max}" step="${s.step || 1}"` : ` maxlength="${s.max}"`) + '>';
     const def = s.type === 'bool' ? (s.def ? 'on' : 'off') : String(s.def) + (s.unit ? ' ' + s.unit : '');
     return `<div class="setting"><label for="${id}"><b>${esc(s.label)}</b></label>` +
-      `<div class="setting-row">${input}${s.unit && s.type !== 'bool' ? ' <span class="muted">' + esc(s.unit) + '</span>' : ''}` +
+      `<div class="setting-row">${input}${s.unit && s.type !== 'bool' && !s.slider ? ' <span class="muted">' + esc(s.unit) + '</span>' : ''}` +
       (s.set ? ` <button type="button" class="link-btn" data-reset="${esc(s.key)}" title="Back to ${esc(def)}">default</button>` : '') + '</div>' +
       `<div class="muted">${esc(s.help)} Default: ${esc(def)}.</div></div>`;
   }).join('');
@@ -623,7 +627,41 @@ async function renderSettings(note) {
     el.onchange = () => save(el.dataset.key, el.type === 'checkbox' ? el.checked : el.value);
   });
   box.querySelectorAll('[data-reset]').forEach(el => { el.onclick = () => save(el.dataset.reset, null); });
-  renderQuotaPlans(box);
+  await renderQuotaPlans(box);
+  renderFiles(box);
+}
+
+// Files between machines (file-transfer.js): where the files of each linked machine land, and what was received and
+// sent, with who sent it, whom it was for and when. A received file can be deleted here.
+async function renderFiles(box) {
+  let d;
+  try { d = await (await fetch('/api/files')).json(); } catch (e) { return; }
+  const wrap = document.createElement('div');
+  wrap.className = 'setting';
+  const size = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  wrap.innerHTML = '<b>Files from other machines</b>' +
+    '<div class="muted">The folder where files sent by each linked machine land. Empty: the default folder beside the board. A full path; it is made if it is not there.</div>' +
+    (d.machines.length ? '' : '<div class="muted">No machine is linked.</div>') +
+    d.machines.map(m => `<div class="setting-row"><label class="quota-name">${esc(m.machine)}</label>` +
+      `<input class="field" data-inbox="${esc(m.machine)}" type="text" value="${m.set ? esc(m.folder) : ''}" placeholder="${esc(m.folder)}"></div>`).join('') +
+    '<div class="file-list">' + (d.files.length ? d.files.map(f => {
+      const gone = f.state === 'removed';
+      const head = f.dir === 'in' ? `← from ${esc(f.from_session)} to ${esc(f.toName || f.target)}` : `→ to ${esc(f.toName)} from ${esc(windowName(f.from_session) || f.from_session)}`;
+      return `<div class="file-row${gone ? ' gone' : ''}" title="${esc(f.path)}${f.sha256 ? '\nSHA-256 ' + esc(f.sha256) : ''}${f.note ? '\n' + esc(f.note) : ''}">` +
+        `<span>#${f.id} ${esc(f.name)} · ${size(f.size)} · ${head} · ${esc(fullDate(f.created))} · ${esc(gone ? 'deleted: ' + (f.error || '') : f.state + (f.error ? ' (' + f.error + ')' : ''))}</span>` +
+        (f.dir === 'in' && !gone ? ` <button type="button" class="link-btn danger" data-delfile="${f.id}">Delete</button>` : '') + '</div>';
+    }).join('') : '<div class="muted">No file has been sent or received.</div>') + '</div>';
+  box.appendChild(wrap);
+  const ask = async body => {
+    let r;
+    try { r = await (await fetch('/api/files', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json(); }
+    catch (e) { r = { error: e.message }; }
+    renderSettings(r.error ? '✖ ' + r.error : '✔ ' + (r.text || 'Saved.'));
+  };
+  wrap.querySelectorAll('[data-inbox]').forEach(el => { el.onchange = () => ask({ machine: el.dataset.inbox, folder: el.value }); });
+  wrap.querySelectorAll('[data-delfile]').forEach(el => {
+    el.onclick = () => { if (confirm('Delete this received file from the disk? It cannot be brought back.')) ask({ delete: Number(el.dataset.delfile) }); };
+  });
 }
 
 // Per account: its plan and the three quota stop thresholds, as sliders (quota-plans.js on the board's side).

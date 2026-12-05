@@ -3,7 +3,8 @@
 // "machines" are two copies of the code in temporary folders, each with its own board database;
 // the receiver's door is a real HTTP server. Checked: a file larger than one piece arrives whole
 // and its window is told; a connection dropped mid-way resumes where it stopped; a file whose
-// checksum does not match is dropped, never kept; an unknown addressee is refused at once.
+// checksum does not match is dropped, never kept; an unknown addressee is refused at once; files land
+// in the folder chosen for the sending machine; a received file is deleted when it is finished with.
 const assert = require('assert');
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), crypto = require('crypto');
 
@@ -92,9 +93,43 @@ const ok = name => { n++; console.log('ok ' + name); };
     assert.match(A.ft.queue(A.db, { to: 'x@beta', file: big, parseAddress, cfg: { maxFileGB: 0.1 } }).error || '', /is the most/);
     assert.match(A.ft.list(A.db, SENDER), /#\d+ → qf_dvr@beta: image\.bin .* done/);
     ok('an unknown addressee, an unlinked machine and a file too large are refused; list shows the transfers');
+
+    // The owner chooses the folder where this machine's files land (Settings tab); a file may be for the owner himself.
+    const chosen = path.join(B.dir, 'incoming', 'from-alpha');
+    assert.ok(B.ft.setInbox('alpha', 'relative/path').error, 'a relative path is refused');
+    assert.strictEqual(B.ft.setInbox('alpha', chosen).folder, chosen);
+    const src4 = path.join(A.dir, 'for-owner.zip');
+    fs.writeFileSync(src4, crypto.randomBytes(5000));
+    const q4 = A.ft.queue(A.db, { to: 'owner@beta', file: src4, note: 'for you', fromSession: SENDER, fromAgent: 'Claude', parseAddress, cfg: {} });
+    t = await pumpUntil(q4.id, ['done', 'failed']);
+    assert.strictEqual(t.state, 'done', t.error);
+    const mine = B.db.getDb().prepare("SELECT * FROM file_transfers WHERE dir = 'in' ORDER BY id DESC").get();
+    assert.strictEqual(path.dirname(mine.path), chosen, 'in the folder chosen for that machine');
+    assert.strictEqual(mine.target, 'human/web');
+    assert.strictEqual(mine.from_session, SENDER + '@alpha', 'on record: who sent it, whom it was for');
+    assert.strictEqual(saidB[saidB.length - 1].toSession, 'human/web', 'the owner is told, no session is');
+    assert.strictEqual(B.ft.setInbox('alpha', '').set, false, 'emptied: the default folder again');
+    ok('files land in the folder chosen for the sending machine; a file for the owner is the owner\'s');
+
+    // Finished with: the session it was for deletes it; nobody else may; one untouched for the term is deleted by the board.
+    const first = B.db.getDb().prepare("SELECT * FROM file_transfers WHERE dir = 'in' ORDER BY id").get();
+    assert.match(saidB[0].message, new RegExp('send_file\\(\\{done: ' + first.id + '\\}\\)'), 'the window is told how to delete it');
+    assert.match(B.ft.finish(B.db, first.id, target => target === 'local_somebody-else').error, /was not sent to you/);
+    assert.ok(fs.existsSync(first.path));
+    assert.match(B.ft.finish(B.db, first.id, target => target === WIN).text, /is deleted from/);
+    assert.ok(!fs.existsSync(first.path), 'gone from the disk');
+    assert.match(B.ft.list(B.db, WIN), /removed \(finished with\)/);
+    assert.deepStrictEqual(B.ft.sweep(B.db, 14), [], 'a fresh file is kept');
+    const in15 = Date.now() + 15 * 86400e3;
+    assert.deepStrictEqual(B.ft.sweep(B.db, 14, in15, in15 - 86400e3), [], 'the term starts the day the rule came into force here');
+    assert.deepStrictEqual(B.ft.sweep(B.db, 0, in15), [], '0: never deleted by the board');
+    assert.deepStrictEqual(B.ft.sweep(B.db, 14, in15), [mine.id], 'untouched for the term: deleted');
+    assert.ok(!fs.existsSync(mine.path));
+    assert.strictEqual(B.ft.all(B.db).filter(r => r.dir === 'in' && r.state === 'removed').length, 2, 'the record stays and says what became of it');
+    ok('a received file is deleted by the session it was for, or by the board after the term; never by another session');
   } finally {
     srv.close();
     for (const m of [A, B]) { try { m.db.getDb().close(); } catch (_) {} try { fs.rmSync(m.dir, { recursive: true, force: true }); } catch (_) {} }
   }
-  console.log(n + '/5 passed');
+  console.log(n + '/7 passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });
