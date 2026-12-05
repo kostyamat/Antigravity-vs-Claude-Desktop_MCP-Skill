@@ -26,4 +26,9 @@ assert.strictEqual(sent.length, 1, 'delivered once Antigravity is up');
 assert.strictEqual(sent[0].conv, conv);
 wakeAntigravity(m);                       // and only once
 assert.strictEqual(sent.length, 1, 'not delivered twice');
-console.log('ok 3/3');
+// Only what names a conversation is injected into it (owner, 06.12.2026): a word to its room, a P0 to all and an fyi are not.
+wakeAntigravity({ id: 987654322, from: 'Owner', fromSession: 'human/web', to: 'all', toSession: '', room: 'supervisor', message: 'to the room' });
+wakeAntigravity({ id: 987654323, from: 'Claude', fromSession: 'local_x', to: 'all', toSession: 'all', priority: 'P0', message: 'a P0 to all' });
+wakeAntigravity({ id: 987654324, from: 'Claude', fromSession: 'local_x', to: 'Gemini', toSession: conv, priority: 'fyi', message: 'an fyi' });
+assert.strictEqual(sent.length, 1, 'a room, a P0 to all and an fyi reach no conversation');
+console.log('ok 4/4');
