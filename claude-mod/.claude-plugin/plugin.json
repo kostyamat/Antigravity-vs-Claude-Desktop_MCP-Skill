@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-board",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The Agent Bridge board beside the chat: unread mail for this window, who holds which stand, quota, courier.",
   "author": { "name": "kostyamat" },
   "types": "./types/index.d.ts"

@@ -3,8 +3,11 @@
 A Claude Code mod (a plugin whose code runs inside Claude Code) that shows the [Agent Bridge](../README.md)
 board next to the conversation. It only looks; it writes nothing to the board.
 
-- **Status line:** `📮 2 · 🔧 198* · 💤 not listening · Gemini 9%` — unread mail for this window, the stands taken
-  (`*` is yours), a stopped board, a window that cannot hear the board, the lowest Gemini quota left.
+- **Status line:** `📮 2 · 💬 7 · 🔧 198* · 💤 not listening · Gemini 9%` — unread mail for this window, what was said
+  in its rooms and is not its mail (a quiet figure, read on demand), the stands taken (`*` is yours), a stopped board, a
+  window that cannot hear the board, the lowest Gemini quota left.
+- It registers no tool and holds no MCP server: servers on demand and what a compaction keeps belong to the machine
+  mod, one owner per thing.
 - **A toast** when new mail arrives for this window.
 - **`/board`** opens a pane: this window's unread mail, who holds which stand and for how long, helpers, the
   courier's rings in the last hour, the quota and its reset.

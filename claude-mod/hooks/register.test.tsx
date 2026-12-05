@@ -31,7 +31,6 @@ test('the board is asked for this window; the status line and a toast follow, an
   const clock = mock.clock(on)
   mock.env(on, { CLAUDE_CODE_HOST_SESSION_ID: 'local_x' })
   on('command.register', () => ({ value: { command: 'board' } }))
-  on('tool.register', () => ({ value: { tool: 'use' } }))
   on('http.fetch', (_, e) => {
     urls.push(e.url)
 
@@ -71,7 +70,6 @@ test('a board that does not answer is said on the status line', async ($, on) =>
   const clock = mock.clock(on)
   mock.env(on, { CLAUDE_CODE_HOST_SESSION_ID: 'local_x' })
   on('command.register', () => ({ value: { command: 'board' } }))
-  on('tool.register', () => ({ value: { tool: 'use' } }))
   on('http.fetch', () => ({ value: { status: 503, ok: false, headers: {}, text: '' } }))
   on('ui.status', (_, e) => {
     said.push(String(e.text))
@@ -108,29 +106,26 @@ test('a board that is down and never heard from is said in the pane', async ($, 
   await ui.unmount()
 })
 
-// ── lean: MCP on demand and project knowledge ──
-import { isHeld, targets, withKeep } from '../lib/lean'
+// ── project knowledge ──
 import { frontmatter, indexText, matching } from '../lib/knowledge'
 
-test('lean: a server on the owner\'s list is held back, by name or by a * prefix, whatever its case', () => {
-  const held = ['rea', 'claude.ai *']
-  for (const name of ['rea', 'REA', 'claude.ai Gmail', 'Claude.ai Google Drive']) expect(isHeld(name, held)).toBe(true)
-  for (const name of ['rea-wsl', 'agent-bridge', 'plugin:adb-mcp:adb']) expect(isHeld(name, held)).toBe(false)
-  expect(isHeld('anything', [])).toBe(false)
-  const now = new Set(['rea', 'claude.ai Gmail'])
-  expect(targets('all', now)).toEqual(['rea', 'claude.ai Gmail'])
-  expect(targets(' CLAUDE.AI gmail ', now)).toEqual(['claude.ai Gmail'])
-  expect(targets('other', now)).toEqual(['other'])
-})
+test('one owner per thing: this mod registers no tool, holds no MCP server and leaves the compaction alone', async ($, on) => {
+  const registered: string[] = []
+  on('tool.register', (_, e) => {
+    registered.push(String((e as unknown as { name?: string }).name))
 
-test('lean: the use tool loads a held server; with none held it says so', async ($, on) => {
-  on('mcp.connect', (_, e) => ({ value: { isConnected: true, server: String((e as unknown as { server: string }).server) } }))
-  const named = await $.tool.call({ tool: 'mcp__agent-bridge-board__use', server: 'rea' })
+    return { value: { tool: 'x' } }
+  })
+  on('command.register', () => ({ value: { command: 'board' } }))
+  on('http.fetch', () => ({ value: { status: 503, ok: false, headers: {}, text: '' } }))
+  on('ui.status', () => ({ value: undefined }))
+  const clock = mock.clock(on)
+  mock.env(on, { CLAUDE_CODE_HOST_SESSION_ID: 'local_x' })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.settle()
 
-  expect(typeof named.result === 'string' ? named.result : JSON.stringify(named.result)).toContain('rea: loaded')
-  const all = await $.tool.call({ tool: 'mcp__agent-bridge-board__use', server: 'all' })
-
-  expect(String(all.deny ?? all.text ?? JSON.stringify(all.result))).toContain('no server is held back')
+  expect(registered).toEqual([])
 })
 
 test('knowledge: a topic file is a frontmatter; its paths pick the files it belongs to; the list is one line each', () => {
@@ -159,8 +154,4 @@ test('knowledge: a file the session reads points at its topic once; a relative p
   expect(second.context ?? []).toEqual([])
 })
 
-test('compact: what to keep is added to what the owner typed, and is there when he typed nothing', () => {
-  expect(withKeep('stress the slice')).toMatch(/^stress the slice\n\nKeep, in this order/)
-  expect(withKeep(undefined)).toMatch(/^Keep, in this order: \(1\) the owner's latest instructions/)
-  expect(withKeep('')).toBe(withKeep(undefined))
-})
+

@@ -28,16 +28,17 @@ function summary(deps, win) {
   try { out.paused = !!bridgeDb.boardPaused(); } catch (_) {}
 
   if (/^local_[\w-]+$/.test(String(win || ''))) {
-    let unread = 0, urgent = [];
+    let unread = 0, urgent = [], rooms = 0;
     try {
       const box = mailbox.open('Claude', win, win);
       const cur = mailbox.ownCursor('Claude', win);
       const list = mailbox.urgentFor('Claude', win, win, cur === null ? Number.MAX_SAFE_INTEGER : cur);
       urgent = list.slice(-3).map(m => ({ id: m.id, from: norm(m.from).slice(0, 24), status: m.status, topic: norm(m.topic).slice(0, 24) }));
       unread = list.length;
-      void box;
+      // What was said in its rooms since it last read and is not its mail: a quiet figure for the status line.
+      if (cur !== null) rooms = bridgeDb.readAllMessages({ since: cur }).filter(m => box.isForMe(m) && !box.isMail(m) && !box.isMyOwn(m)).length;
     } catch (_) {}
-    out.window = { id: win, name: norm(router.nameOf(win)).slice(0, 60), unread, urgent, listening: listening(win) };
+    out.window = { id: win, name: norm(router.nameOf(win)).slice(0, 60), unread, rooms, urgent, listening: listening(win) };
   }
 
   try {
