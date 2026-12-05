@@ -78,11 +78,10 @@
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M16.5 6.5 8.4 14.6a2 2 0 0 0 2.8 2.8l8.1-8.1a4 4 0 0 0-5.7-5.7L5.5 11.7a6 6 0 0 0 8.5 8.5l6.5-6.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <label class="to">To <select id="to"></select></label>
-      <label class="check urgent" title="Wakes the addressee at once. Use it when they must drop what they are doing.">
-        <input type="checkbox" id="urgent"> Urgent
-      </label>
-      <span class="hint">Enter sends · Shift+Enter for a new line</span>
-      <button type="submit" class="btn primary" id="send">Send</button>
+      <input type="checkbox" id="urgent" hidden>
+      <span class="hint" id="sendHint">Enter sends · Shift+Enter for a new line</span>
+      <button type="submit" class="btn" id="send" title="Reaches the sessions that are at work now. A sleeping session is not woken: it reads this when it next works.">Deliver</button>
+      <button type="button" class="btn primary" id="wake" title="Wakes the addressee even if it sleeps. With the room chosen: wakes every session of the room.">Wake</button>
     </div>
     <input type="hidden" id="from" value="__ADMIN_NAME__" autocomplete="off">
   </form>

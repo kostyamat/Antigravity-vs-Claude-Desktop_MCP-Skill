@@ -64,6 +64,36 @@ function deliver(convId, prompt, where, rec) {
   });
 }
 
+// A word to a room, addressed to nobody in particular: which Antigravity conversations of the room it is given to.
+// The one rule of mailbox.js, the same as for a Claude window: it must be room mail for that member (the owner, the
+// room's lead, or a member who is waiting), and the member must be at work now - it spoke on the board or read it
+// within activeWindowMinutes - unless the message may wake a sleeper (the owner's Wake).
+function roomTargets(rec, deps) {
+  const out = [];
+  try {
+    const bridgeDb = (deps && deps.bridgeDb) || require('./bridge-db');
+    const router = (deps && deps.router) || require('./room-routing').createRouter(bridgeDb, require('./cards'));
+    const mailbox = require('./mailbox').createMailbox(bridgeDb, router);
+    const activeMs = require('./settings').get('activeWindowMinutes') * 60e3;
+    const isUuid = s => /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s || '');
+    const room = bridgeDb.getRoom(String(rec.room).trim());
+    const m = Object.assign({ ts: new Date().toISOString(), to: 'all', toSession: '' }, rec);
+    const since = new Date(Date.now() - activeMs).toISOString();
+    const db = bridgeDb.getDb();
+    for (const mem of (room && room.members) || []) {
+      if (!isUuid(mem.card) || mem.card === String(rec.fromSession || '').trim()) continue;
+      const box = mailbox.open('Gemini', mem.card, mem.card);
+      if (!box.isUrgent(m) || !box.isRoomMail(m)) continue;
+      let active = false;
+      try {
+        active = !!db.prepare('SELECT 1 x FROM messages WHERE from_session = ? AND ts > ? LIMIT 1').get(mem.card, since) ||
+          !!db.prepare('SELECT 1 x FROM sessions WHERE (session_id = ?1 OR canonical_id = ?1) AND last_seen > ?2 LIMIT 1').get(mem.card, since);
+      } catch (_) {}
+      if (active || box.wakesDormant(m)) out.push(mem.card);
+    }
+  } catch (_) {}
+  return out;
+}
 function wakeAntigravity(rec) {
   // A test run posts to windows that do not exist; it must not reach into the real client.
   if (process.env.AGENT_BRIDGE_NO_WAKE) return;
@@ -106,9 +136,11 @@ function wakeAntigravity(rec) {
         } catch (_) {}
       }
     }
-    // Nothing else reaches a conversation (owner, 06.12.2026): a word to a room, `to: all` and a P0 to everyone
-    // used to be injected into every member's conversation, each of which then read the board to find it was not
-    // for it. A conversation is given only what names it.
+    else if ((rec.room || '').trim()) {
+      for (const c of roomTargets(rec)) targetConvIds.add(c);
+    }
+    // Nothing else reaches a conversation (owner, 06.12.2026): a P0 to everyone on the Square used to be injected
+    // into every conversation there is, each of which then read the board to find it was not for it.
 
     // Do not wake sender session if sender is Gemini
     if (from.startsWith('gemini')) {
@@ -179,4 +211,4 @@ function deliverTo(convId, text) {
   deliver(convId, text, where, { id: 0 });
 }
 
-module.exports = { wakeAntigravity, setWaitLimit, modelFor, deliverTo };
+module.exports = { wakeAntigravity, roomTargets, setWaitLimit, modelFor, deliverTo };

@@ -120,7 +120,9 @@ const LOCAL = '127.0.0.1';
 const PORT_FROM = Number(process.env.AGENT_BRIDGE_PORT) || 8787;
 const INLINE_LIMIT = 4000;
 
-const PRIORITIES = ['P0', 'normal', 'fyi'];
+// 'wake' is the owner's alone (the Wake button of the page): his message wakes a sleeping addressee, or every session
+// of the room. It is not offered to agents (agent-bridge-mcp.js has no such priority) and starts no application.
+const PRIORITIES = ['P0', 'normal', 'fyi', 'wake'];
 const STATUSES = ['info', 'question', 'answer', 'working', 'done', 'blocked', 'ack'];
 
 // ── Board (SQLite via bridge-db) ────────────────────────────────────────────────────────

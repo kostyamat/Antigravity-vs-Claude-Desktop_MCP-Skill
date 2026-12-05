@@ -598,7 +598,7 @@ function deliver(deps, machine, p) {
   const rec = bridgeDb.addMessage({
     ts: new Date().toISOString(), from: String(p.from || '?'), fromSession: sender,
     to: human ? (readConfig().adminName || 'all') : (agent || 'all'), toSession: human ? 'human/web' : (win || ''), room,
-    replyTo: parent ? parent.id : null, topic: String(p.topic || ''), priority: p.priority === 'P0' ? 'P0' : (p.priority === 'fyi' ? 'fyi' : 'normal'),
+    replyTo: parent ? parent.id : null, topic: String(p.topic || ''), priority: ['P0', 'fyi', 'wake'].includes(p.priority) ? p.priority : 'normal',
     status: String(p.status || 'info'), progress: String(p.progress || ''), message: text, file, readBy: []
   });
   setRef(bridgeDb, rec.id, machine, remoteId, 'received');

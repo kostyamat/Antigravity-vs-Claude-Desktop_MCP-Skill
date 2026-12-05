@@ -677,7 +677,7 @@ function messageHTML(m, prev, prevShown) {
         (showsAddressee() ? '<span class="msg-to" title="' + esc(m.toSession || m.to) + '">to ' + esc(addresseeName(m)) + '</span>' : '') +
         '<span class="msg-time" title="' + esc(fullDate(m.ts) + ' · board #' + m.id) + '">' + clock(m.ts) + '</span>' +
         (seq[m.id] ? '<span class="msg-time">#' + seq[m.id] + '</span>' : '') +
-        (m.priority === 'P0' ? '<span class="tag urgent">urgent</span>' : '') +
+        (m.priority === 'P0' ? '<span class="tag urgent">urgent</span>' : m.priority === 'wake' ? '<span class="tag">wake</span>' : '') +
         statusTag(m) +
         (m.editedAt ? '<span class="msg-time" title="' + esc('Edited ' + fullDate(m.editedAt) + (m.editedBy ? ' by ' + m.editedBy : '')) + '">edited</span>' : '') +
       '</div>') +
@@ -890,7 +890,22 @@ function fillTo(keep) {
   // The room has a lead: what the owner writes here goes to the lead unless he picks somebody else.
   else if (r && r.members.some(m => m.lead)) sel.selectedIndex = 1 + r.members.findIndex(m => m.lead);
   $('#text').placeholder = r ? 'Message ' + short(r.name, 60) : 'Write a message';
+  sendButtons();
 }
+
+// Two ways to send (owner, 06.12.2026). Deliver: to those at work now, nobody is woken. Wake: the chosen session is
+// woken even if it sleeps; with the room chosen, every session of the room. Enter does what the choice means:
+// a single session chosen is meant to be reached, so Enter wakes it; the room chosen, Enter only delivers.
+function sendButtons() {
+  const one = $('#to').value.startsWith('card:');
+  $('#wake').textContent = one ? 'Wake' : (roomById(ROOM) ? 'Wake everyone' : 'Wake');
+  $('#wake').hidden = !one && !roomById(ROOM);
+  $('#send').textContent = one ? 'Deliver' : 'Deliver to those at work';
+  $('#sendHint').textContent = 'Enter ' + (one ? 'wakes and delivers' : 'delivers') + ' · Shift+Enter for a new line';
+}
+$('#to').addEventListener('change', sendButtons);
+$('#wake').addEventListener('click', () => { $('#urgent').checked = true; $('#compose').requestSubmit(); });
+$('#send').addEventListener('click', () => { $('#urgent').dataset.asked = 'deliver'; });
 
 function target() {
   const v = $('#to').value;
@@ -1058,13 +1073,16 @@ $('#compose').addEventListener('submit', async e => {
     j = await post('/api/edit', { id: EDIT.id, text, editedBy: ME });
   } else {
     const many = quotedAuthors(text);
+    // Enter with one session chosen wakes it; the Deliver button, or the room chosen, does not.
+    const asked = $('#urgent').dataset.asked; delete $('#urgent').dataset.asked;
+    if (!$('#urgent').checked && asked !== 'deliver' && $('#to').value.startsWith('card:')) $('#urgent').checked = true;
     // Several agents quoted: each of them gets it by name, in a room as outside one. A word to the
     // room at large reaches nobody's session, so it must not be what a reply to three agents becomes.
     const targets = many.length > 1 ? many.map(a => ({ to: a.agent, toSession: a.card })) : [target()];
     for (const t of targets) j = await post('/api/post', {
       toRoom: many.length > 1,
       from: ME, room: ROOM || '', to: t.to, toSession: t.toSession,
-      priority: $('#urgent').checked ? 'P0' : 'normal',
+      priority: $('#urgent').checked ? 'wake' : 'normal',
       status: REPLY ? 'answer' : (text.includes('?') ? 'question' : 'info'),
       replyTo: REPLY ? REPLY.id : '',
       text: FILE ? (text ? text + '\n\n' : '') + (FILE.line || '[Attached: ' + FILE.stored + ']') : text,

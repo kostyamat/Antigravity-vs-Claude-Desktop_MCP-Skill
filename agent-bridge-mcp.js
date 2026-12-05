@@ -532,9 +532,10 @@ const TOOLS = [
   {
     name: 'get_messages',
     description:
-      'Read messages from the board. By default returns ONLY NEW messages ADDRESSED TO your session (toSession = your window or ' +
-      'your project; tracked by personal cursor). What was said in your rooms to nobody in particular is only counted in the ' +
-      'header: read a room on demand with `room: "<id>"`, never as a routine. ' +
+      'Read messages from the board. By default returns ONLY your NEW MAIL (tracked by personal cursor): what is addressed to ' +
+      'your session or project, and what the owner, the room\'s lead or a member who is waiting (question / blocked) said to a ' +
+      'room you are in. Status notes and other talk in your rooms are only counted in the header: read a room on demand with ' +
+      '`room: "<id>"`, never as a routine. ' +
       'MANDATORY: pass `reader` ("Claude"/"Gemini") and `sessionId` (your session identifier) so your read cursor is ' +
       'maintained independently of parallel sessions and you do not consume tasks intended for other sessions. ' +
       'The response header indicates unread counts, pending P0s, and unanswered questions. ' +
@@ -1668,9 +1669,10 @@ function doGet(id, a) {
   }
   // What is for this window and what is its own echo: mailbox.js, the one rule.
   const box = mailbox.open(reader, sessionId, a.canonicalId);
-  const { myLine, myWindow, cursor, isForMe, isMyOwn, isDirect } = box;
-  // A plain read is this window's DIRECT mail only (mailbox.js). A room is read on demand, by naming it: then the
-  // room's latest talk is shown, whoever it was for.
+  const { myLine, myWindow, cursor, isForMe, isMyOwn, isMail: isDirect } = box;
+  // A plain read is this window's MAIL only (mailbox.js: what is addressed to it, and what the owner, the room's lead
+  // or a member who is waiting said to its room). A room is read on demand, by naming it: then the room's latest talk
+  // is shown, whoever it was for.
   const only = a.only || (!reader || a.room ? 'all' : 'new');
   const limit = typeof a.limit === 'number' && a.limit > 0 ? a.limit : DEFAULT_LIMIT;
 
@@ -1704,7 +1706,7 @@ function doGet(id, a) {
     header.push(`📬 ${reader}${sessTag}: ${unread.length} new` +
       (p0.length ? ` · 🚨 P0: ${p0.map(m => '#' + m.id).join(', ')}` : '') +
       (asks.length ? ` · ❓ awaiting reply: ${asks.map(m => '#' + m.id).join(', ')}` : '') +
-      (inRooms ? ` · 💬 ${inRooms} in your rooms, not addressed to you (only if you need them: get_messages({room: "<id>"}))` : ''));
+      (inRooms ? ` · 💬 ${inRooms} more in your rooms, not your mail (only if you need them: get_messages({room: "<id>"}))` : ''));
     const hint = workflowHint(a.cwd);
     if (hint) header.push(hint);
     // A release changes rules a running window read before it: tell it once.
