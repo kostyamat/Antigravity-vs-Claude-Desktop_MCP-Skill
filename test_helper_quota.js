@@ -15,8 +15,9 @@ const q = { account: 'account-one', pools: [
   { remaining: 0.27, reset: soon, labels: ['Gemini 4 Hydrogen (High)', 'Gemini 4 Hydrogen (Medium)'] },
   { remaining: 0.9, reset: soon, labels: ['Claude Sonnet 4.6'] }] };
 const cfg = { geminiPace: { rate: 0.4, left: 27, at: new Date().toISOString(), reset: soon, account: 'x' } };
-const text = quota.report(q, [{ name: 'boot animation', helper: 'h1', state: 'working' }, { name: 'port', helper: 'h2', state: 'idle', stopped: { at: '2026-11-28T20:00:00Z', why: 'quota' } }], { cfg, plan: { name: 'pro', factor: 1 } });
-assert.match(text, /plan pro \(×1 Pro\)/);
+const text = quota.report(q, [{ name: 'boot animation', helper: 'h1', state: 'working' }, { name: 'port', helper: 'h2', state: 'idle', stopped: { at: '2026-11-28T20:00:00Z', why: 'quota' } }], { cfg, plan: { plan: 'pro', session: 5, weekly: 5, monthly: 5 } });
+assert.match(text, /plan pro:/);
+assert.match(text, /stops helpers by itself only at this account's thresholds: 5-hour 5 %, weekly 5 %, monthly 5 % left \(0 = never\), and tells you once/);
 assert.match(text, /Gemini 4 Hydrogen \(High\), Gemini 4 Hydrogen \(Medium\): 27 % left, resets \d\d:\d\dZ \(in 2\.2 h\); spending 0\.4 % a minute, about 55 min to the 5 % floor/);
 assert.match(text, /Claude Sonnet 4\.6: 90 % left/);
 assert.doesNotMatch(text.split('\n').filter(l => /Claude Sonnet/.test(l)).join(''), /spending/, 'the pace belongs to the Gemini pool only');

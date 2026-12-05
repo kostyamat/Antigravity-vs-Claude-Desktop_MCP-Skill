@@ -1,8 +1,8 @@
 'use strict';
 // node test_quota_watch.js — what the board knows of Claude's limits, the supervisor's quota
-// ticker (Gemini: warn at 30 %, stop at 15 %, sooner at the pace; Claude: 25 % and 12 %, or sooner at the pace it is spent;
-// go on when the limit is back or at the owner's word), and the rescue of a session
-// that was cut off into its project's slice.
+// ticker (it stops at the account's own threshold for the window, quota-plans.js; the owner is alerted
+// at twice that; a lead hears once, at the stop; go on when the limit is back or at the owner's word),
+// and the rescue of a session that was cut off into its project's slice.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -107,11 +107,13 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
     const gemini = { read: async () => ({ account: ['owner', 'example.org'].join('@'), pools: [pool] }), remember: () => ({}),
                      alternatives: () => [], poolName: p => p.labels.join(', ') };
     let claudeNow = [];
-    let tellsLeadsOn = true;   // the board's messages to leads are off by default (settings quotaTellsLeads); the tests that read them switch it on
-    let planClaude = 1;   // how many times larger than Pro the leads' plan is (settings.js PLANS)
-    const watch = createQuotaWatch({ tellsLeads: () => tellsLeadsOn, plan: { claude: () => planClaude, antigravity: () => 1 }, bridgeDb, cardsLib, router, gemini, claude: { read: () => claudeNow },
+    // The stop thresholds in force, per kind of account: per cent left for the 5-hour, weekly and monthly window (quota-plans.js).
+    const PRO = { session: 5, weekly: 5, monthly: 5 }, MAX = { session: 1, weekly: 1, monthly: 1 }, ULTRA = { session: 0, weekly: 1, monthly: 1 };
+    const stops = { claude: PRO, antigravity: PRO };
+    const mk = (over) => createQuotaWatch(Object.assign({ thresholds: kind => stops[kind], bridgeDb, cardsLib, router, gemini, claude: { read: () => claudeNow },
       say: m => { said.push(m); return said.length; }, alert: { t: alertLib.t, when: () => 'soon', show: (h, l) => { shown.push({ h, l }); return ''; } },
-      config: () => cfg, save: p => { cfg = Object.assign({}, cfg, p); return cfg; }, isHuman: s => /^human/.test(s), trajectories: async () => traj });
+      config: () => cfg, save: p => { cfg = Object.assign({}, cfg, p); return cfg; }, isHuman: s => /^human/.test(s), trajectories: async () => traj }, over || {}));
+    const watch = mk();
     const to = who => said.filter(m => m.toSession === who);
 
     await t('a helper the owner is talking to himself is not stopped (owner, 4.12: the Stop reached it mid-answer and it never answered)', () => {
@@ -131,60 +133,89 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       assert.strictEqual(watch.ownerIsTalking(h), false);
     });
 
+    await t('thresholds per plan: Pro stops at 5 %, Max at 1 %, Ultra at 1 % of a week and never on the 5-hour window (owner, 06.12)', () => {
+      const wk = left => watch.claudeLevel({ label: 'Weekly · all models', left, rate: 0 }, 'acc-1');
+      const ss = left => watch.claudeLevel({ label: '5-hour limit', left, rate: 0 }, 'acc-1');
+      stops.claude = PRO;
+      assert.deepStrictEqual([wk(21), wk(11), wk(10), wk(6), wk(5), wk(0)], [0, 0, 1, 1, 2, 2], 'Pro: the owner is alerted at 10 %, the stop is at 5 %');
+      assert.deepStrictEqual([ss(11), ss(8), ss(5)], [0, 1, 2]);
+      stops.claude = MAX;
+      assert.deepStrictEqual([wk(8), wk(3), wk(2), wk(1)], [0, 0, 1, 2], 'Max: nothing before 2 %, the stop at 1 %; 8 % of a week is nobody\'s business');
+      assert.deepStrictEqual([ss(8), ss(2), ss(1)], [0, 1, 2], 'Max: 1 % is enough even at the end of a 5-hour window');
+      stops.claude = ULTRA;
+      assert.deepStrictEqual([ss(8), ss(1), ss(0)], [0, 0, 0], 'Ultra: the 5-hour window never stops anybody');
+      assert.deepStrictEqual([wk(3), wk(2), wk(1)], [0, 1, 2], 'Ultra: 1 % of the week');
+      assert.strictEqual(watch.claudeLevel({ label: 'Monthly limit', left: 1, rate: 0 }, 'acc-1'), 2, 'the monthly window has its own threshold');
+      assert.strictEqual(watch.claudeLevel({ label: 'Weekly · all models', left: 8, rate: 9 }, 'acc-1'), 0, 'the pace decides nothing (owner, 4.12: it stopped three lines at 8 % of a week)');
+      stops.claude = PRO;
+      const fable = left => watch.claudeLevel({ label: 'Weekly · Fable', left, rate: 0 }, 'acc-1');
+      assert.deepStrictEqual([fable(48), fable(5), fable(0)], [0, 1, 1], 'one model\'s limit: told, never stopped');
+      stops.antigravity = PRO;
+      assert.deepStrictEqual([70, 25, 11, 10, 6, 5].map(l => watch.geminiLevel(l, 'session', 'a')), [0, 0, 0, 1, 1, 2], 'Antigravity Pro: 70 % and 25 % are the normal working state');
+      stops.antigravity = ULTRA;
+      assert.deepStrictEqual([3, 2, 1].map(l => watch.geminiLevel(l, 'weekly', 'a')), [0, 1, 2]);
+      assert.strictEqual(watch.geminiLevel(0, 'session', 'a'), 0, 'Antigravity Ultra: a 5-hour pool never stops the helpers');
+      stops.antigravity = PRO;
+    });
+    await t('a weekly limit is not a session, a monthly one is its own, and one model\'s limit is a model\'s', () => {
+      const { limitKind } = require('./quota-watch');
+      assert.strictEqual(limitKind('5-hour limit'), 'session');
+      assert.strictEqual(limitKind('Weekly · all models'), 'weekly');
+      assert.strictEqual(limitKind('Weekly · Fable'), 'model');
+      assert.strictEqual(limitKind('You hit your weekly limit'), 'weekly');
+      assert.strictEqual(limitKind('Fable weekly limit reached'), 'model');
+      assert.strictEqual(limitKind('Monthly limit'), 'monthly');
+    });
+
     await t('plenty left: nothing is said and nothing is shown', async () => {
       await watch.tick('supervisor');
-      assert.strictEqual(said.length + shown.length, 0);
-    });
-    await t('14 % of Gemini: the owner is warned once, nobody is stopped (70 % and 25 % are the normal working state: no alert)', async () => {
-      pool = Object.assign({}, pool, { remaining: 0.70 });
-      cfg.geminiPace = null;
-      await watch.tick('supervisor');
-      assert.strictEqual(shown.length + to('human/web').length, 0, '70 % left: the owner is not alerted');
       pool = Object.assign({}, pool, { remaining: 0.25 });
       await watch.tick('supervisor');
-      assert.strictEqual(shown.length + to('human/web').length, 0, '25 % left: the leads are advised (mod-summary), the owner is not alerted');
-      pool = Object.assign({}, pool, { remaining: 0.14 });
-      cfg.geminiPace = null;
+      assert.strictEqual(said.length + shown.length, 0, '50 % and 25 % of Gemini: nobody hears anything');
+    });
+    await t('9 % of Gemini on Pro: the owner is alerted once; no helper is stopped and no lead is told', async () => {
+      pool = Object.assign({}, pool, { remaining: 0.09 });
       await watch.tick('supervisor');
       assert.strictEqual(shown.length, 1);
       assert.strictEqual(to('human/web').length, 1);
+      assert.match(to('human/web')[0].text, /At 5 % \(the session threshold of this account/);
       assert.strictEqual(to('gem-1').length, 0);
-      assert.strictEqual(to('c:/work/app').length, 1, 'the lead is told its helper\'s quota');
-      assert.match(to('c:/work/app')[0].text, /"N:gem-1" — Antigravity quota 14 % left .*At 5 % pause at once any P0/);
-      assert.strictEqual(to('c:/work/app')[0].priority, 'fyi');
+      assert.strictEqual(to('c:/work/app').length, 0, 'a session is not poked about a quota that is merely low');
       await watch.tick('supervisor');
-      assert.strictEqual(shown.length, 1, 'not warned twice for the same level');
-      assert.strictEqual(to('c:/work/app').length, 1, 'nor the lead');
+      assert.strictEqual(shown.length, 1, 'not alerted twice for the same level');
     });
-    await t('7 % of Gemini: working helpers are stopped, their lead is told, the owner is asked to switch', async () => {
-      pool = Object.assign({}, pool, { remaining: 0.07 });
+    await t('5 % of Gemini: working helpers are stopped, their lead is told ONCE in one message, the owner is asked to switch', async () => {
+      pool = Object.assign({}, pool, { remaining: 0.05 });
       const r = await watch.tick('supervisor');
       assert.strictEqual(r.gemini.stopped, 1);
       assert.match(to('gem-1')[0].text, /STOP/);
       assert.strictEqual(to('gem-1')[0].room, 'r1');
       assert.strictEqual(to('gem-2').length, 0, 'a helper silent for hours is not woken to be stopped');
       assert.ok(watch.workingHelpers().some(h => h.helper === 'gem-1'));
-      assert.strictEqual(to('c:/work/app').length, 2);
       assert.strictEqual(cfg.paused.gemini.helpers.length, 1);
       assert.strictEqual(shown.length, 2);
       assert.match(to('human/web').pop().text, /The leads go on working/);
-      const stop = to('c:/work/app')[1];
-      assert.match(stop.text, /7 % left .*PAUSE the P0/, 'the lead is told to pause the P0 at once');
-      assert.match(stop.text, /do NOT take them over/, 'the lead neither stops nor takes over the helper\'s work');
-      assert.notStrictEqual(stop.priority, 'fyi', 'and is woken for it');
-      assert.strictEqual(cfg.p0Paused.leads[0].lead, 'c:/work/app');
+      const lead = to('c:/work/app');
+      assert.strictEqual(lead.length, 1, 'one message to the lead that owns the helper');
+      assert.match(lead[0].text, /quota ran out \(5 % left.*stopped your helper: "N:gem-1" \(room r1\)/);
+      assert.match(lead[0].text, /not yours to take over/);
+      assert.strictEqual(lead[0].topic, 'quota', 'the one supervisor message that reaches a session');
+      assert.notStrictEqual(lead[0].priority, 'fyi');
+      await watch.tick('supervisor'); await watch.tick('supervisor');
+      assert.strictEqual(to('c:/work/app').length, 1, 'told once, not at every round');
+      assert.strictEqual(to('gem-1').length, 1);
     });
-    await t('the owner\'s word in the supervisor room sets them going again', async () => {
+    await t('the owner\'s word in the supervisor room sets them going again, and the lead hears once that they are back', async () => {
       rows.push({ id: 7, message: 'thanks', from_session: 'human/web', room: 'supervisor' });
       assert.strictEqual((await watch.tick('supervisor', { wordsOnly: true })).resumed, null, 'any word is not the word');
       rows.push({ id: 8, message: alertLib.words('resume')[3] + ' gemini', from_session: 'human/web', room: 'supervisor' });
       const r = await watch.tick('supervisor', { wordsOnly: true });
       assert.strictEqual(r.resumed.by, 8);
       assert.match(to('gem-1').pop().text, /go on/);
-      const back = to('c:/work/app').pop().text;
-      assert.match(back, /your helper is back: "N:gem-1"/, 'the lead is told its helper is back');
-      assert.match(back, /Continue the P0 you paused/, 'and to go on with its P0');
-      assert.ok(!cfg.p0Paused);
+      const back = to('c:/work/app').pop();
+      assert.match(back.text, /your helper is back: "N:gem-1"/, 'the lead is told its helper is back');
+      assert.strictEqual(back.topic, 'quota');
+      assert.strictEqual(to('c:/work/app').length, 2);
       assert.strictEqual(cfg.paused.gemini, undefined);
       assert.ok(RESUME_WORD.test('Resume') && !RESUME_WORD.test('do not resume yet'));
     });
@@ -201,75 +232,46 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       assert.match(to('gem-1').pop().text, /quota is back — go on/);
       assert.strictEqual(cfg.paused.gemini, undefined);
     });
-    await t('Gemini: no alert above 15 %, whatever the pace (the leads are advised then); the stop at 8 %, or at 20 % and below sooner at a fast pace', () => {
-      assert.strictEqual(watch.level(70, 0), 0);
-      assert.strictEqual(watch.level(40, 2), 0, 'falling 2 % a minute at 40 %: the leads hear it, the owner is not alerted');
-      assert.strictEqual(watch.level(20, 3), 2, '20 - 3*8 = -4: the floor within 8 minutes at 20 %: stop');
-      assert.strictEqual(watch.level(40, 4.5), 0, '4.12: 4.5 % a minute at 40 % stopped two helpers; above 20 % the pace only advises the leads');
-      assert.strictEqual(watch.level(25, 9), 0, 'nor at 25 %, however fast');
-      assert.strictEqual(watch.level(19, 3), 2, 'at 19 % the pace may stop');
-      assert.strictEqual(watch.level(14, 0), 1);
-      assert.strictEqual(watch.level(9, 0), 1);
-      assert.strictEqual(watch.level(8, 0), 2);
-    });
-    await t('Claude is warned at 25 % (Pro-equivalent) and never sooner, whatever the pace (owner, 4.12)', () => {
-      assert.strictEqual(watch.claudeLevel({ left: 40, rate: 0 }), 0);
-      assert.strictEqual(watch.claudeLevel({ left: 24, rate: 0 }), 1);
-      assert.strictEqual(watch.claudeLevel({ left: 40, rate: 1.5 }), 0, 'a fast pace at 40 % no longer warns: it warned at 8 % of a week and three lines stopped');
-      assert.strictEqual(watch.claudeLevel({ left: 60, rate: 9 }), 0);
-      assert.strictEqual(watch.claudeLevel({ left: 12, rate: 0 }), 2);
-    });
-    await t('a weekly limit is not a session, and one model\'s limit stops nobody', () => {
-      const { limitKind } = require('./quota-watch');
-      assert.strictEqual(limitKind('5-hour limit'), 'session');
-      assert.strictEqual(limitKind('Weekly · all models'), 'weekly');
-      assert.strictEqual(limitKind('Weekly · Fable'), 'model');
-      assert.strictEqual(limitKind('You hit your weekly limit'), 'weekly');
-      assert.strictEqual(limitKind('Fable weekly limit reached'), 'model');
-      const wk = left => watch.claudeLevel({ label: 'Weekly · all models', left, rate: 0 });
-      planClaude = 20;     // the owner's plan, Max 20x: 1 % of it is about 20 % of Pro
-      assert.deepStrictEqual([wk(21), wk(8), wk(3), wk(2), wk(1)], [0, 0, 0, 1, 2], '21 % of a week is plenty (owner, 20.11); nothing before 1 % but a warning at 2 % (owner, 27.11)');
-      assert.strictEqual(watch.claudeLevel({ label: 'Weekly · all models', left: 15, rate: 0.6 }), 0, '15 % of a Max 20x week is 300 Pro-equivalent: nothing, however fast it fell (owner, 4.12: the pace warned at 8 %)');
-      assert.strictEqual(watch.claudeLevel({ label: 'Weekly · all models', left: 8, rate: 5 }), 0, 'the owner\'s own case: 8 % of the week, a fast pace: no word to the leads');
-      assert.strictEqual(watch.claudeLevel({ label: 'Weekly · all models', left: 2, rate: 0 }), 1, '2 % is a fyi (a current slice), 1 % stops');
-      planClaude = 1;      // a Pro plan: the same lines in Pro-equivalent per cent, so 20 % is the bottom
-      assert.deepStrictEqual([wk(60), wk(30), wk(20), wk(5)], [0, 1, 2, 2], 'on Pro a week is warned at 40 % and stopped at 20 %');
-      planClaude = 5;      // Max 5x: 4 % of it is 20 Pro-equivalent
-      assert.deepStrictEqual([wk(9), wk(7), wk(4)], [0, 1, 2]);
-      planClaude = 1;
-      const fable = left => watch.claudeLevel({ label: 'Weekly · Fable', left, rate: 0 });
-      assert.deepStrictEqual([fable(48), fable(5), fable(0)], [0, 1, 1], 'told, never stopped');
-    });
-    await t('20 % of Claude: the leads of that account who are at work are told to save', async () => {
-      pool = Object.assign({}, pool, { remaining: 0.9 });
+    await t('8 % of Claude on Pro: the owner is alerted, no lead is told anything', async () => {
       said.length = 0; shown.length = 0;
-      claudeNow = [{ account: 'acc-1', stale: false, ageMin: 2, worst: { label: '5-hour limit', left: 20, resetsAt: soon } }];
+      claudeNow = [{ account: 'acc-1', stale: false, ageMin: 2, worst: { label: '5-hour limit', left: 8, resetsAt: soon } }];
       await watch.tick('supervisor');
-      assert.strictEqual(to('c:/work/app').length, 1, 'one message per project, not per window');
-      assert.match(to('c:/work/app')[0].text, /Supervisor fyi, nothing changes: .* Keep \.agents\/HANDOFF\.md current/);
-      assert.doesNotMatch(to('c:/work/app')[0].text, /Stop|stop|heavy/, 'no word of slowing down or stopping above the stop level');
-      assert.strictEqual(to('c:/work/app')[0].priority, 'fyi', 'and it wakes nobody');
-      assert.strictEqual(to('c:/work/b').length, 0, 'an idle project is not disturbed');
+      assert.strictEqual(to('c:/work/app').length + to('c:/work/b').length, 0, 'a lead is not poked about a quota that is merely low');
+      assert.strictEqual(to('human/web').length, 1);
+      assert.match(to('human/web')[0].text, /Nobody is told or slowed\. At 5 %/);
       assert.strictEqual(shown.length, 1);
     });
-    await t('below 12 % of Claude: told to stop; resume tells them to go on', async () => {
+    await t('3 % of Claude on Pro: each lead at work is told to stop, once per project; resume tells them to go on', async () => {
       claudeNow = [{ account: 'acc-1', stale: false, ageMin: 2, worst: { label: '5-hour limit', left: 3, resetsAt: soon } }];
       await watch.tick('supervisor');
-      assert.match(to('c:/work/app').pop().text, /STOP/);
+      assert.strictEqual(to('c:/work/app').length, 1, 'one message per project, not per window');
+      assert.match(to('c:/work/app')[0].text, /STOP/);
+      assert.strictEqual(to('c:/work/app')[0].topic, 'quota');
+      assert.strictEqual(to('c:/work/b').length, 0, 'an idle project is not disturbed');
       assert.match(to('gem-1').pop().text, /Do NOT wait for it/, 'the stopped lead\'s helper carries on');
       assert.strictEqual(cfg.paused.claude.leads.length, 1);
       assert.deepStrictEqual(watch.resume('claude', 'supervisor'), ['1 lead(s)']);
       assert.match(to('c:/work/app').pop().text, /account was switched/);
       assert.strictEqual(cfg.paused.claude, undefined);
     });
-    await t('after the owner\'s resume an exhausted limit does not stop the leads again a minute later', async () => {
+    await t('the same 3 % on Max stops nobody: 1 % does', async () => {
+      said.length = 0; shown.length = 0; cfg.quotaLevel = {};
+      stops.claude = MAX;
+      await watch.tick('supervisor');
+      assert.strictEqual(said.length + shown.length, 0, '3 % of a Max window: nothing');
+      claudeNow = [{ account: 'acc-1', stale: false, ageMin: 2, worst: { label: '5-hour limit', left: 1, resetsAt: soon } }];
+      await watch.tick('supervisor');
+      assert.match(to('c:/work/app').pop().text, /STOP/);
+      watch.resume('claude', 'supervisor');
+      stops.claude = PRO;
+    });
+    await t('after the owner\'s resume an exhausted limit does not stop the leads again a minute later; a limit that was hit stops even where the threshold is 0', async () => {
       said.length = 0;
       let cleared = 0;
       const ex = { at: new Date().toISOString(), why: 'hit your 5-hour limit', resetsAt: soon };
       let now = [{ account: 'acc-1', stale: false, ageMin: 2, worst: null, exhausted: ex }];
-      const w2 = createQuotaWatch({ tellsLeads: () => true, plan: { claude: () => 1, antigravity: () => 1 }, bridgeDb, cardsLib, router, gemini, claude: { read: () => now, clearExhausted: () => { cleared++; now = []; } },
-        say: m => { said.push(m); return said.length; }, alert: { t: alertLib.t, when: () => 'soon', show: () => '' },
-        config: () => cfg, save: p => { cfg = Object.assign({}, cfg, p); return cfg; }, isHuman: s => /^human/.test(s) });
+      stops.claude = ULTRA;                              // the 5-hour threshold is 0: the limit was hit all the same
+      const w2 = mk({ claude: { read: () => now, clearExhausted: () => { cleared++; now = []; } }, trajectories: undefined });
       await w2.tick('supervisor');
       assert.match(to('c:/work/app').pop().text, /STOP/);
       w2.resume('claude', 'supervisor');
@@ -277,6 +279,7 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       const before = to('c:/work/app').length;
       await w2.tick('supervisor');
       assert.strictEqual(to('c:/work/app').length, before, 'not stopped again');
+      stops.claude = PRO;
     });
     await t('the stopped limit reaching its reset time sets the leads going without a word', async () => {
       said.length = 0;
@@ -297,12 +300,12 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       assert.strictEqual(said.length, 0);
     });
     await t('weekly 21 % and Fable 48 % (the owner\'s screen, 20.11): nobody is told anything', async () => {
-      planClaude = 20;
+      stops.claude = MAX;
       said.length = 0; shown.length = 0; cfg.quotaLevel = {};
       const ws = [{ label: 'Weekly · all models', left: 21, rate: 0, resetsAt: '' }, { label: 'Weekly · Fable', left: 48, rate: 0, resetsAt: '' }];
       claudeNow = [{ account: 'acc-1', stale: false, ageMin: 2, windows: ws, worst: ws[0] }];
       await watch.tick('supervisor');
-      planClaude = 1;
+      stops.claude = PRO;
       assert.strictEqual(said.length + shown.length, 0);
     });
     await t('Fable running out: the owner is told once, no lead is stopped', async () => {
@@ -314,31 +317,18 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       assert.strictEqual(to('c:/work/app').length, 0);
       assert.strictEqual(cfg.paused.claude, undefined);
     });
-    await t('an Antigravity pool running out while another has room stops no helper', async () => {
+    await t('an Antigravity pool running out while another has room stops no helper and tells no lead', async () => {
       said.length = 0; shown.length = 0; cfg.quotaLevel = {}; cfg.geminiPace = null;
       const low = { remaining: 0.05, reset: 'R1', labels: ['Claude Opus'], stale: false };
       const roomy = { remaining: 0.8, reset: 'R1b', labels: ['Gemini Flash'], stale: false };
       const g2 = { read: async () => ({ account: 'a@b', pools: [low, roomy] }), remember: () => ({}), alternatives: () => [], poolName: p => p.labels.join(', ') };
-      const w3 = createQuotaWatch({ tellsLeads: () => true, plan: { claude: () => 1, antigravity: () => 1 }, bridgeDb, cardsLib, router, gemini: g2, claude: { read: () => [] },
-        say: m => { said.push(m); return said.length; }, alert: { t: alertLib.t, when: () => 'soon', show: (h, l) => { shown.push({ h, l }); return ''; } },
-        config: () => cfg, save: p => { cfg = Object.assign({}, cfg, p); return cfg; }, isHuman: s => /^human/.test(s) });
+      const w3 = mk({ gemini: g2, claude: { read: () => [] }, trajectories: undefined });
       const r = await w3.tick('supervisor');
       assert.ok(!r.gemini.stopped);
       assert.strictEqual(to('gem-1').length, 0);
       assert.match(to('human/web')[0].text, /Gemini Flash \(80 %\)/);
-      const lead = to('c:/work/app');
-      assert.strictEqual(lead.length, 1, 'at 5 % the lead is told once, even with a pool to spare');
-      assert.match(lead[0].text, /5 % left .*PAUSE the P0.*Gemini Flash still has 80 %/);
-      assert.ok(!/stopping the helpers myself/.test(lead[0].text));
-      assert.ok(cfg.p0Paused && !(cfg.paused || {}).gemini);
-      cfg.p0Paused.at = new Date(Date.now() - 120000).toISOString();
-      low.remaining = 0.9;
-      const r2 = await w3.tick('supervisor');
-      assert.strictEqual(r2.gemini.leads, 'resumed');
-      assert.match(to('c:/work/app').pop().text, /quota is back \(\d+ %\) — continue the P0 you paused.*"N:gem-1" in r1/);
-      assert.ok(!cfg.p0Paused);
-      await w3.tick('supervisor');
-      assert.strictEqual(to('c:/work/app').length, 2, 'told to go on once');
+      assert.strictEqual(to('c:/work/app').length, 0, 'nobody was stopped, so no lead is told');
+      assert.ok(!(cfg.paused || {}).gemini);
     });
 
     // ── a session cut off ──
@@ -391,7 +381,7 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       fs.utimesSync(slice, old - 600, old - 600);
       assert.ok(rescue.rescueProject(proj, { transcript: tr }).written);
     });
-    console.log(n + '/29 passed');
+    console.log(n + ' passed');
   } catch (e) {
     console.error(e);
     process.exitCode = 1;
