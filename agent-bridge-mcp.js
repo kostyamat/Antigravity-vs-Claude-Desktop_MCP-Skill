@@ -1388,7 +1388,7 @@ function doPost(id, a) {
   const demoted = priority === 'P0' && QUIET_P0_STATUSES.includes(status);
   if (demoted) priority = 'normal';
 
-  const storedMessage = text.length > INLINE_LIMIT ? (text.slice(0, INLINE_LIMIT) + '\n…') : text;
+  let storedMessage = text.length > INLINE_LIMIT ? (text.slice(0, INLINE_LIMIT) + '\n…') : text;
 
   // The same idempotencyKey from the same window within a day is the same message: a retry after the
   // client's own time-out returns the one already written.
@@ -1444,8 +1444,10 @@ function doPost(id, a) {
   if (boss) {
     let recent = [];
     try {
-      recent = bridgeDb.getDb().prepare('SELECT id, from_session, to_session, status FROM messages WHERE room = ? ORDER BY id DESC LIMIT 40')
-        .all(String(boss.room || '')).reverse().map(m => ({ id: m.id, fromSession: m.from_session, toSession: m.to_session, status: m.status }));
+      // The pair room, and whatever was said to or by this helper anywhere: its open question may come from another room.
+      const me = String(mineWin || a.sessionId || '');
+      recent = bridgeDb.getDb().prepare('SELECT id, from_session, to_session, status FROM messages WHERE room = ?1 OR to_session = ?2 OR from_session = ?2 ORDER BY id DESC LIMIT 60')
+        .all(String(boss.room || ''), me).reverse().map(m => ({ id: m.id, fromSession: m.from_session, toSession: m.to_session, status: m.status }));
     } catch (_) {}
     const pairRoom = boss.room ? bridgeDb.getRoom(boss.room) : null;
     const lead = require('./helper-address').toLead({ boss, mine: mineWin, toSession, replyTo, namedRoom: a.room, square: a.square,
@@ -1510,6 +1512,9 @@ function doPost(id, a) {
       if (q.foreign.length) {
         quoteHint = `⚠️ not in #${replyTo} word for word: ${q.foreign.map(x => '"' + x.slice(0, 60) + '"').join(', ')} — ` +
                     'a quote is copied from the parent, never paraphrased';
+      } else if (!q.quotes && boss && status !== 'ack') {
+        // A helper's answer carries the question it answers (helper-address.js): the session that asked reads both at once.
+        storedMessage = require('./helper-address').quoteOf(parentText, text) + storedMessage;
       } else if (!q.quotes && parentText.length > 400 && status !== 'ack') {
         quoteHint = `ℹ️ #${replyTo} is long — quote the point you answer with a \`> \` line and answer only that`;
       }
