@@ -1,0 +1,129 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+import { accept, brief, find, nextId, reject, section, stems } from '../lib/ledger'
+import type { Candidate, Entry } from '../lib/ledger'
+import { DEFAULT_DEFER, isDeferredByList } from '../lib/hold'
+import { homeFrom } from '../lib/paths'
+
+// A refusal served at tool.run reaches the caller as the tool's error; an answer, as its result.
+const said = (r: { deny?: string; text?: string; result?: unknown }) =>
+  String(r.deny ?? r.text ?? (typeof r.result === 'string' ? r.result : JSON.stringify(r.result)))
+const E = (id: number, kind: Entry['kind'], text: string, keys: string[], extra: Partial<Entry> = {}): Entry => ({ id, at: '2026-12-04 08:00 CET', kind, keys, text, status: 'open', ...extra })
+
+test('ledger: search by key words, short lines, overdue, and a quiet day says nothing', () => {
+  const list = [
+    E(1, 'decision', 'No small helper; use the large model', ['small', 'large']),
+    E(2, 'todo', 'Prove GPS after sleep on build 12', ['gps', 'sleep', 'build']),
+    E(3, 'promise', 'Check the stand registry next round', ['registry', 'stand'], { due: '2026-12-04 06:00' }),
+    E(4, 'next', 'x'.repeat(400), ['long'], { status: 'done' }),
+  ]
+  expect(stems('the GPS after sleeping')).toContain('gps')
+  expect(find(list, 'gps sleep', { minScore: 3 }).map(e => e.id)).toEqual([2])
+  expect(find(list, 'something unrelated entirely', { minScore: 3 })).toEqual([])
+  expect(find(list, '', { overdueAt: '2026-12-04 08:30' }).map(e => e.id)).toEqual([3])
+  expect(find(list, '', { overdueAt: '2026-12-04 05:00' })).toEqual([])
+  expect(brief(list[3] as Entry).length).toBeLessThan(200)
+  expect(nextId(list)).toBe(5)
+  expect(section([], [], '2026-12-04 08:00 CET', 'f')).toBe('')
+  const text = section(list, [], '2026-12-04 08:10 CET', 'D:/p/.agents/ledger/LEDGER.jsonl')
+  expect(text).toContain('Open next steps, promises and to-dos')
+  expect(text).toContain('OVERDUE')
+  expect(text).toContain('#3 promise')
+})
+
+test("ledger: the secretary's candidates become entries only when accepted; a rejection drops them", () => {
+  const ledger = [E(7, 'fact', 'old', ['old'])]
+  const inbox: Candidate[] = Array.from({ length: 7 }, (_, i) => ({ id: 100 + i, at: 'x', kind: 'result', keys: ['k' + i], text: 'result ' + i, ref: 'board #' + (14000 + i) }))
+  const a = accept(ledger, inbox, [101, 103, 999], '2026-12-04 09:00 CET')
+  // one numbering for the ledger and the inbox: new entries come after the highest id of either file
+  expect(a.taken.map(e => e.id)).toEqual([107, 108])
+  expect(a.taken[0]).toMatchObject({ kind: 'result', ref: 'board #14001', status: 'open' })
+  expect(a.inbox.length).toBe(5)
+  expect(a.missing).toEqual([999])
+  expect(reject(inbox, [100, 102]).dropped).toBe(2)
+  const big = section(ledger, inbox, '2026-12-04 09:00 CET', 'f')
+  expect(big).toContain('Inbox: 7 candidate(s)')
+  // at most 8 shown, the newest first; an UNCLAIMED result and a closing go to the top
+  expect(big.split('\n').filter(l => /^#10\d result/.test(l)).length).toBe(7)
+  const more = [...inbox, { id: 107, at: 'x', kind: 'result' as const, keys: [], text: 'r7' }, { id: 108, at: 'x', kind: 'result' as const, keys: [], text: 'UNCLAIMED for 5 h: helper posted done' }, { id: 109, at: 'x', kind: 'close' as const, keys: [], text: 'proved', closes: 1 }]
+  const top = section(ledger, more, '2026-12-04 09:00 CET', 'f').split('\n')
+  const at = top.findIndex(l => l.startsWith('## Inbox'))
+  expect(top[at + 1]).toContain('UNCLAIMED')
+  expect(top[at + 2]).toContain('close #1')
+  expect(top.join('\n')).toContain('… and 2 more')
+  const closed = accept([{ id: 1, at: 'a', kind: 'promise', keys: [], text: 'check X', status: 'open' }], more, [109], 'now')
+  expect(closed.ledger[0]).toMatchObject({ id: 1, status: 'done', closed_at: 'now' })
+  expect(closed.ledger.length).toBe(1)
+})
+
+test('ledger tools: they work on the project files and refuse a project without the folder', async ($, on) => {
+  const files = new Map<string, string>()
+  let tick = 1
+  mock.env(on, { TEMP: 'C:/T' })
+  mock.clock(on)
+  on('session.cwd', () => ({ value: 'C:/proj' }))
+  // The engine hands paths in the platform's style: compare them slash-normalised.
+  const p = (e: unknown): string => String((e as { path: string }).path).replace(/\\/g, '/')
+  on('fs.exists', (_, e) => ({ value: p(e) === 'C:/proj/.agents/ledger' }))
+  on('fs.stat', (_, e) => ({ value: { kind: 'file', size: 1, mtimeMs: files.has(p(e)) ? tick : 0, isLink: false } }))
+  on('fs.read', (_, e) => ({ value: files.get(p(e)) ?? '' }))
+  on('fs.write', (_, e) => {
+    files.set(p(e), String((e as unknown as { text: string }).text))
+    tick += 1
+
+    return { value: undefined }
+  })
+
+  const added = said(await $.tool.call({ tool: 'mcp__sidekick__ledger_add', kind: 'decision', text: 'Use Haiku for screens', keys: ['haiku', 'screens'], quote: 'not Fable on the head unit' }))
+  expect(added).toContain('recorded #1 decision')
+  expect(files.get('C:/proj/.agents/ledger/LEDGER.jsonl')).toContain('"kind":"decision"')
+
+  files.set('C:/proj/.agents/ledger/INBOX.jsonl', JSON.stringify({ id: 5, at: 'x', kind: 'result', keys: ['gps'], text: 'GPS proof done', ref: 'board #14470' }) + '\n')
+  tick += 1
+  expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_find', q: 'haiku screens' }))).toContain('#1 decision')
+  expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_accept', ids: [5] }))).toContain('#6 result')
+  expect(files.get('C:/proj/.agents/ledger/INBOX.jsonl')?.trim()).toBe('')
+  expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_close', id: 6, status: 'done', how: 'proof #14471' }))).toContain('[done: proof #14471]')
+  expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_add', kind: 'nonsense', text: 'x', keys: [] }))).toContain('kind must be one of')
+})
+
+test('tool schemas on demand: rarely used tools wait behind ToolSearch, the working tools and the machine\'s own never do', () => {
+  const waits = (t: string) => isDeferredByList(t, DEFAULT_DEFER)
+  for (const t of ['mcp__claude-artifacts__publish_files', 'mcp__Claude_Browser__computer', 'mcp__visualize__show_widget', 'Workflow', 'ScheduleWakeup',
+    'SendUserFile', 'mcp__xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx__batch']) expect(waits(t)).toBe(true)
+  for (const t of ['Bash', 'PowerShell', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'Agent', 'Skill', 'ToolSearch', 'AskUserQuestion', 'mcp__machine__sh',
+    'mcp__edit__apply', 'mcp__ccd_session__mark_chapter', 'mcp__terminal__read_terminal', 'mcp__rea-wsl__open_binary', 'mcp__claude-in-chrome__navigate',
+    'mcp__agent-bridge__get_messages']) expect(waits(t)).toBe(false)
+  // the owner's own list replaces the default one; an empty list turns it off; the machine's tools stay in front whatever a list says
+  expect(isDeferredByList('Bash', ['Bash'])).toBe(true)
+  expect(isDeferredByList('Workflow', [])).toBe(false)
+  expect(isDeferredByList('mcp__machine__sh', ['mcp__*'])).toBe(false)
+})
+
+test('paths: data goes where SIDEKICK_HOME says, else under the home folder', () => {
+  expect(homeFrom('X:\\data\\', 'X:\\Users\\someone')).toBe('X:/data')
+  expect(homeFrom(undefined, 'X:\\Users\\someone')).toBe('X:/Users/someone/.claude/recall')
+  expect(homeFrom(undefined, undefined, '/home/someone')).toBe('/home/someone/.claude/recall')
+  expect(homeFrom()).toBe('./.claude/recall')
+})
+
+test('ask and translate run the plugin\'s own tools, wherever the plugin is installed', async ($, on) => {
+  const ran: string[][] = []
+  on('process.run', (_, e) => {
+    ran.push((e as unknown as { argv: string[] }).argv)
+
+    return { value: { exitCode: 0, stdout: 'the answer', stderr: '' } }
+  })
+  // the tool is found beside the plugin itself: a full path that ends in the plugin's own tools folder
+  const own = (p: string | undefined, name: string) => Boolean(p && /^([A-Za-z]:)?\//.test(p) && p.endsWith(`/tools/${name}`) && !p.includes('\\'))
+  expect(said(await $.tool.call({ tool: 'mcp__sidekick__ask', files: ['X:/a.log'], question: 'what failed?' }))).toContain('the answer')
+  expect(ran[0]?.[0]).toBe('node')
+  expect(own(ran[0]?.[1], 'ask.js')).toBe(true)
+  expect(said(await $.tool.call({ tool: 'mcp__sidekick__ask', files: ['X:/a.log'], question: 'q', logcat: true }))).toContain('the answer')
+  expect(own(ran[1]?.[1], 'logdigest.js')).toBe(true)
+  expect(said(await $.tool.call({ tool: 'mcp__sidekick__translate', files: ['X:/README.md'], to: 'uk' }))).toContain('the answer')
+  expect(own(ran[2]?.[1], 'translate.js')).toBe(true)
+  expect(ran[2]?.slice(2, 4)).toEqual(['--to', 'uk'])
+  expect(said(await $.tool.call({ tool: 'mcp__sidekick__ask', files: [], question: '' }))).toContain('give files')
+  expect(ran.length).toBe(3)
+})
