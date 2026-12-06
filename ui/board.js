@@ -1223,8 +1223,8 @@ async function dictateLocally() {
     stream.getTracks().forEach(t => t.stop());
     if (RECORDING === me) RECORDING = null;
     mic.classList.remove('on');
-    // The message was sent while he was dictating: what was recorded belongs to it. Listening starts afresh.
-    if (me.discard) { dictateLocally(); return; }
+    // The message was sent while he was dictating: what was recorded belongs to it, and the microphone is off now.
+    if (me.discard) return;
     mic.disabled = true;
     const was = mic.title;
     mic.title = 'Turning your words into text…';
@@ -1253,9 +1253,9 @@ $('#mic').onclick = async () => {
   if (canRecord && (engine === 'whisper' || !SpeechRec)) return dictateLocally();
   if (!SpeechRec) { alert('Dictation: this browser can neither recognise speech nor record it.'); return; }
   const box = $('#text');
-  // reset: the message was sent and the box emptied. The words of that message must not come back with the next
-  // result, so the listening starts afresh from the empty box (the dictation itself goes on).
-  const state = { rec: null, on: true, old: null, reset: () => { state.old = state.rec; try { state.rec.abort(); } catch (_) {} } };
+  // reset: the message was sent and the box emptied. The words of that message must not come back with a late
+  // result, and the microphone is switched off (see the submit handler).
+  const state = { rec: null, on: true, old: null, reset: () => { state.on = false; state.old = state.rec; try { state.rec.abort(); } catch (_) {} } };
   const fails = [];
   const stop = why => {
     state.on = false; DICT = null;
@@ -1328,7 +1328,9 @@ $('#compose').addEventListener('submit', async e => {
   const kept = $('#to').value;
   $('#text').value = ''; grow();
   $('#urgent').checked = false;
-  if (DICT) DICT.reset();                              // the box is empty now: dictation goes on from nothing
+  // Sending switches the microphone off (owner, 06.12.2026: left on, it went on writing down whatever was said in the
+  // room, to his family or to himself, and that could be sent to a model by accident). One click starts it again.
+  if (DICT) DICT.reset();
   if (RECORDING) RECORDING.reset();
   REPLY = null; EDIT = null; FILE = null; $('#fileInput').value = '';
   QUOTED.clear();
