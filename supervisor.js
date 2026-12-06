@@ -41,12 +41,14 @@ const alert = require('./alert');
 const { createQuotaWatch } = require('./quota-watch');
 const rescue = require('./rescue');
 const { isHuman } = require('./room-routing');
+const imageDescribe = require('./image-describe');
 
 const ME = 'supervisor/board';
 const DEFAULTS = { enabled: false, model: 'flash', everyMinutes: 10, nudgeAfterMinutes: 10, catchUpAfterMinutes: 30,
                    conversation: '', room: '', rulesSeen: '', guard: null, handled: {} };
 const RESCUE_QUIET_MIN = 30;   // no commit, no slice, no changed file younger than this: the project is really quiet
 const DAY = 24 * 3600e3;
+const DESCRIBE_WAIT_MIN = 4;   // the supervisor's model was asked for a description and has not written it in this long
 
 function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
   const configFile = path.join(home, 'bridge_config.json');
@@ -298,6 +300,41 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
     return cfg;
   }
 
+  // A picture the supervisor's model will not describe is described by Haiku on the owner's API credits instead
+  // (image-describe.js), so that no working session looks at it on its own quota. "Will not": the supervisor is
+  // off, Gemini's quota ran out, or it was asked and did not write. Without an API key nothing happens here. Runs
+  // at every round, and by itself shortly after a file is attached (sweepSoon), also with the supervisor off.
+  const describingNow = new Set();
+  async function sweepDescriptions() {
+    const cfg = config(), now = Date.now(), done = [];
+    if (bridgeDb.boardPaused && bridgeDb.boardPaused()) return done;
+    const age = t => (now - (Date.parse(t || 0) || now)) / 60000;
+    for (const q of bridgeDb.readDescriptions('pending').concat(bridgeDb.readDescriptions('asked'))) {
+      if (describingNow.has(q.md) || !imageDescribe.waiting(q.md)) continue;
+      const reason = !cfg.enabled ? 'the supervisor is off'
+        : (cfg.paused || {}).gemini ? 'the supervisor\'s model is out of quota'
+        : q.state === 'asked' && age(q.asked_at) >= DESCRIBE_WAIT_MIN ? 'the supervisor did not write it'
+        : q.state === 'pending' && age(q.created) >= Math.max(2, Number(cfg.everyMinutes) || 10) + DESCRIBE_WAIT_MIN ? 'the supervisor was not reached'
+        : '';
+      if (!reason || imageDescribe.cannot(q.source)) continue;
+      describingNow.add(q.md);
+      try {
+        const r = await imageDescribe.describe(q.source, q.md, { reason });
+        if (r.written || r.why === 'already described') bridgeDb.setDescriptionState(q.md, 'done');
+        if (r.written) done.push(q.md);
+      } catch (e) { status.lastError = 'Picture description on API credits: ' + e.message; }
+      describingNow.delete(q.md);
+    }
+    return done;
+  }
+  // After a file was attached: at once (the supervisor may be off or out of quota), and once more when its model has had its time.
+  function sweepSoon() {
+    for (const ms of [1500, (DESCRIBE_WAIT_MIN * 60 + 20) * 1000]) {
+      const t = setTimeout(() => { sweepDescriptions().catch(() => {}); }, ms);
+      if (t.unref) t.unref();
+    }
+  }
+
   function tasksFor(d) {
     const tasks = [];
     for (const q of d.describing.slice(0, 3)) {
@@ -308,6 +345,7 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
 
   async function tick(force) {
     const cfg0 = config();
+    try { await sweepDescriptions(); } catch (_) {}
     if (!cfg0.enabled && !force) return status;
     if (bridgeDb.boardPaused && bridgeDb.boardPaused()) return status;      // the owner stopped the work: nobody is chased or woken
     const next = { lastTick: new Date().toISOString(), sleepers: [], stands: [], describing: 0, rescues: [], catchups: [], lastError: '', sent: '' };
@@ -417,7 +455,7 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
 
   const resume = only => quotaWatch.resume(only === 'gemini' || only === 'claude' ? only : '', config().room || '');
 
-  return { start: schedule, tick, quotaTick, resume, digest, configure, view, repairDatabase, checkDatabase, ME };
+  return { start: schedule, tick, quotaTick, resume, digest, configure, view, repairDatabase, checkDatabase, sweepDescriptions, sweepSoon, ME };
 }
 
 module.exports = { createSupervisor, ME };

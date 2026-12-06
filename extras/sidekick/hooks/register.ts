@@ -17,7 +17,7 @@ import { toolName } from '../lib/paths'
 // Every tool is served at tool.run, after the permission question has been settled.
 
 const SIDE_NOTE = (ask: string, translate: string): string =>
-  `Side work: ${ask} reads big files, logs and captures with a cheap model on this machine's API credits, and ${translate} translates on them. ` +
+  `Side work: ${ask} reads big files, logs, captures and pictures (screenshots too) with a cheap model on this machine's API credits, and ${translate} translates on them. ` +
   'Use both instead of your own quota for reading and translating; keep your own turns for the work that needs you.'
 
 export const register: Register = on => {

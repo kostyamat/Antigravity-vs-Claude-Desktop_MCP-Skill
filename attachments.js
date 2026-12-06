@@ -101,7 +101,8 @@ function createAttachments(bridgeDb, home) {
     if (!att || !att.text) return att && att.name ? `[Attached: ${att.name} — ${att.file}]` : '';
     if (att.needsDescription) {
       return `[Attached: ${att.name} (${att.kind}). Original: ${att.file}. A description is being written to ${att.text} — ` +
-        'read that file; if it still says "Not described yet", look at the original.]';
+        'read that file. If it still says "Not described yet", do not look at the original yourself: ask a cheap model about it ' +
+        '(mcp__sidekick__ask takes a picture and a question); look at it only if you have no such tool.]';
     }
     return `[Attached: ${att.name} → text for you: ${att.text} (${att.chars} characters${att.note ? '; ' + att.note : ''}). ` +
       `Read that file, not the original (${att.file}).]`;

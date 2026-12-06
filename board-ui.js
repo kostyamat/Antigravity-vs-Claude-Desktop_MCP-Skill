@@ -937,6 +937,8 @@ const server = http.createServer((req, res) => {
         const { filename, data, room, from } = JSON.parse(Buffer.concat(parts).toString('utf8') || '{}');
         out = data ? await attachments.store({ filename, data, room, from: from || ownerName() }) : { error: 'Data is required' };
         if (out.ok) out.line = attachments.line(out);
+        // A picture: if the supervisor's model will not describe it, Haiku on API credits does (supervisor.js sweepDescriptions).
+        if (out.ok && out.needsDescription) { try { supervisor.sweepSoon(); } catch (_) {} }
       } catch (e) { out = { error: e.message }; }
       send(res, out.error ? 400 : 200, 'application/json; charset=utf-8', JSON.stringify(out));
     });

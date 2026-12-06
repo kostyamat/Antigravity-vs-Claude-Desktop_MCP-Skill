@@ -6,8 +6,9 @@
 //   node tools/ask.js --q "question" [--model haiku|sonnet] [--max-chars 400000] FILE [FILE ...]
 //
 // The files are read as text (a binary file is refused), each one is cut to its share of --max-chars (head and tail kept, the cut is said),
-// and sent with the question. The answer only is printed, with the cost. The key is read from ~/.claude/anthropic_api_key.txt (or
-// ANTHROPIC_KEY_FILE), never printed or stored. Only the named files leave the machine. A run is refused when the month's budget is spent
+// and sent with the question. A picture (png, jpg, webp, gif: a screenshot, a photo of a screen, an attached image) is sent as a picture, so
+// that the cheap model looks at it and the session does not: it costs the session one line of text instead of the picture's tokens.
+// The answer only is printed, with the cost. The key is read from ~/.claude/anthropic_api_key.txt (or ANTHROPIC_KEY_FILE), never printed or stored. Only the named files leave the machine. A run is refused when the month's budget is spent
 // (tools/spend.js). For a big logcat, run tools/logdigest.js first and ask over its digest.
 
 const fs = require('fs');
@@ -19,7 +20,21 @@ const spend = require('./spend');
 const SYSTEM =
   'You read files for an engineer who must not spend time reading them himself. Answer the question from the files only. ' +
   'Quote the exact lines or values you rely on (with the file name and, when you can, the line number). Say plainly what the files do ' +
-  'not show. Do not guess a cause the files do not support. Be brief: at most 25 lines unless the question asks for a table or a full list.';
+  'not show. Do not guess a cause the files do not support. Be brief: at most 25 lines unless the question asks for a table or a full list. ' +
+  'For a picture: answer from what is visible in it. Copy any text in it exactly, in its own language. Say where a thing is (top, left, which ' +
+  'row, which window) when the place matters, and say plainly what cannot be seen or read.';
+
+// A picture goes to the model as a picture. The API takes 5 MB of base64 for one: 3.7 MB of file.
+const IMAGE = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+const IMAGE_MAX = 3.7 * 1024 * 1024;
+const IMAGE_TOKENS = 1600;      // what one full-size picture costs at most, for the estimate
+const isImage = file => Object.prototype.hasOwnProperty.call(IMAGE, path.extname(file).toLowerCase());
+
+function readImage(file) {
+  const buf = fs.readFileSync(file);
+  if (buf.length > IMAGE_MAX) throw new Error(`${file} is ${(buf.length / 1048576).toFixed(1)} MB; a picture may be 3.7 MB at most: scale it down or crop it first`);
+  return { type: 'image', source: { type: 'base64', media_type: IMAGE[path.extname(file).toLowerCase()], data: buf.toString('base64') } };
+}
 
 function readText(file, budget) {
   const buf = fs.readFileSync(file);
@@ -32,22 +47,25 @@ function readText(file, budget) {
   return text;
 }
 
-async function ask(files, question, model, maxChars) {
+async function ask(files, question, model, maxChars, fetchImpl) {
   model = prices.resolve(model || 'haiku');
-  const share = Math.max(2000, Math.floor(maxChars / Math.max(1, files.length)));
-  const parts = files.map(f => `=== FILE ${f} ===\n${readText(f, share)}`);
+  const pictures = files.filter(isImage), texts = files.filter(f => !isImage(f));
+  const share = Math.max(2000, Math.floor((maxChars || 400000) / Math.max(1, texts.length)));
+  const parts = texts.map(f => `=== FILE ${f} ===\n${readText(f, share)}`);
+  if (pictures.length) parts.push('=== PICTURES (in this order) ===\n' + pictures.map((f, i) => `${i + 1}. ${f}`).join('\n'));
   const body = parts.join('\n\n') + `\n\n=== QUESTION ===\n${question}`;
-  const estIn = Math.ceil(body.length / 3.5);
+  const content = pictures.length ? pictures.map(readImage).concat([{ type: 'text', text: body }]) : body;
+  const estIn = Math.ceil(body.length / 3.5) + pictures.length * IMAGE_TOKENS;
   const est = prices.cost(model, estIn, 2000, false);
   spend.guard(est);
   const keyFile = process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt');
   let key = '';
   try { key = fs.readFileSync(keyFile, 'utf8').trim(); } catch (_) {}
   if (!/^sk-ant-/.test(key)) throw new Error(`no API key in ${keyFile}`);
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
+  const res = await (fetchImpl || fetch)('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens: 4000, system: SYSTEM, messages: [{ role: 'user', content: body }] }),
+    body: JSON.stringify({ model, max_tokens: 4000, system: SYSTEM, messages: [{ role: 'user', content }] }),
   });
   const out = await res.json();
   if (!res.ok) throw new Error(`API ${res.status}: ${JSON.stringify(out).slice(0, 300)}`);
@@ -57,7 +75,7 @@ async function ask(files, question, model, maxChars) {
   return { text: out.content.filter(c => c.type === 'text').map(c => c.text).join(''), model, cost, tin: u.input_tokens, tout: u.output_tokens };
 }
 
-module.exports = { ask, readText };
+module.exports = { ask, readText, isImage, IMAGE_MAX };
 
 if (require.main === module) {
   (async () => {

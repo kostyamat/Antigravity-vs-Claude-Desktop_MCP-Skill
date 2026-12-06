@@ -10,7 +10,9 @@ export type TranslateArgs = { files?: string[]; to?: string; outDir?: string; mo
 
 export const ASK_DESCRIPTION =
   'Ask a cheap model (default Haiku 5.5) a question over files, on the API credits configured for this machine, NOT your quota. Use it for every big read: logs, ' +
-  'logcat dumps, CSV captures, decompiled listings, long reports, comparing two files. files: absolute paths (text); question: what you need, ' +
+  'logcat dumps, CSV captures, decompiled listings, long reports, comparing two files, and for every picture: a screenshot, a photo of a screen, an ' +
+  'attached image (do not look at a picture yourself when a question about it is enough). files: absolute paths (text, or png / jpg / webp / gif up ' +
+  'to 3.7 MB); question: what you need, ' +
   'precise. logcat: true digests a logcat first (tools/logdigest.js) and asks over the digest. model: haiku (default) or sonnet for harder ' +
   'reasoning. Returns only the answer with quoted lines and the cost. Nothing else leaves the machine.'
 
