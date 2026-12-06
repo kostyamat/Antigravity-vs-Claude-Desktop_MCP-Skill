@@ -8,6 +8,9 @@ const path = require('path');
 const g = require('./context-guard');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-ctx-'));
+// Claude's own settings are read for the window it compacts at: an empty folder here, not this machine's.
+process.env.CLAUDE_CONFIG_DIR = path.join(dir, 'claude');
+fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR);
 const tr = path.join(dir, 'session.jsonl');
 const turn = (tokens, extra) => JSON.stringify(Object.assign({ type: 'assistant', message: { model: 'claude-opus-5-5',
   usage: { input_tokens: 2, cache_creation_input_tokens: 1000, cache_read_input_tokens: tokens - 1002, output_tokens: 300 } } }, extra || {})) + '\n';
@@ -22,6 +25,19 @@ t('the newest main-thread turn gives the fill; a subagent\'s turn is not the ses
 t('a model outside the 5 family has a 200k window', () => {
   assert.strictEqual(g.windowOf('claude-3-7-sonnet'), 200000);
   assert.strictEqual(g.windowOf('anything', 400000), 400000, 'a size the session reported wins');
+});
+t('a smaller auto-compaction window in Claude\'s settings is the window the fill is measured against', () => {
+  const settings = path.join(process.env.CLAUDE_CONFIG_DIR, 'settings.json');
+  fs.writeFileSync(tr, turn(450000));
+  fs.writeFileSync(settings, JSON.stringify({ modelSettings: { 'claude-opus-5-5': { autoCompactWindow: 500000 }, 'claude-haiku-5-5': { autoCompactWindow: 2000000 } } }));
+  assert.deepStrictEqual([g.fill(tr).size, g.fill(tr).pct], [500000, 90], 'set for the model');
+  assert.strictEqual(g.windowOf('claude-haiku-5-5'), 1000000, 'a larger one than the model has changes nothing');
+  assert.strictEqual(g.windowOf('claude-fable-5-2'), 1000000, 'another model is not touched');
+  fs.writeFileSync(settings, JSON.stringify({ autoCompactWindow: 400000 }));
+  assert.strictEqual(g.windowOf('claude-fable-5-2'), 400000, 'set for all');
+  fs.writeFileSync(settings, 'not json');
+  assert.strictEqual(g.fill(tr).size, 1000000, 'unreadable settings: the model\'s own window');
+  fs.unlinkSync(settings);
 });
 t('each step holds the session once; the same step does not again', () => {
   const run = path.join(dir, 'run');
@@ -52,4 +68,4 @@ t('no transcript, no fill', () => {
   assert.strictEqual(g.fill(path.join(dir, 'none.jsonl')), null);
 });
 fs.rmSync(dir, { recursive: true, force: true });
-console.log(n + '/6 passed');
+console.log(n + '/7 passed');

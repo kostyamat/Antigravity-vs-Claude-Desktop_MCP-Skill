@@ -42,7 +42,7 @@ const SCHEMA = [
   { key: 'supervisorEffort', type: 'choice', def: 'low', options: ['minimal', 'low', 'medium', 'high'],
     label: 'Supervisor effort (Gemini)', help: 'The board supervisor in Antigravity runs on the cheapest Gemini model offered (Flash while it is offered, else Hydrogen) at this effort: describing pictures, answering you in its room.' },
   { key: 'contextSaveAt', type: 'number', def: 90, min: 0, max: 96, unit: '%',
-    label: 'A session saves its work at this context fill', help: 'When a Claude session\'s context reaches this per cent it is held once until it rewrites its slice (.agents/HANDOFF.md), documents and commits, and writes the exact next step; a second, last warning comes at 94 %. The board tells you which session and project in the supervisor room. A Claude session compacts itself at about 97 %. 0 switches it off. Applies at the session\'s next turn.' },
+    label: 'A session saves its work at this context fill', help: 'The per cent is of the window Claude compacts at: the model\'s own, or the smaller autoCompactWindow set in Claude\'s settings, so you do not recount it when you change that. When a Claude session\'s context reaches this per cent it is held once until it rewrites its slice (.agents/HANDOFF.md), documents and commits, and writes the exact next step; a second, last warning comes at 94 %. The board tells you which session and project in the supervisor room. A Claude session compacts itself at about 97 %. 0 switches it off. Applies at the session\'s next turn.' },
   { key: 'listenOnNetwork', type: 'bool', def: true,
     label: 'Other machines can reach this board', help: 'Off: the board answers this machine only, and linked machines lose it. Takes effect when the board restarts.', restart: true }
 ];

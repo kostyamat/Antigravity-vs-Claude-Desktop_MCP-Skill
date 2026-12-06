@@ -24,10 +24,24 @@ const stepsFor = at => {
 };
 const TAIL_BYTES = 2 * 1024 * 1024;
 
-// The model's window, for the models this machine runs: the 5 family carries a million tokens.
+// The window the fill is measured against: the one Claude compacts at. The model's own window (the 5 family carries a
+// million tokens), unless the person set a smaller one for auto-compaction in Claude's settings (autoCompactWindow, for
+// the model or for all): with 500 000 there, "90 per cent" is 450 000 tokens, not 900 000 that the session never
+// reaches (owner, 06.12.2026).
+function compactWindow(model) {
+  try {
+    const dir = process.env.CLAUDE_CONFIG_DIR || path.join(require('os').homedir(), '.claude');
+    const s = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'));
+    const per = ((s.modelSettings || {})[String(model || '')] || {}).autoCompactWindow;
+    const n = Number(per) > 0 ? Number(per) : Number(s.autoCompactWindow);
+    return n > 0 ? n : 0;
+  } catch (_) { return 0; }
+}
 function windowOf(model, reported) {
-  if (Number(reported) > 0) return Number(reported);
-  return /claude-(opus|fable|sonnet|haiku)-5/i.test(String(model || '')) ? 1000000 : 200000;
+  const own = Number(reported) > 0 ? Number(reported)
+    : /claude-(opus|fable|sonnet|haiku)-5/i.test(String(model || '')) ? 1000000 : 200000;
+  const cut = compactWindow(model);
+  return cut && cut < own ? cut : own;
 }
 
 function tail(file) {
