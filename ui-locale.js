@@ -164,7 +164,7 @@ async function translate(lang, opts) {
       fs.mkdirSync(DIR, { recursive: true });
       fs.writeFileSync(fileOf(lang), JSON.stringify({ lang, name: NAMES[lang], made: new Date().toISOString(), model: MODEL, strings }, null, 1) + '\n');
     }
-  } catch (e) { running.error = e.message; throw e; } finally { const r = running; setTimeout(() => { if (running === r) running = null; }, 60000); }
+  } catch (e) { running.error = e.message; throw e; } finally { const r = running; const t = setTimeout(() => { if (running === r) running = null; }, 60000); if (t.unref) t.unref(); }   // must not keep a finished command alive for a minute
   return { lang, added, have: st.have + added, total: st.total, via };
 }
 
