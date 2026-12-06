@@ -7,6 +7,7 @@ const fs = require('fs'), os = require('os'), path = require('path'), http = req
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-dict-'));
 fs.copyFileSync(path.join(__dirname, 'dictation.js'), path.join(dir, 'dictation.js'));
+fs.copyFileSync(path.join(__dirname, 'dictation-install.js'), path.join(dir, 'dictation-install.js'));
 
 let n = 0;
 const ok = name => { n++; console.log('ok ' + name); };
@@ -38,6 +39,19 @@ const ok = name => { n++; console.log('ok ' + name); };
     await assert.rejects(d.transcribe(Buffer.alloc(0), {}), /nothing was recorded/);
     ok('the language for the model; a machine without the local engine is told so and pointed at the browser engine');
 
+    // The installer's step: without the person's consent nothing is installed, and they are told what it is and how to ask.
+    const inst = require(path.join(dir, 'dictation-install.js'));
+    const lines = [];
+    assert.strictEqual(inst.installed(), false);
+    assert.strictEqual(inst.step({ want: false, log: l => lines.push(l) }).state, 'skipped');
+    assert.match(lines.join('\n'), /optional and is NOT installed[^]*install-bridge --dictation[^]*browser's own recogniser/);
+    assert.ok(!fs.existsSync(path.join(dir, 'dictation', '.venv')), 'nothing was created');
+    lines.length = 0;
+    assert.strictEqual(inst.step({ want: true, dry: true, log: l => lines.push(l) }).state, 'skipped');
+    assert.match(lines.join('\n'), /would create dictation\/\.venv and install faster-whisper|needs Python 3\.9/);
+    assert.strictEqual(await d.keepLoaded(true), false, 'keeping the model loaded does nothing where the engine is not installed');
+    ok('the installer installs local dictation only when asked, and says what this machine can expect');
+
     // A service that answers: the recording goes to it with the language and the glossary, its text comes back.
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
     delete require.cache[require.resolve(path.join(dir, 'dictation.js'))];
@@ -52,5 +66,5 @@ const ok = name => { n++; console.log('ok ' + name); };
     srv.close();
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
   }
-  console.log(n + '/2 passed');
+  console.log(n + '/3 passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });
