@@ -30,9 +30,10 @@ for f in $files; do
 
     # README is intentionally bilingual (English + Ukrainian); it is exempt from
     # the Cyrillic check but still checked for private data below. Every other
-    # README ships a *.uk.md companion, which is exempt for the same reason.
+    # README ships a *.uk.md companion, which is exempt for the same reason; a
+    # mod handed to people outside also ships a *.ru.md one (extras/).
     skip_cyr=0
-    case "$f" in README.md|*.uk.md) skip_cyr=1 ;; esac
+    case "$f" in README.md|*.uk.md|extras/*.ru.md) skip_cyr=1 ;; esac
     [ -f "$f" ] || continue
 
     # Cyrillic in UTF-8 always starts with lead byte 0xD0 or 0xD1. Matching raw

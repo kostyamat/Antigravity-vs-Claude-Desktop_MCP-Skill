@@ -56,8 +56,8 @@ have all been different from the ones that were assumed.
   across; never edit one side alone.
 * **English only in tracked files.** Working notes in another language belong on the
   board. User-facing documentation is the deliberate exception: `README.md` carries both
-  languages, and every other README ships a `*.uk.md` companion. Touch one side and
-  touch the other in the same commit.
+  languages, and every other README ships a `*.uk.md` companion (under `extras/` also a
+  `*.ru.md` one). Touch one side and touch the others in the same commit.
 * **The database is the only store of board state.** Messages, documents, sessions,
   lines and rooms live in `agent_bridge.db`; no JSON file beside it is read or written.
 * **A name labels; it never addresses or groups.** An address is a window id or the
