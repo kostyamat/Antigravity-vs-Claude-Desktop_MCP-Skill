@@ -46,7 +46,7 @@ for f in $files; do
     # with Cyrillic in it is a working note and is refused.
     hits=""
     [ "$skip_cyr" -eq 0 ] && hits=$(git show ":$f" | LC_ALL=C grep -n "$CYR" \
-        | grep -vE '^[0-9]+:\[English\]\([^)]*\) \| \[[^]]*\]\([^)]*\.uk\.md\)$' | head -5)
+        | grep -vE '^[0-9]+:\[English\]\([^)]*\) \| \[[^]]*\]\([^)]*\.uk\.md\)( \| \[[^]]*\]\([^)]*\.ru\.md\))?$' | head -5)
     if [ -n "$hits" ]; then
         echo "BLOCKED  $f  — Cyrillic text (working notes must not be published):"
         echo "$hits" | sed 's/^/         /'
