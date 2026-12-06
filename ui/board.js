@@ -1158,33 +1158,60 @@ $('#text').addEventListener('keydown', e => {
 // before sending. The browser's own recogniser does it (Chrome: Google's; Edge: Microsoft's), so nothing is installed,
 // no model runs here and no agent quota is spent. Click to start, click again to stop; the language is a setting.
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-let DICT = null;
+
+// The browser's service drops the line in the middle of a long dictation (Edge: "network" after a couple of dozen words;
+// Chrome ends a session after a pause). So while the owner has not clicked Stop the page listens again by itself and
+// keeps what was said; it gives up only when the service fails three times within ten seconds.
+let DICT = null;            // { rec, on } while dictating
 $('#mic').hidden = !SpeechRec;
 $('#mic').onclick = async () => {
-  if (DICT) { DICT.stop(); return; }
+  if (DICT) { DICT.on = false; try { DICT.rec.stop(); } catch (_) {} return; }
   let lang = 'uk-UA';
   try {
     const v = String(((await (await fetch('/api/settings')).json()).find(s => s.key === 'dictationLanguage') || {}).value || '');
     if (/^[a-z]{2}-[a-z]{2}$/.test(v)) lang = v.slice(0, 3) + v.slice(3).toUpperCase();
   } catch (_) {}
-  const rec = new SpeechRec();
-  rec.lang = lang; rec.continuous = true; rec.interimResults = true;
   const box = $('#text');
-  const before = box.value ? box.value.replace(/\s*$/, ' ') : '';
-  let said = '';
-  rec.onresult = e => {
-    let now = '';
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      if (e.results[i].isFinal) said += e.results[i][0].transcript; else now += e.results[i][0].transcript;
-    }
-    box.value = before + said + now;
-    box.dispatchEvent(new Event('input'));
+  const state = { rec: null, on: true };
+  const fails = [];
+  const stop = why => {
+    state.on = false; DICT = null;
+    $('#mic').classList.remove('on');
+    box.focus();
+    if (why) alert('Dictation stopped: ' + why);
   };
-  rec.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') alert('Dictation stopped: ' + e.error + (e.error === 'not-allowed' ? ' (allow the microphone for this page)' : e.error === 'network' ? ' (this browser cannot reach its speech service: use Chrome or Edge)' : '')); };
-  rec.onend = () => { DICT = null; $('#mic').classList.remove('on'); box.focus(); };
-  DICT = rec;
+  const listen = () => {
+    const rec = new SpeechRec();
+    rec.lang = lang; rec.continuous = true; rec.interimResults = true;
+    const before = box.value ? box.value.replace(/\s*$/, ' ') : '';
+    let said = '', fatal = '';
+    rec.onresult = e => {
+      let now = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) said += e.results[i][0].transcript; else now += e.results[i][0].transcript;
+      }
+      box.value = before + said + now;
+      box.dispatchEvent(new Event('input'));
+    };
+    rec.onerror = e => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') fatal = 'allow the microphone for this page';
+      else if (e.error === 'audio-capture') fatal = 'no microphone was found';
+      else if (e.error === 'language-not-supported') fatal = 'this browser does not recognise ' + lang;
+      else if (e.error !== 'no-speech' && e.error !== 'aborted') fails.push(Date.now());
+    };
+    rec.onend = () => {
+      if (fatal) return stop(fatal);
+      if (!state.on) return stop('');
+      while (fails.length && Date.now() - fails[0] > 10000) fails.shift();
+      if (fails.length >= 3) return stop('the browser\'s speech service keeps dropping the line; what you said so far is kept');
+      setTimeout(() => { if (state.on) listen(); }, 250);
+    };
+    state.rec = rec;
+    try { rec.start(); } catch (err) { stop('could not start: ' + err.message); }
+  };
+  DICT = state;
   $('#mic').classList.add('on');
-  try { rec.start(); } catch (err) { DICT = null; $('#mic').classList.remove('on'); alert('Dictation could not start: ' + err.message); }
+  listen();
 };
 
 $('#compose').addEventListener('submit', async e => {
