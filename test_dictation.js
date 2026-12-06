@@ -27,7 +27,13 @@ const ok = name => { n++; console.log('ok ' + name); };
     let d = require(path.join(dir, 'dictation.js'));
     assert.deepStrictEqual([d.whisperLang('uk-ua'), d.whisperLang('en-GB'), d.whisperLang('auto'), d.whisperLang('')], ['uk', 'en', '', '']);
     assert.strictEqual(d.python(), '', 'no dictation environment in this copy');
-    assert.deepStrictEqual(await d.state(), { installed: false, running: false, loaded: false, device: '', model: '' });
+    const st = await d.state();
+    assert.deepStrictEqual([st.installed, st.running, st.loaded, st.verdict], [false, false, false, 'missing']);
+    // What switching the local engine on means on a machine: said in words, by what the machine has.
+    assert.match(d.advise(false, null).text, /NOT installed.*browser engine/);
+    assert.deepStrictEqual([d.advise(true, null).verdict, d.advise(true, { name: 'GT 1030', memoryMB: 2048 }).verdict, d.advise(true, { name: 'RTX 3050', memoryMB: 4096 }).verdict], ['slow', 'slow', 'ok']);
+    assert.match(d.advise(true, null).text, /No NVIDIA card.*processor/);
+    assert.match(d.advise(true, { name: 'RTX 3050', memoryMB: 4096 }).text, /RTX 3050 \(4 GB\).*starts with your first phrase, not with the board/);
     await assert.rejects(d.transcribe(Buffer.from('x'), {}), /not installed on this machine.*browser engine/);
     await assert.rejects(d.transcribe(Buffer.alloc(0), {}), /nothing was recorded/);
     ok('the language for the model; a machine without the local engine is told so and pointed at the browser engine');
