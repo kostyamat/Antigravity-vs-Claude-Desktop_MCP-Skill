@@ -1124,7 +1124,7 @@ SELPOP.addEventListener('click', e => {
   const how = b.dataset.pick;
   SELPOP.innerHTML = '<div class="selpop-quote">' + esc(short(PICK.text.replace(/\s+/g, ' '), 140)) + '</div>' +
     '<textarea rows="2" placeholder="' + (how === 'reply' ? 'Your reply to this' : 'Your answer to this') + ' — Enter adds it to your message below"></textarea>' +
-    ($('#mic').hidden ? '' : '<button type="button" class="link-btn" data-pick-mic="1" title="' + esc(T('Dictate into this line: click, speak, click again')) + '">🎤</button>');
+    ($('#mic').hidden ? '' : '<button type="button" class="icon-btn" data-pick-mic="1" title="' + esc(T('Dictate into this line: click, speak, click again')) + '">' + $('#mic').innerHTML + '</button>');   // the same picture as the microphone below
   SELPOP.dataset.how = how;
   placeSelpop(PICK.rect);
   SELPOP.querySelector('textarea').focus();
