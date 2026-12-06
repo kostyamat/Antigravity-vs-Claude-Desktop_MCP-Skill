@@ -323,9 +323,20 @@ function statusline(input) {
 
 // ── watch ────────────────────────────────────────────────────────────────────────────────
 
+// One line per event of a watchman, in run/watch.log: when it started, for which window, and why it left. Without it a
+// window that was not woken left no trace of whether its watchman had ever run (owner, 06.12.2026: a message addressed
+// to a window at work lay a minute unseen). The file is cut when it passes 200 KB.
+function watchLog(win, what) {
+  try {
+    const f = path.join(RUN_DIR, 'watch.log');
+    try { if (fs.statSync(f).size > 200000) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').slice(-80000)); } catch (_) {}
+    fs.appendFileSync(f, `${new Date().toISOString()} ${String(win).slice(0, 14)} pid ${process.pid} ppid ${process.ppid} ${what}\n`);
+  } catch (_) {}
+}
+
 function watch(input) {
   const win = windowOf(input);
-  if (!win) return;
+  if (!win) { watchLog('-', 'no window id: ' + JSON.stringify({ host: process.env.CLAUDE_CODE_HOST_SESSION_ID || '', event: input && input.hook_event_name, active: input && input.stop_hook_active })); return; }
   const { bridgeDb, mailbox, oneLine } = board();
   try { fs.mkdirSync(RUN_DIR, { recursive: true }); } catch (_) {}
   const safe = win.replace(/[^A-Za-z0-9_-]/g, '_');
@@ -333,11 +344,16 @@ function watch(input) {
   // A watchman the agent started itself (Monitor) listens for this window too;
   // two would wake it twice for every message. This one stands down while that
   // one lives — checked on every round, because it is usually started after us.
+  // A mark older than a day is not believed: its process id has long since been given to some other program, and a
+  // stale mark would silence this window for as long as that program runs.
   const monitored = () => {
-    try { return alive(JSON.parse(fs.readFileSync(path.join(RUN_DIR, `monitor_${safe}.json`), 'utf8')).pid); }
-    catch (_) { return false; }
+    try {
+      const f = path.join(RUN_DIR, `monitor_${safe}.json`);
+      if (Date.now() - fs.statSync(f).mtimeMs > 24 * 3600e3) return false;
+      return alive(JSON.parse(fs.readFileSync(f, 'utf8')).pid);
+    } catch (_) { return false; }
   };
-  if (monitored()) return;
+  if (monitored()) { watchLog(win, 'stood down at start: a Monitor watchman is alive'); return; }
 
   // One watcher per window: the newest holds the lock, an older one sees the
   // lock change hands and leaves quietly.
@@ -384,10 +400,18 @@ function watch(input) {
     for (const s of stands.heldBy(win)) stands.free(s, `"${router.nameOf(win)}" ended its turn; a stand is freed when its holder goes idle`);
   } catch (_) {}
 
+  watchLog(win, `started (${input && input.hook_event_name || '?'}${input && input.stop_hook_active ? ', after a hold' : ''}), counting from #${seen}`);
+  process.on('exit', code => { if (code !== 2 && !left) watchLog(win, 'exited with code ' + code + ' with no reason recorded'); });
+  let left = false;
   let looked = -1;
   const tick = () => {
-    if (!mine() || monitored() || Date.now() - started > WATCH_MAX_MS || (session && !alive(session)) || (parent && !alive(parent))) {
+    const why = !mine() ? 'a newer watchman of this window took over' : monitored() ? 'a Monitor watchman is alive'
+      : Date.now() - started > WATCH_MAX_MS ? 'a day has passed' : (session && !alive(session)) ? 'the session process is gone'
+      : (parent && !alive(parent)) ? 'the process that started it is gone' : '';
+    if (why) {
       if (mine()) { try { fs.unlinkSync(lock); } catch (_) {} }
+      left = true;
+      watchLog(win, 'left: ' + why);
       process.exit(0);
     }
     // Stopped by the owner: what arrives meanwhile does not wake this window, now or after.
@@ -406,6 +430,8 @@ function watch(input) {
       try { fs.unlinkSync(lock); } catch (_) {}
       try { fs.writeFileSync(wokenFile, JSON.stringify({ id: Math.max(...list.map(m => Number(m.id) || 0)) })); } catch (_) {}
       try { require('./listening').markBusy(win, RUN_DIR); } catch (_) {}
+      left = true;
+      watchLog(win, 'woke the window for ' + list.map(m => '#' + m.id).join(', '));
       process.stderr.write(`agent-bridge: ${list.length} new on the board for this window:\n` +
         list.slice(-5).map(m => '  ' + oneLine(m)).join('\n') +
         `\nRead and answer now: get_messages({reader: "${AGENT}", sessionId: "${win}"}). Answer on the board, in its room.` +
