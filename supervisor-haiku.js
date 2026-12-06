@@ -71,6 +71,10 @@ function prompt({ rulesFile, room, order, history }) {
       'sessionId: "supervisor/board" (and reader: "Supervisor" where a reader is asked). Read with peek: true, always.',
     '- Do NOT post your answer to the owner yourself. The text you end with is posted in your room by the board. End with that ' +
       'answer only: brief, in the owner\'s language, no greeting, no account of the steps you took unless he asked.',
+    '- The owner\'s order is an order. Carry it out as he said it; do not ask him to confirm what he has just told you, and do ' +
+      'not answer an order with a plan, a warning or a list of reasons. Ask ONE short question only when you truly cannot tell ' +
+      'what he means, and then do nothing else. No advice, no remarks about rules or about what other agents did, no summary of ' +
+      'the board he did not ask for. Speak to him the way he speaks to you (in Ukrainian he uses the familiar singular "you", \u0442\u0438: so do you).',
     '- DESCRIBE tasks and "Board supervisor tasks" are not yours here. A tool that is refused is not yours to use: say in one ' +
       'line what you could not do. If the order is only a word such as "resume", or is not addressed to you, end with nothing.',
     `Your room: ${room}.`,
@@ -90,7 +94,7 @@ function run({ home, rulesFile, room, order, history }, deps) {
   const env = Object.assign({}, process.env, { AGENT_BRIDGE_COURIER: '1' });
   if (key) env.ANTHROPIC_API_KEY = key; else delete env.ANTHROPIC_API_KEY;
   const q = s => '"' + s + '"';
-  const args = ['-p', '--model', MODEL, '--max-turns', '40', '--output-format', 'text',
+  const args = ['-p', '--model', MODEL, '--max-turns', '60', '--output-format', 'text',
     '--mcp-config', q(files.mcp), '--strict-mcp-config', '--settings', q(files.settings)];
   return new Promise((resolve, reject) => {
     let out = '', err = '', child;

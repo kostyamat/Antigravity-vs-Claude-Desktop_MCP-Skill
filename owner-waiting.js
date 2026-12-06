@@ -20,7 +20,9 @@ const TTL_HOURS = 24;
 const SUPERVISOR = 'supervisor/board';
 
 const isOwner = m => /^human/i.test(String(m.fromSession || ''));
-const isAgentReply = m => !isOwner(m) && String(m.fromSession || '') !== SUPERVISOR;
+// The board's own lines (reminders, quota notes) are not a reply; the supervisor's answer to an order of his is one
+// (supervisor.js marks it with the topic 'supervisor-answer' when Haiku reads for the supervisor).
+const isAgentReply = m => !isOwner(m) && (String(m.fromSession || '') !== SUPERVISOR || m.topic === 'supervisor-answer');
 
 // The owner's messages that expect someone in particular: addressed to an agent, or said
 // in a room. A broadcast on the Square is nobody's to answer.

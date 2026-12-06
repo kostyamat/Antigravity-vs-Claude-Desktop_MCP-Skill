@@ -145,17 +145,18 @@ Messages leave the board only on the owner's order that names what to clear, and
 ### Closing a room
 
 "Close these rooms", "archive room X", "remove the rooms nobody needs": a room leaves the board only by the board's own
-archive, one room per call, by its exact id from `list_rooms`:
+archive, by the exact ids from `list_rooms`, one id or a list of them in one call:
 
-`curl -s -X POST http://127.0.0.1:8787/api/supervisor -H "Content-Type: application/json" -d "{\"archiveRoom\":\"<room id>\"}"`
+`curl -s -X POST http://127.0.0.1:8787/api/supervisor -H "Content-Type: application/json" -d "{\"archiveRoom\":[\"<room id>\",\"<room id>\"]}"`
 
 It writes the room's conversation, documents and images into one zip and then takes the room off the board; if the zip
 cannot be written, nothing is removed. It works for any room, empty or not, temporary or not, except your own.
 
-1. Name the rooms first when the order did not name them exactly ("the old ones", "those eight"): list their ids and
-   names, how many messages each has and when it was last active, and ask "Archive these?". When the owner has just
-   been shown that very list and says to close them, that is his answer: do it.
-2. Call it once per room. Report for each what the call returned: the zip file and the counts, or the error text.
+1. An order that names the rooms, or gives a rule that settles which they are ("all rooms that are not of account X",
+   "those eight", "every room silent since October"), is carried out at once: the archive keeps everything (for as long as the
+   Settings tab keeps archives), so there is nothing to confirm. Ask, in one line, only when you cannot tell which rooms he means ("the old ones").
+2. Report how many were archived and where the zips are, then the list (name, messages) in one line each; for a room
+   that failed, the error text. No account of your steps.
 3. Never remove a room any other way: not with `close_room` (that is for a temporary room's own members), not by
    touching the database. Deleting a room for good, with no archive, is the owner's own button on the board.
 

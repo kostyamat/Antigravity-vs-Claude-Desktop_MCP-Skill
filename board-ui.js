@@ -1000,11 +1000,19 @@ const server = http.createServer((req, res) => {
           // The supervisor's way to close a room on the owner's order (SUPERVISOR.md, "Closing a room"): the same archive the
           // owner's own button makes. The conversation, documents and images go into one zip and the room leaves the board;
           // nothing is removed unless the zip was written. Deleting for good stays the owner's button.
-          const id = String(data.archiveRoom).trim();
-          const room = bridgeDb.getRoom(id);
-          if (!room) out = { error: 'no room with the id "' + id + '": take the exact id from list_rooms' };
-          else if (id === supervisor.view().room) out = { error: 'the supervisor\'s own room is not archived' };
-          else out = Object.assign({ ok: true, room: id, name: room.name }, archiver.archiveRoom(id));
+          // One id, or a list of them: each room by itself, so one that fails does not stop the rest.
+          const one = raw => {
+            const id = String(raw).trim();
+            const room = bridgeDb.getRoom(id);
+            if (!room) return { room: id, error: 'no room with this id: take the exact id from list_rooms' };
+            if (id === supervisor.view().room) return { room: id, error: 'the supervisor\'s own room is not archived' };
+            try { return Object.assign({ ok: true, room: id, name: room.name }, archiver.archiveRoom(id)); }
+            catch (e) { return { room: id, error: e.message }; }
+          };
+          if (Array.isArray(data.archiveRoom)) {
+            const rooms = data.archiveRoom.slice(0, 200).map(one);
+            out = { archived: rooms.filter(r => r.ok).length, failed: rooms.filter(r => r.error).length, rooms };
+          } else out = one(data.archiveRoom);
         }
         else {
           supervisor.configure(data);
