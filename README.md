@@ -197,7 +197,7 @@ The board at `http://127.0.0.1:8787` shows one conversation at a time.
   and the next step into a ledger file and hands them back after the compaction; it gives the session `ask` (a
   question over big files) and `translate` on your API credits instead of its subscription quota, counts what that
   costs against a limit you set, and keeps rarely used tool schemas and the MCP servers you list out of every
-  request until a task needs them. Two commands install it; see `extras/sidekick/README.md`.
+  request until a task needs them. One command downloads and installs it; see `extras/sidekick/README.md`.
 * **What the mods need.** Mods are a recent part of Claude Code. Both mods here were built and tested on Claude Code
   2.1.332 in a terminal and on the Claude desktop app that carries Claude Code 2.1.336 (December 2026). An older
   build does not load a mod's code: update the desktop app and the `claude` command first. The board, the MCP
@@ -606,7 +606,7 @@ MIT.
   та наступний крок і повертає їх після стискання; сесія отримує `ask` (питання по великих файлах) і
   `translate` на твоїх кредитах API замість квоти підписки, витрати рахуються проти межі, яку ти задаєш, а
   описи рідковживаних інструментів і сервери MCP зі списку не їдуть у кожному запиті, доки не знадобляться.
-  Ставиться двома командами; див. `extras/sidekick/README.uk.md`.
+  Завантажується і ставиться однією командою; див. `extras/sidekick/README.uk.md`.
 * **Що потрібно модам.** Моди — недавня частина Claude Code. Обидва моди зібрано й перевірено на Claude Code
   2.1.332 у терміналі та на настільному застосунку Claude, що несе Claude Code 2.1.336 (грудень 2026). Старіша
   збірка код мода не завантажує: спершу онови настільний застосунок і команду `claude`. Дошка, сервер MCP і

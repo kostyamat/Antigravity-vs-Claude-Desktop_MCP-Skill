@@ -1,4 +1,4 @@
-[English](README.md) | [Українська](README.uk.md)
+[English](README.md) | [Українська](README.uk.md) | [Русский](README.ru.md)
 
 # sidekick: a mod for long Claude Code sessions
 
@@ -21,7 +21,7 @@ Measured on the author's machine: a headless session's first request went from 5
 tool schemas deferred, and a compaction test kept a control word and an open promise that the summary alone
 would have had to carry.
 
-## Install, step by step
+## Install
 
 Every command below goes into an **ordinary terminal, not an administrator one**. On Windows: press Start, type
 `PowerShell`, press Enter (do not choose "Run as administrator"). On macOS or Linux: open Terminal. Copy a block
@@ -40,101 +40,75 @@ node --version
 If `claude` is not found, install Claude Code first (https://claude.com/claude-code); if `node` is not found,
 install Node.js LTS (https://nodejs.org).
 
-**2. Get the folder.** If Agent Bridge is already on this machine, the mod is in its folder under
-`extras/sidekick`: use that path in step 3 and skip this step. Otherwise download it (this needs `git`;
-without it, download the latest release zip from the project's GitHub page and unpack it into your home folder
-as `agent-bridge`):
+**2. Download and install.** One command: it downloads the mod's package from this project's Releases page,
+unpacks it into the folder `sidekick` in your home folder and starts the installer. The installer checks your
+versions, installs the mod into Claude Code, asks for your API key and for your budget, and says what it did.
 
 Windows (PowerShell):
 
 ```
-git clone https://github.com/kostyamat/Antigravity-vs-Claude-Desktop_MCP-Skill.git "$HOME\agent-bridge"
+Invoke-WebRequest https://github.com/kostyamat/Antigravity-vs-Claude-Desktop_MCP-Skill/releases/download/sidekick-v0.1.0/sidekick-v0.1.0.zip -OutFile "$HOME\sidekick.zip"; Expand-Archive "$HOME\sidekick.zip" "$HOME" -Force; node "$HOME\sidekick\install.js"
 ```
 
 macOS / Linux:
 
 ```
-git clone https://github.com/kostyamat/Antigravity-vs-Claude-Desktop_MCP-Skill.git ~/agent-bridge
+curl -L https://github.com/kostyamat/Antigravity-vs-Claude-Desktop_MCP-Skill/releases/download/sidekick-v0.1.0/sidekick-v0.1.0.zip -o ~/sidekick.zip && unzip -o ~/sidekick.zip -d ~ && node ~/sidekick/install.js
 ```
 
-**3. Install the mod.** Claude Code reads the mod from this folder each time a session starts; it does not copy
-it. So leave the folder where it is after installing.
+If Agent Bridge is already on this machine, you have the mod: it is in the bridge's folder under
+`extras/sidekick`. Download nothing and run `node install.js` in that folder instead.
 
-Windows (PowerShell):
+What it asks:
 
-```
-claude plugin marketplace add "$HOME\agent-bridge\extras\sidekick"
-claude plugin install sidekick@sidekick --scope user
-```
+* **The API key** (needed for the compaction guard, `ask` and `translate`; press Enter to skip it and the rest
+  still works). Create a key in the Claude Console (https://platform.claude.com, API keys), copy it, paste it into
+  the terminal and press Enter. Nothing appears as you paste: that is intended. The key goes into the file
+  `.claude/anthropic_api_key.txt` in your home folder and nowhere else; it is never printed or logged. Do not paste
+  it into a chat with an agent.
+* **The budget**, three numbers: the most these tools may spend of your credits in one billing cycle (US dollars),
+  how much of that to keep back, and the day of the month your cycle starts. Enter keeps the number in brackets.
 
-macOS / Linux:
+Claude Code reads the mod from this folder each time a session starts; it does not copy it. So leave the folder
+where it is after installing.
 
-```
-claude plugin marketplace add ~/agent-bridge/extras/sidekick
-claude plugin install sidekick@sidekick --scope user
-```
-
-Both commands answer with a line that starts with a tick and the word "Successfully".
-
-**4. Put your API key in its file** (needed for the compaction guard, `ask` and `translate`; skip it and the rest
-still works). Create a key in the Claude Console (https://platform.claude.com, API keys). Then open the file:
-
-Windows (PowerShell):
-
-```
-notepad "$HOME\.claude\anthropic_api_key.txt"
-```
-
-Notepad asks whether to create the file: answer Yes, paste the key (it starts with `sk-ant-`) as the only line,
-save and close.
-
-macOS / Linux:
-
-```
-nano ~/.claude/anthropic_api_key.txt
-```
-
-Paste the key as the only line, press Ctrl+O, Enter, Ctrl+X. Then `chmod 600 ~/.claude/anthropic_api_key.txt`.
-
-The key is read at each call and is never printed, logged or stored anywhere else. Do not paste it into a chat
-with an agent. To keep it in another file, name that file in the environment variable `ANTHROPIC_KEY_FILE`.
-
-**5. Set your budget** (the numbers are US dollars per billing cycle: the limit, what to keep back, and the day
-of the month your cycle starts):
-
-Windows (PowerShell):
-
-```
-node "$HOME\agent-bridge\extras\sidekick\tools\spend.js" --limit 50 --reserve 5 --cycle-day 1
-```
-
-macOS / Linux:
-
-```
-node ~/agent-bridge/extras/sidekick/tools/spend.js --limit 50 --reserve 5 --cycle-day 1
-```
-
-**6. Restart Claude.** Close the Claude desktop app completely and open it again (or start a new `claude` session
+**3. Restart Claude.** Close the Claude desktop app completely and open it again (or start a new `claude` session
 in a terminal). A session that was already open keeps running without the mod until it is restarted.
 
-**7. Check that it works.** In a new session ask: `Which tools whose name starts with mcp__sidekick do you have?`
+**4. Check that it works.** In a new session ask: `Which tools whose name starts with mcp__sidekick do you have?`
 It should name `mcp__sidekick__ask`, `mcp__sidekick__translate` and `mcp__sidekick__use`. In a terminal,
-`claude plugin list` shows `sidekick@sidekick` as enabled.
+`node "$HOME\sidekick\install.js" --check` (macOS / Linux: `node ~/sidekick/install.js --check`) changes nothing
+and says what is installed and what is missing.
 
 **To switch the ledger on in a project**, create the folder `.agents/ledger` inside that project and start a new
 session there: the tools `ledger_add`, `ledger_find`, `ledger_close`, `ledger_inbox`, `ledger_accept` and
 `ledger_reject` appear (as `mcp__sidekick__ledger_add` and so on).
 
-**To update:** in the folder from step 2 run `git pull` (or unpack a newer release over it) and restart Claude.
+**To update:** run the command of step 2 from the newest version of this page (it unpacks over the old folder;
+your key, budget and ledgers are kept elsewhere and stay), then restart Claude.
 
-**To remove it:**
-
-```
-claude plugin uninstall sidekick@sidekick --scope user
-```
+**To remove it:** `node "$HOME\sidekick\install.js" --remove` (macOS / Linux: `node ~/sidekick/install.js --remove`). Your key file, budget and ledgers stay.
 
 Without a key the mod still loads: the ledger, the focus section and the on-demand lists work, the compaction
 guard saves nothing, and `ask` / `translate` answer that there is no key.
+
+### The installer's options, and the same by hand
+
+Added after `install.js`: `--yes` asks nothing (the mod is installed, the key and the budget are
+left as they are); `--limit 50 --reserve 5 --cycle-day 1` sets the budget without questions; `--check`;
+`--remove`.
+
+The installer runs nothing you could not run yourself:
+
+```
+claude plugin marketplace add "<the mod's folder>"
+claude plugin install sidekick@sidekick --scope user
+node "<the mod's folder>/tools/spend.js" --limit 50 --reserve 5 --cycle-day 1
+```
+
+and the key is one line in the file `.claude/anthropic_api_key.txt` in your home folder (on macOS / Linux also
+`chmod 600` on it). To keep the key in another file, name that file in the environment variable
+`ANTHROPIC_KEY_FILE`.
 
 ## The budget
 
@@ -184,6 +158,7 @@ In a terminal opened in the mod's folder:
 ```
 claude plugin validate .
 claude plugin test .
+node tools/test_install.js
 node tools/test_guard.js
 node tools/test_spend.js
 node tools/test_prices.js
