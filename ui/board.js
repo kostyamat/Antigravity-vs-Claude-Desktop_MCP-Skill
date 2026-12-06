@@ -1185,6 +1185,10 @@ $('#mic').hidden = !SpeechRec && !canRecord;
 
 // The local engine: click starts recording, the second click stops it and the text arrives a moment later.
 let RECORDING = null;       // { rec, stream } while recording for the local model
+// Counts the messages sent. Text that the model returns for a recording made before the last send belongs to the
+// message already sent and must not land in the box again: he stops the microphone, presses Enter, and the last
+// pass, still on its way, used to put the same words back (owner, 06.12.2026, twice).
+let SENDS = 0;
 async function dictateLocally() {
   const box = $('#text');
   const mic = $('#mic');
@@ -1195,6 +1199,7 @@ async function dictateLocally() {
   const parts = [];
   const before = box.value ? box.value.replace(/\s*$/, ' ') : '';
   const me = { rec, stream, discard: false, reset: () => { me.discard = true; try { rec.stop(); } catch (_) {} } };
+  const born = SENDS;
   let busy = false, sent = 0, failed = '';
   // The recording so far, turned into text. While he speaks it is asked every few seconds, so the words appear as he
   // dictates (owner, 06.12.2026: "nothing shows in the box until I switch the microphone off"); the whole recording is
@@ -1209,7 +1214,7 @@ async function dictateLocally() {
     try {
       const r = await (await fetch('/api/dictate', { method: 'POST', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob })).json();
       if (r.error) failed = r.error;
-      else if (!me.discard && (last || RECORDING === me)) {
+      else if (!me.discard && born === SENDS && (last || RECORDING === me)) {
         box.value = before + (r.text || '');
         box.dispatchEvent(new Event('input'));
       }
@@ -1330,6 +1335,7 @@ $('#compose').addEventListener('submit', async e => {
   $('#urgent').checked = false;
   // Sending switches the microphone off (owner, 06.12.2026: left on, it went on writing down whatever was said in the
   // room, to his family or to himself, and that could be sent to a model by accident). One click starts it again.
+  SENDS++;
   if (DICT) DICT.reset();
   if (RECORDING) RECORDING.reset();
   REPLY = null; EDIT = null; FILE = null; $('#fileInput').value = '';
