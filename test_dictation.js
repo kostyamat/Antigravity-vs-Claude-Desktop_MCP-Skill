@@ -1,0 +1,50 @@
+'use strict';
+// node test_dictation.js - the board's side of local dictation (dictation.js): the language it hands the model, what
+// it says on a machine where the local engine is not installed, and that it forwards a recording to the service and
+// returns its text. The service is faked with a small HTTP server: the model itself is not part of this test.
+const assert = require('assert');
+const fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-dict-'));
+fs.copyFileSync(path.join(__dirname, 'dictation.js'), path.join(dir, 'dictation.js'));
+
+let n = 0;
+const ok = name => { n++; console.log('ok ' + name); };
+(async () => {
+  const seen = [];
+  const srv = http.createServer((req, res) => {
+    if (req.url === '/health') { res.end(JSON.stringify({ ok: true, loaded: true, device: 'cuda', model: 'm' })); return; }
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      seen.push({ url: req.url, prompt: decodeURIComponent(req.headers['x-prompt'] || ''), bytes: Buffer.concat(chunks).length });
+      res.end(JSON.stringify({ text: 'one, two.', language: 'uk', seconds: 2, took: 0.1, device: 'cuda' }));
+    });
+  });
+  try {
+    // Nothing listens and nothing is installed: said plainly, with what to do.
+    process.env.BRIDGE_DICTATION_PORT = '1';            // a port nothing answers on
+    let d = require(path.join(dir, 'dictation.js'));
+    assert.deepStrictEqual([d.whisperLang('uk-ua'), d.whisperLang('en-GB'), d.whisperLang('auto'), d.whisperLang('')], ['uk', 'en', '', '']);
+    assert.strictEqual(d.python(), '', 'no dictation environment in this copy');
+    assert.deepStrictEqual(await d.state(), { installed: false, running: false, loaded: false, device: '', model: '' });
+    await assert.rejects(d.transcribe(Buffer.from('x'), {}), /not installed on this machine.*browser engine/);
+    await assert.rejects(d.transcribe(Buffer.alloc(0), {}), /nothing was recorded/);
+    ok('the language for the model; a machine without the local engine is told so and pointed at the browser engine');
+
+    // A service that answers: the recording goes to it with the language and the glossary, its text comes back.
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    delete require.cache[require.resolve(path.join(dir, 'dictation.js'))];
+    process.env.BRIDGE_DICTATION_PORT = String(srv.address().port);
+    d = require(path.join(dir, 'dictation.js'));
+    const r = await d.transcribe(Buffer.from('sound'), { language: 'uk-ua', glossary: ' QF,  MCU,\n wDSP ' });
+    assert.strictEqual(r.text, 'one, two.');
+    assert.deepStrictEqual(seen, [{ url: '/transcribe?lang=uk', prompt: 'QF, MCU, wDSP', bytes: 5 }]);
+    assert.strictEqual((await d.state()).running, true);
+    ok('a recording is handed to the running service with the language and the glossary, and its text is returned');
+  } finally {
+    srv.close();
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+  }
+  console.log(n + '/2 passed');
+})().catch(e => { console.error(e); process.exitCode = 1; });
