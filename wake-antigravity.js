@@ -155,6 +155,13 @@ function wakeAntigravity(rec) {
       } catch (_) {}
     }
 
+    // The owner's word in the supervisor's room, while Haiku reads for the supervisor: its Antigravity conversation stays
+    // asleep, whoever asked for the wake (the board, the MCP server, a hook): one answer, not two (owner, 06.12.2026).
+    try {
+      const sup = JSON.parse(fs.readFileSync(path.join(SCRIPTS_DIR, 'bridge_config.json'), 'utf8')).supervisor || {};
+      if (sup.conversation && require('./supervisor-haiku').takes(sup, rec)) targetConvIds.delete(sup.conversation);
+    } catch (_) {}
+
     if (!targetConvIds.size) return;
 
     // Every way this can fail used to return quietly, so a waker that had

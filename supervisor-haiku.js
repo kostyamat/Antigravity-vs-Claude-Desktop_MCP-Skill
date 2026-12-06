@@ -39,6 +39,15 @@ function prepare(home) {
   return { dir, mcp, settings };
 }
 
+// Is this message the owner's word in the supervisor's room, at a time when Haiku reads for the supervisor? cfg: the
+// `supervisor` part of bridge_config.json. One rule for the two who ask: the supervisor, to run it (supervisor.js order),
+// and the waker, to leave the supervisor's Antigravity conversation asleep for it (wake-antigravity.js).
+function takes(cfg, rec) {
+  if (!cfg || !cfg.enabled || !rec || !cfg.room || String(rec.room || '') !== cfg.room) return false;
+  if (!/^human/i.test(String(rec.fromSession || ''))) return false;
+  return cfg.who === 'haiku' || (cfg.who === 'auto' && Boolean((cfg.paused || {}).gemini));
+}
+
 const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + ' …' : s; };
 
 // What the run is told. order: { id, text }; history: the room's last messages, oldest first.
@@ -90,4 +99,4 @@ function run({ home, rulesFile, room, order, history }, deps) {
   });
 }
 
-module.exports = { run, prompt, prepare, apiKey, MODEL, ALLOW };
+module.exports = { run, takes, prompt, prepare, apiKey, MODEL, ALLOW };

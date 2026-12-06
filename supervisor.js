@@ -73,9 +73,9 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
   }
 
   // A line on the board from the supervisor itself (the rule half, not the model).
-  function say({ to, toSession, room, text, status: st, replyTo, priority, topic }) {
+  function say({ to, toSession, room, text, status: st, replyTo, priority, topic, from }) {
     const rec = {
-      ts: new Date().toISOString(), from: 'Supervisor', fromSession: ME, room: room || '', to: to || 'all',
+      ts: new Date().toISOString(), from: from || 'Supervisor', fromSession: ME, room: room || '', to: to || 'all',
       toSession: toSession || '', replyTo: replyTo || null, topic: topic || 'supervisor', priority: priority || 'normal', status: st || 'info',
       progress: '', message: text, file: null, readBy: []
     };
@@ -345,11 +345,7 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
   // "auto" and Antigravity has no quota): a one-off Claude Code run on Haiku does it (supervisor-haiku.js) and the board
   // posts what it answered, as the supervisor. One run at a time, in the order the orders came; each message once.
   // -> true when the message is taken here, so the caller does not wake the Antigravity conversation for it.
-  function takesOrder(rec) {
-    const cfg = config();
-    if (!cfg.enabled || !rec || !cfg.room || String(rec.room || '') !== cfg.room || !isHuman(rec.fromSession)) return false;
-    return cfg.who === 'haiku' || (cfg.who === 'auto' && Boolean((cfg.paused || {}).gemini));
-  }
+  const takesOrder = rec => haikuSupervisor.takes(config(), rec);
   const ordersSeen = new Set();
   let orderChain = Promise.resolve();
   function order(rec) {
@@ -363,7 +359,8 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
       try {
         const history = bridgeDb.readAllMessages({ room, limit: 16 }).filter(m => m.id < rec.id);
         const r = await haikuSupervisor.run({ home, rulesFile, room, order: { id: rec.id, text }, history });
-        if (r.text) say({ to: 'all', toSession: 'human/web', room, replyTo: rec.id, text: r.text });
+        // Signed so that the owner sees who answered: the Antigravity conversation signs as Gemini, this one as Haiku.
+        if (r.text) say({ from: 'Supervisor (Haiku)', to: 'all', toSession: 'human/web', room, replyTo: rec.id, text: r.text });
         status.sent = `an order of the owner (#${rec.id}) was done by Haiku on ${r.paidBy === 'credits' ? 'API credits' : 'the Claude quota'}`;
       } catch (e) {
         status.lastError = 'Haiku: ' + e.message;

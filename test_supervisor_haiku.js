@@ -114,7 +114,11 @@ const ok = name => { n++; console.log('ok ' + name); };
     assert.match(runs[0].told, /#5 Supervisor: Supervisor: the Antigravity quota ran out\.\n[\s\S]*order now \(#7\):\nWhat   happened in room X\?$/);
     assert.ok(!/#7 Owner/.test(runs[0].told), 'the order itself is not repeated in the history');
     assert.deepStrictEqual(posted.map(p => [p.from, p.fromSession, p.room, p.toSession, p.replyTo, p.message]),
-      [['Supervisor', 'supervisor/board', 'supervisor', 'human/web', 7, 'Room X: 4 messages, nothing open.']]);
+      [['Supervisor (Haiku)', 'supervisor/board', 'supervisor', 'human/web', 7, 'Room X: 4 messages, nothing open.']], 'signed so that the owner sees who answered');
+    // the same rule keeps the supervisor's Antigravity conversation asleep for that message, whoever asks the waker
+    const cfgNow = JSON.parse(fs.readFileSync(path.join(home, 'bridge_config.json'), 'utf8')).supervisor;
+    assert.deepStrictEqual([haiku.takes(cfgNow, messages[1]), haiku.takes(cfgNow, messages[0]), haiku.takes(Object.assign({}, cfgNow, { who: 'antigravity' }), messages[1]), haiku.takes(null, messages[1])], [true, false, false, false]);
+    assert.match(fs.readFileSync(path.join(__dirname, 'wake-antigravity.js'), 'utf8'), /require\('\.\/supervisor-haiku'\)\.takes\(sup, rec\)\) targetConvIds\.delete\(sup\.conversation\)/);
     assert.match(sv.view().status.sent, /#7\) was done by Haiku on the Claude quota/);
     reply = { code: 0, out: '' };
     sv.order(owner(10, 'resume')); await sv.ordersDone();
