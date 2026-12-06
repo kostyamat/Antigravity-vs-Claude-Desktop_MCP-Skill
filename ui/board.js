@@ -1172,7 +1172,9 @@ $('#mic').onclick = async () => {
     if (/^[a-z]{2}-[a-z]{2}$/.test(v)) lang = v.slice(0, 3) + v.slice(3).toUpperCase();
   } catch (_) {}
   const box = $('#text');
-  const state = { rec: null, on: true };
+  // reset: the message was sent and the box emptied. The words of that message must not come back with the next
+  // result, so the listening starts afresh from the empty box (the dictation itself goes on).
+  const state = { rec: null, on: true, old: null, reset: () => { state.old = state.rec; try { state.rec.abort(); } catch (_) {} } };
   const fails = [];
   const stop = why => {
     state.on = false; DICT = null;
@@ -1186,6 +1188,7 @@ $('#mic').onclick = async () => {
     const before = box.value ? box.value.replace(/\s*$/, ' ') : '';
     let said = '', fatal = '';
     rec.onresult = e => {
+      if (state.old === rec) return;                 // a late result of the message already sent
       let now = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         if (e.results[i].isFinal) said += e.results[i][0].transcript; else now += e.results[i][0].transcript;
@@ -1244,6 +1247,7 @@ $('#compose').addEventListener('submit', async e => {
   const kept = $('#to').value;
   $('#text').value = ''; grow();
   $('#urgent').checked = false;
+  if (DICT) DICT.reset();                              // the box is empty now: dictation goes on from nothing
   REPLY = null; EDIT = null; FILE = null; $('#fileInput').value = '';
   QUOTED.clear();
   renderChips();
