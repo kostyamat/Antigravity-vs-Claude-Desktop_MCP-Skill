@@ -17,6 +17,7 @@ fs.writeFileSync(path.join(dir, 'ui', 'board.js'), [
   "const a = '<div class=\"muted\">No documents yet.</div>';",
   "const b = '<span>to ' + name + '</span>';",
   "el.textContent = 'Nothing on the square.';",
+  "box.innerHTML = '<div>A long help text ' +\n    'written on two lines.</div>' + (x ? '<i>Shown sometimes</i>' : '');",
   "el.className = 'room-head';",
   "const c = T('{n} unread in {room}', { n, room });",
   "const d = `<b title=\"Wake everyone\">${esc(x)}</b><i>Pinned</i>`;",
@@ -29,7 +30,7 @@ const ok = name => { n++; console.log('ok ' + name); };
   try {
     const { listStrings } = require(path.join(dir, 'ui-strings.js'));
     const got = listStrings();
-    for (const s of ['Copy id', 'Copy the room id', 'Find a room', 'Square', 'No documents yet.', 'Nothing on the square.', '{n} unread in {room}', 'Wake everyone', 'Pinned', 'Language of this page'])
+    for (const s of ['Copy id', 'Copy the room id', 'Find a room', 'Square', 'No documents yet.', 'Nothing on the square.', '{n} unread in {room}', 'Wake everyone', 'Pinned', 'Language of this page', 'A long help text written on two lines.', 'Shown sometimes'])
       assert.ok(got.strings.includes(s), 'collected: ' + s);
     for (const s of ['Not a text', 'Quoted words here', 'room-head', 'adminName', 'to']) assert.ok(!got.strings.includes(s), 'not collected: ' + s);
     assert.ok(got.partial.includes('to'), 'a glued piece is reported, not translated');
