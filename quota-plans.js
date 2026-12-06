@@ -37,11 +37,18 @@ function legacyPlan(kind, cfg) {
   return PLANS[v] ? v : 'pro';
 }
 
+// The plan an application names for the account (Claude's own usage report says "Pro", "Max 20x", "Ultra"): '' when it names none.
+function namedPlan(name) {
+  const n = String(name || '').toLowerCase();
+  return /ultra/.test(n) ? 'ultra' : /max/.test(n) ? 'max' : /pro/.test(n) ? 'pro' : '';
+}
+
 // { plan, session, weekly, monthly, set } in force for an account. set: it has an entry of its own.
-function forAccount(kind, account, cfg) {
+// reported: the plan the account's application names for it; it decides while the owner has chosen none.
+function forAccount(kind, account, cfg, reported) {
   const c = cfg || readConfig();
   const e = ((c.quotaPlans || {})[keyOf(kind, account)]) || null;
-  const plan = e && PLANS[e.plan] ? e.plan : legacyPlan(kind, c);
+  const plan = e && PLANS[e.plan] ? e.plan : (namedPlan(reported) || legacyPlan(kind, c));
   const out = { plan, set: !!e };
   for (const w of WINDOWS) {
     const v = e ? Number(e[w]) : NaN;
@@ -95,7 +102,7 @@ function list(known, cfg) {
     seen.set(key, { kind: key.slice(0, i), account: key.slice(i + 1), note: '' });
   }
   return { plans: PLANS, windows: WINDOWS, max: MAX_PCT,
-    accounts: [...seen.values()].map(a => Object.assign(a, forAccount(a.kind, a.account, c), { defaults: PLANS[forAccount(a.kind, a.account, c).plan] })) };
+    accounts: [...seen.values()].map(a => Object.assign(a, forAccount(a.kind, a.account, c, a.note), { defaults: PLANS[forAccount(a.kind, a.account, c, a.note).plan] })) };
 }
 
 // 0 nothing, 1 the owner is alerted (twice the threshold), 2 stop. A threshold of 0 never acts.
@@ -112,4 +119,4 @@ function poolWindow(reset) {
   return off > 8 * 24 * 3600e3 ? 'monthly' : off > 24 * 3600e3 ? 'weekly' : 'session';
 }
 
-module.exports = { PLANS, WINDOWS, MAX_PCT, forAccount, set, list, level, legacyPlan, poolWindow };
+module.exports = { PLANS, WINDOWS, MAX_PCT, forAccount, set, list, level, legacyPlan, namedPlan, poolWindow };

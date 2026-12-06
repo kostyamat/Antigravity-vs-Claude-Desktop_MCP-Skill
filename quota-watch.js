@@ -47,8 +47,10 @@ const ONLY_CLAUDE = rx(['claude', 'lead'].concat(words('claude')));
 
 function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, claude, config, save, isHuman, thresholds, trajectories }) {
   // The stop thresholds of an account: { session, weekly, monthly } in per cent left (quota-plans.js); a test passes its own.
+  // The plan Claude itself names for an account (its usage report) decides while the owner has chosen none on the Settings tab.
+  const reported = new Map();
   const stopsOf = (kind, account) => {
-    try { return (thresholds || quotaPlans.forAccount)(kind, account) || {}; } catch (_) { return {}; }
+    try { return (thresholds ? thresholds(kind, account) : quotaPlans.forAccount(kind, account, null, reported.get(kind + ':' + account))) || {}; } catch (_) { return {}; }
   };
   const pctLeft = f => Math.round(f * 100);
   const mask = acc => String(acc || '').replace(/^(.{2})[^@]*(@.*)$/, '$1…$2');
@@ -264,6 +266,7 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
   function watchClaude(room) {
     const out = [];
     for (const a of claude.read()) {
+      if (a.plan) reported.set('claude:' + a.account, a.plan);
       const w = a.exhausted ? { label: a.exhausted.why || 'usage limit', left: 0, rate: 0, resetsAt: a.exhausted.resetsAt || '' } : claudeTop(a);
       const pc = (config().paused || {}).claude;
       // Back: the stopped account's limit refilled (its reset time passed, or a measurement after
