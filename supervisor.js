@@ -44,7 +44,11 @@ const { isHuman } = require('./room-routing');
 const imageDescribe = require('./image-describe');
 
 const ME = 'supervisor/board';
-const DEFAULTS = { enabled: false, model: 'flash', everyMinutes: 10, nudgeAfterMinutes: 10, catchUpAfterMinutes: 30,
+// who: which model does the supervisor's reading. 'antigravity': its Antigravity conversation (Gemini). 'haiku': Claude Haiku
+// on the owner's API credits; Antigravity is not started or asked for it. 'auto': Antigravity while it has quota, Haiku when
+// it has none. What needs no model (quotas, the database, cut-off sessions' slices) is the board's own work in every case.
+const WHO = ['antigravity', 'haiku', 'auto'];
+const DEFAULTS = { enabled: false, who: 'antigravity', model: 'flash', everyMinutes: 10, nudgeAfterMinutes: 10, catchUpAfterMinutes: 30,
                    conversation: '', room: '', rulesSeen: '', guard: null, handled: {} };
 const RESCUE_QUIET_MIN = 30;   // no commit, no slice, no changed file younger than this: the project is really quiet
 const DAY = 24 * 3600e3;
@@ -312,6 +316,7 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
     for (const q of bridgeDb.readDescriptions('pending').concat(bridgeDb.readDescriptions('asked'))) {
       if (describingNow.has(q.md) || !imageDescribe.waiting(q.md)) continue;
       const reason = !cfg.enabled ? 'the supervisor is off'
+        : cfg.who === 'haiku' ? 'the supervisor runs on Haiku'
         : (cfg.paused || {}).gemini ? 'the supervisor\'s model is out of quota'
         : q.state === 'asked' && age(q.asked_at) >= DESCRIBE_WAIT_MIN ? 'the supervisor did not write it'
         : q.state === 'pending' && age(q.created) >= Math.max(2, Number(cfg.everyMinutes) || 10) + DESCRIBE_WAIT_MIN ? 'the supervisor was not reached'
@@ -356,14 +361,21 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
       const d = digest();
       next.sleepers = d.sleepers; next.stands = d.stands; next.describing = d.describing.length;
       next.rescues = d.rescues.map(r => ({ name: r.name, dirty: r.dirty, slice: r.slice, idleMinutes: r.idleMinutes }));
-      const tasks = tasksFor(d);
+      // On Haiku the supervisor has no Antigravity conversation to keep: pictures are described by sweepDescriptions above,
+      // and only its room is needed, for the board's own warnings and the owner's words.
+      const haiku = cfg0.who === 'haiku';
+      const tasks = haiku ? [] : tasksFor(d);
       let cfg = cfg0;
+      if (haiku && cfg0.enabled && (!cfg0.room || !bridgeDb.getRoom(cfg0.room))) {
+        try { cfg = save({ room: bridgeDb.createRoom('Supervisor', [{ card: ME, agent: 'Supervisor' }], '').id }); next.sent = 'the supervisor room was created'; }
+        catch (e) { next.lastError = 'The supervisor room: ' + e.message; }
+      }
       // Switched on means it is there: its conversation and its room exist from the first
       // round, work or no work. They used to be made only when the first task turned up,
       // so on a quiet machine the owner switched the supervisor on and found nothing in
       // Antigravity and no room to write to it in (16.11.2026, the second machine).
       const first = !cfg0.conversation || !cfg0.room;
-      if (cfg0.enabled || tasks.length) {
+      if (!haiku && (cfg0.enabled || tasks.length)) {
         try {
           cfg = await ensureConversation();
           if (first && cfg.conversation && cfg.room) {
@@ -388,7 +400,7 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
       // A conversation that read an older rule sheet reads the new one first — also when
       // there is no task, because the owner may write to it at any moment.
       const print = rulesPrint();
-      const reread = cfg.conversation && print && cfg.rulesSeen !== print && !next.lastError
+      const reread = !haiku && cfg.conversation && print && cfg.rulesSeen !== print && !next.lastError
         ? `Your rules changed. Read ${rulesFile} again now, completely; it replaces what you read before. ` : '';
       if (reread && !tasks.length) {
         tellModel(cfg.conversation, reread + 'Then stop; reply with nothing.');
@@ -431,6 +443,7 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
   function configure(patch) {
     const clean = {};
     if (typeof patch.enabled === 'boolean') clean.enabled = patch.enabled;
+    if (WHO.includes(patch.who)) clean.who = patch.who;
     if (typeof patch.model === 'string' && /^[A-Za-z0-9_.-]{2,60}$/.test(patch.model)) clean.model = patch.model;
     if (Number(patch.everyMinutes) >= 2) clean.everyMinutes = Math.round(Number(patch.everyMinutes));
     if (Number(patch.nudgeAfterMinutes) >= 1) clean.nudgeAfterMinutes = Math.round(Number(patch.nudgeAfterMinutes));
@@ -447,7 +460,7 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
 
   function view() {
     const cfg = config();
-    return { enabled: cfg.enabled, model: cfg.model, everyMinutes: cfg.everyMinutes, nudgeAfterMinutes: cfg.nudgeAfterMinutes,
+    return { enabled: cfg.enabled, who: WHO.includes(cfg.who) ? cfg.who : 'antigravity', haikuKey: Boolean(imageDescribe.apiKey()), model: cfg.model, everyMinutes: cfg.everyMinutes, nudgeAfterMinutes: cfg.nudgeAfterMinutes,
              conversation: cfg.conversation, room: cfg.room, paused: Object.keys(cfg.paused || {}), status };
   }
 

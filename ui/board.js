@@ -1509,18 +1509,26 @@ function supervisorLine(s, antigravityUp) {
   if (!s || s.error) return '';
   const st = s.status || {};
   const tip = [
-    'Model: ' + s.model + ' · every ' + s.everyMinutes + ' min',
+    'Model: ' + (s.who === 'haiku' ? 'Claude Haiku' : s.who === 'auto' ? s.model + ', Claude Haiku when it has no quota' : s.model) + ' · every ' + s.everyMinutes + ' min',
     st.lastTick ? 'Last round: ' + fullDate(st.lastTick) : 'No round yet',
     (st.sleepers || []).length ? 'Unanswered: ' + st.sleepers.map(x => x.name || x).join(', ') : '',
     st.sent || '', st.lastError ? 'Error: ' + st.lastError : ''
   ].filter(Boolean).join('\n');
   // On, but not working: its rounds run in an Antigravity conversation, so with Antigravity
   // closed, or the last round failed, the switch alone would be a lie.
-  const stuck = s.enabled && (!antigravityUp ? 'waits for Antigravity' : st.lastError ? 'last round failed' : '');
+  // On Haiku it needs no Antigravity, but an API key: without one nothing is described.
+  const haiku = s.who === 'haiku';
+  const stuck = s.enabled && (haiku ? (!s.haikuKey ? T('no API key for Haiku') : st.lastError ? 'last round failed' : '')
+    : !antigravityUp ? 'waits for Antigravity' : st.lastError ? 'last round failed' : '');
+  const who = [['antigravity', 'Antigravity'], ['haiku', 'Haiku'], ['auto', T('Auto')]].map(([k, name]) => k === (s.who || 'antigravity')
+    ? '<b data-keep>' + esc(name) + '</b>'
+    : '<button type="button" class="link-btn" data-sup-who="' + k + '" data-keep>' + esc(name) + '</button>').join(' · ');
+  const whoLine = '<div title="' + esc(T('Which model reads for the supervisor: describes attached pictures and takes your orders in its room. Antigravity: its own conversation there. Haiku: Claude Haiku on your API credits, Antigravity not needed. Auto: Antigravity while it has quota, Haiku when it has none. Quotas, the database and the slices of cut-off sessions are watched by the board itself, with no model, in every case.')) +
+    '"><i class="none"></i>' + T('Supervisor model:') + ' ' + who + '</div>';
   return '<div title="' + esc(tip) + '"' + (stuck ? ' class="receipt late"' : '') + '><i class="' + (s.enabled && !stuck ? 'up' : '') + '"></i>Supervisor is ' +
     (s.enabled ? 'on' + (stuck ? ' — ' + stuck : '') : 'off') +
     ' <button type="button" class="link-btn" data-sup="' + (s.enabled ? 'off' : 'on') + '">' + (s.enabled ? 'Turn off' : 'Turn on') + '</button></div>' +
-    pausedLine(s);
+    whoLine + pausedLine(s);
 }
 // Stopped on a quota: who, and the button that is the owner's word to go on (the same as
 // writing "resume" in the supervisor's room). Shown only while somebody is stopped.
@@ -1655,6 +1663,12 @@ $('#apps').addEventListener('click', async e => {
   if (rs) {
     rs.disabled = true; rs.textContent = 'Resuming…';
     await post('/api/supervisor', { resume: true }).catch(() => ({}));
+    return checkApps();
+  }
+  const sw = e.target.closest('[data-sup-who]');
+  if (sw) {
+    sw.disabled = true;
+    await post('/api/supervisor', { who: sw.dataset.supWho }).catch(() => ({}));
     return checkApps();
   }
   const s = e.target.closest('[data-sup]');
