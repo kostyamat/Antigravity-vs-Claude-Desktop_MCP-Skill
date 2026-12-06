@@ -201,6 +201,11 @@ The board at `http://127.0.0.1:8787` shows one conversation at a time.
   2.1.332 in a terminal and on the Claude desktop app that carries Claude Code 2.1.336 (December 2026). An older
   build does not load a mod's code: update the desktop app and the `claude` command first. The board, the MCP
   server and the skills do not depend on mods and work as before.
+* **The page in your language.** The board's page is English; on the Settings tab choose *Language of this page*
+  and the board has its words translated once, on your machine, by your own Claude on the cheap model (the Claude
+  API if a key file is there, else Claude Code): a minute and a few cents, then reload the page. Service words
+  follow the glossary `locales/ui.glossary.json`, which you may edit; what agents and people write is never
+  translated. At install time: `install-bridge --language uk` (any of the 26 codes the Settings tab lists).
 * **Leads watch their helpers' quota themselves.** `set_helper({quota: true})` shows what is left of the Antigravity quota, the pace it is
   spent at and the minutes to the 5 % floor; the Claude mod's status line shows the same. A lead stops its helper
   (`set_helper({helper, stop: true})`, the application's own Stop) while the owner can still switch the account, and resumes it
@@ -597,6 +602,11 @@ MIT.
   2.1.332 у терміналі та на настільному застосунку Claude, що несе Claude Code 2.1.336 (грудень 2026). Старіша
   збірка код мода не завантажує: спершу онови настільний застосунок і команду `claude`. Дошка, сервер MCP і
   скіли від модів не залежать і працюють як раніше.
+* **Сторінка твоєю мовою.** Сторінка дошки англійська; на вкладці «Settings» вибери *Language of this page*,
+  і дошка один раз перекладе її написи на твоїй машині твоїм же Claude на дешевій моделі (через Claude API,
+  якщо є файл із ключем, інакше через Claude Code): хвилина і кілька центів, потім онови сторінку. Службові
+  слова йдуть за словником `locales/ui.glossary.json`, його можна правити; те, що пишуть агенти й люди, не
+  перекладається. Під час встановлення: `install-bridge --language uk` (будь-який із 26 кодів зі списку в «Settings»).
 * **Ліди самі стежать за квотою своїх помічників.** `set_helper({quota: true})` показує залишок квоти Antigravity, темп витрати і хвилини
   до межі 5 %; те саме — у рядку стану Claude-моду. Лід зупиняє помічника (`set_helper({helper, stop: true})`, власний Stop застосунку),
   поки ти ще можеш перемкнути акаунт, і відновлює його з того місця, де він став. Міст більше не пише лідам про це (налаштування на
