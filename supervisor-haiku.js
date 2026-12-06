@@ -1,0 +1,93 @@
+'use strict';
+// The supervisor's reading done by Claude Haiku: one order of the owner, one run.
+//
+// The supervisor's model half used to be one Antigravity conversation only. With the switch on the board
+// (supervisor.js `who`: 'haiku', or 'auto' while Antigravity has no quota) the owner's order in the supervisor's room
+// is taken by a one-off headless Claude Code on Haiku instead: it reads the same rule sheet (SUPERVISOR.md), has the
+// board's own tools (the agent-bridge MCP server, nothing else of the machine's), does the order and ends. What it
+// prints is its answer; the board posts it in the room as the supervisor (supervisor.js). There is no conversation
+// kept between orders: the room's last messages are given with each order, and they are its memory.
+//
+// Paid from the owner's API credits when a key is on this machine (the file the page translation and the picture
+// description use), else from the Claude subscription the `claude` command is signed in to. The run is no window of
+// the board: AGENT_BRIDGE_COURIER makes the board's hooks leave it alone (bridge-hook.js).
+//
+// What it may touch is a list, not a promise: only the tools named in ALLOW are permitted to it; an edit or a write
+// is refused by Claude Code itself, whatever the model decides.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const MODEL = 'claude-haiku-5-5';
+const TIMEOUT_MS = 6 * 60000;
+const ALLOW = ['mcp__agent-bridge', 'Read', 'Glob', 'Grep',
+  'Bash(git status:*)', 'Bash(git log:*)', 'Bash(git diff:*)', 'Bash(git show:*)',
+  'Bash(curl -s -X POST http://127.0.0.1:8787/api/supervisor:*)'];
+
+function keyFile() { return process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt'); }
+function apiKey() { try { const k = fs.readFileSync(keyFile(), 'utf8').trim(); return /^sk-ant-/.test(k) ? k : ''; } catch (_) { return ''; } }
+
+// The files a run is started with: where the board's tools are, and what the run may use.
+function prepare(home) {
+  const dir = path.join(home, 'run', 'supervisor-haiku');
+  fs.mkdirSync(dir, { recursive: true });
+  const mcp = path.join(dir, 'mcp.json'), settings = path.join(dir, 'settings.json');
+  fs.writeFileSync(mcp, JSON.stringify({ mcpServers: { 'agent-bridge': { command: process.execPath, args: [path.join(home, 'agent-bridge-mcp.js')] } } }, null, 2));
+  fs.writeFileSync(settings, JSON.stringify({ permissions: { allow: ALLOW, deny: ['Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch'] } }, null, 2));
+  return { dir, mcp, settings };
+}
+
+const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + ' …' : s; };
+
+// What the run is told. order: { id, text }; history: the room's last messages, oldest first.
+function prompt({ rulesFile, room, order, history }) {
+  const lines = (history || []).map(m => `#${m.id} ${m.from}: ${cut(m.message, 600)}`);
+  return [
+    'You are the supervisor of the agent-bridge board on this machine, started by the board for ONE order of the owner.',
+    `Read the file ${rulesFile} now, completely, and follow it exactly. Where it differs from the lines below, these lines win:`,
+    '- You are a one-off Claude run, not an Antigravity conversation. Sign every bridge call with sender: "Supervisor", ' +
+      'sessionId: "supervisor/board" (and reader: "Supervisor" where a reader is asked). Read with peek: true, always.',
+    '- Do NOT post your answer to the owner yourself. The text you end with is posted in your room by the board. End with that ' +
+      'answer only: brief, in the owner\'s language, no greeting, no account of the steps you took unless he asked.',
+    '- DESCRIBE tasks and "Board supervisor tasks" are not yours here. A tool that is refused is not yours to use: say in one ' +
+      'line what you could not do. If the order is only a word such as "resume", or is not addressed to you, end with nothing.',
+    `Your room: ${room}.`,
+    '',
+    'The last messages in your room, oldest first (your memory of it; lines from "Supervisor" are the board\'s or your own):',
+    lines.length ? lines.join('\n') : '(none)',
+    '',
+    `The owner's order now (#${order.id}):`,
+    String(order.text || '').trim(),
+  ].join('\n');
+}
+
+// Run one order. -> { text, paidBy: 'credits' | 'quota' }. deps: { spawn } for tests.
+function run({ home, rulesFile, room, order, history }, deps) {
+  const files = prepare(home);
+  const key = apiKey();
+  const env = Object.assign({}, process.env, { AGENT_BRIDGE_COURIER: '1' });
+  if (key) env.ANTHROPIC_API_KEY = key; else delete env.ANTHROPIC_API_KEY;
+  const q = s => '"' + s + '"';
+  const args = ['-p', '--model', MODEL, '--max-turns', '40', '--output-format', 'text',
+    '--mcp-config', q(files.mcp), '--strict-mcp-config', '--settings', q(files.settings)];
+  return new Promise((resolve, reject) => {
+    let out = '', err = '', child;
+    try {
+      child = ((deps && deps.spawn) || spawn)('claude', args, { cwd: files.dir, shell: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env });
+    } catch (e) { return reject(new Error('Claude Code could not be started: ' + e.message)); }
+    const timer = setTimeout(() => { try { child.kill(); } catch (_) {} reject(new Error('Claude Code did not finish in 6 minutes')); }, TIMEOUT_MS);
+    child.stdout.on('data', d => { out += d; });
+    child.stderr.on('data', d => { err += d; });
+    child.on('error', e => { clearTimeout(timer); reject(new Error('Claude Code could not be started: ' + e.message)); });
+    child.on('close', code => {
+      clearTimeout(timer);
+      if (code !== 0) return reject(new Error('Claude Code ended with ' + code + ': ' + cut(err || out, 300)));
+      resolve({ text: out.trim(), paidBy: key ? 'credits' : 'quota' });
+    });
+    child.stdin.end(prompt({ rulesFile, room, order, history }));
+  });
+}
+
+module.exports = { run, prompt, prepare, apiKey, MODEL, ALLOW };

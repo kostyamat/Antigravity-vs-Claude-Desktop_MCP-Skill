@@ -307,7 +307,8 @@ function apiPost(data) {
     rec.file = file;
   }
 
-  if (!peerAddr) wakeAntigravity(rec);
+  // The owner's order in the supervisor's room goes to Haiku when the switch says so (supervisor.js order); else the waker.
+  if (!peerAddr && !supervisor.order(rec)) wakeAntigravity(rec);
   return { ok: true, id: nextId };
 }
 
@@ -1279,6 +1280,7 @@ setInterval(() => {
         if ((m.id || 0) <= lastSeenId) continue;
         // Mail for a window on a neighbour machine: that machine's board wakes it.
         if (peerLink.parseAddress(m.toSession)) continue;
+        if (supervisor.order(m)) continue;                   // taken by the supervisor on Haiku: Antigravity is not started or woken for it
         const started = raiseTargetEnvironment(m) || [];
         if (started.includes('antigravity')) wakeWhenUp.push({ m, until: Date.now() + 4 * 60000 });
         else wakeAntigravity(m);

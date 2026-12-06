@@ -42,6 +42,7 @@ const { createQuotaWatch } = require('./quota-watch');
 const rescue = require('./rescue');
 const { isHuman } = require('./room-routing');
 const imageDescribe = require('./image-describe');
+const haikuSupervisor = require('./supervisor-haiku');
 
 const ME = 'supervisor/board';
 // who: which model does the supervisor's reading. 'antigravity': its Antigravity conversation (Gemini). 'haiku': Claude Haiku
@@ -340,6 +341,39 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
     }
   }
 
+  // The owner's order in the supervisor's room, when Haiku reads for the supervisor (the switch says so, or it is on
+  // "auto" and Antigravity has no quota): a one-off Claude Code run on Haiku does it (supervisor-haiku.js) and the board
+  // posts what it answered, as the supervisor. One run at a time, in the order the orders came; each message once.
+  // -> true when the message is taken here, so the caller does not wake the Antigravity conversation for it.
+  function takesOrder(rec) {
+    const cfg = config();
+    if (!cfg.enabled || !rec || !cfg.room || String(rec.room || '') !== cfg.room || !isHuman(rec.fromSession)) return false;
+    return cfg.who === 'haiku' || (cfg.who === 'auto' && Boolean((cfg.paused || {}).gemini));
+  }
+  const ordersSeen = new Set();
+  let orderChain = Promise.resolve();
+  function order(rec) {
+    if (!takesOrder(rec)) return false;
+    if (ordersSeen.has(rec.id)) return true;
+    ordersSeen.add(rec.id);
+    const text = String(rec.message || '').trim();
+    if (!text) return true;
+    const room = config().room;
+    orderChain = orderChain.then(async () => {
+      try {
+        const history = bridgeDb.readAllMessages({ room, limit: 16 }).filter(m => m.id < rec.id);
+        const r = await haikuSupervisor.run({ home, rulesFile, room, order: { id: rec.id, text }, history });
+        if (r.text) say({ to: 'all', toSession: 'human/web', room, replyTo: rec.id, text: r.text });
+        status.sent = `an order of the owner (#${rec.id}) was done by Haiku on ${r.paidBy === 'credits' ? 'API credits' : 'the Claude quota'}`;
+      } catch (e) {
+        status.lastError = 'Haiku: ' + e.message;
+        say({ to: 'all', toSession: 'human/web', room, replyTo: rec.id,
+          text: `Supervisor: Haiku could not take your order #${rec.id} (${e.message}). Nothing was changed. Write it again, or switch the supervisor model on the board.` });
+      }
+    });
+    return true;
+  }
+
   function tasksFor(d) {
     const tasks = [];
     for (const q of d.describing.slice(0, 3)) {
@@ -468,7 +502,7 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
 
   const resume = only => quotaWatch.resume(only === 'gemini' || only === 'claude' ? only : '', config().room || '');
 
-  return { start: schedule, tick, quotaTick, resume, digest, configure, view, repairDatabase, checkDatabase, sweepDescriptions, sweepSoon, ME };
+  return { start: schedule, tick, quotaTick, resume, digest, configure, view, repairDatabase, checkDatabase, sweepDescriptions, sweepSoon, order, takesOrder, ordersDone: () => orderChain, ME };
 }
 
 module.exports = { createSupervisor, ME };
