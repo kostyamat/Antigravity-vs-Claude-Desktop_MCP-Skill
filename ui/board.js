@@ -644,7 +644,12 @@ async function renderSettings(note) {
     let r;
     try { r = await (await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, value }) })).json(); }
     catch (e) { r = { error: e.message }; }
-    renderSettings(r.error ? '✖ ' + r.error : '✔ Saved' + (r.restart ? ' — takes effect when the board restarts.' : '.'));
+    let note = r.error ? '✖ ' + r.error : '✔ Saved' + (r.restart ? ' — takes effect when the board restarts.' : '.');
+    // The local dictation engine was switched on: say what this machine can do with it (its card, or that it is not installed).
+    if (!r.error && key === 'dictationEngine' && String(value) === 'whisper') {
+      try { const d = await (await fetch('/api/dictate')).json(); if (d.text) note = (d.verdict === 'ok' ? '✔ ' : '⚠ ') + d.text; } catch (_) {}
+    }
+    renderSettings(note);
   };
   box.querySelectorAll('[data-key]').forEach(el => {
     el.onchange = () => save(el.dataset.key, el.type === 'checkbox' ? el.checked : el.value);

@@ -89,10 +89,46 @@ async function transcribe(audio, { language, glossary } = {}) {
   return r.json;
 }
 
-// For the page: is the local engine there, and is it running now.
-async function state() {
-  const h = await health();
-  return { installed: !!python(), running: !!h, loaded: !!(h && h.loaded), device: (h && h.device) || '', model: (h && h.model) || '' };
+// The NVIDIA card of this machine, or null: { name, memoryMB }. Asked of nvidia-smi, which comes with the driver.
+function card() {
+  return new Promise(resolve => {
+    try {
+      require('child_process').execFile('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'],
+        { timeout: 4000, windowsHide: true }, (err, out) => {
+          const m = !err && /^\s*(.+?),\s*(\d+)\s*$/m.exec(String(out || ''));
+          resolve(m ? { name: m[1].trim(), memoryMB: Number(m[2]) } : null);
+        });
+    } catch (_) { resolve(null); }
+  });
 }
 
-module.exports = { transcribe, state, ensure, python, whisperLang, PORT };
+const NEEDS_MB = 3000;      // the model takes about 1.2 GB; under 3 GB in all there is too little left beside the desktop
+
+// What choosing the local engine means on THIS machine, in words for the owner: said when he switches it on, so that
+// nobody turns it on and wonders why it does not work (owner, 06.12.2026). verdict: ok | slow | missing.
+function advise(installed, gpu) {
+  if (!installed) {
+    return { verdict: 'missing', text: 'Local dictation is NOT installed on this machine, so the microphone will not work with this engine. ' +
+      'Install it (about 4 GB with the model; see the top of dictation.js) or choose the browser engine.' };
+  }
+  if (!gpu) {
+    return { verdict: 'slow', text: 'No NVIDIA card was found on this machine: the model will run on the processor. It works, but expect several ' +
+      'seconds for every phrase, and the text will lag behind your speech. The browser engine may suit this machine better.' };
+  }
+  const gb = (gpu.memoryMB / 1024).toFixed(0);
+  if (gpu.memoryMB < NEEDS_MB) {
+    return { verdict: 'slow', text: `${gpu.name} has ${gb} GB of video memory: the model may not fit beside what the screen uses, and then it runs on ` +
+      'the processor, several seconds for every phrase. Try it; if it is slow, choose the browser engine.' };
+  }
+  return { verdict: 'ok', text: `Local dictation will run on ${gpu.name} (${gb} GB): about 1.2 GB of video memory while you dictate, freed ten minutes ` +
+    'after the last phrase. It starts with your first phrase, not with the board: that first phrase takes a few seconds while the model loads.' };
+}
+
+// For the page: is the local engine there, is it running now, and what to expect of it on this machine.
+async function state() {
+  const [h, gpu] = await Promise.all([health(), card()]);
+  const installed = !!python();
+  return Object.assign({ installed, running: !!h, loaded: !!(h && h.loaded), device: (h && h.device) || '', model: (h && h.model) || '', gpu }, advise(installed, gpu));
+}
+
+module.exports = { transcribe, state, ensure, python, whisperLang, advise, card, PORT };
