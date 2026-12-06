@@ -1430,9 +1430,15 @@ function machinesLines(m) {
       btn('mach-allow', r.url, 'Allow') + btn('mach-refuse', r.url, 'Refuse') + '</div>';
   }
   for (const p of m.linked || []) {
-    const state = !p.answers ? 'does not answer' : p.knowsUs ? 'linked' : 'waits for Allow on that machine';
+    const state = !p.answers ? T('does not answer') : p.knowsUs ? T('linked') : T('waits for Allow on that machine');
+    // Which way this link goes, read off its address: a Tailscale address (100.64.0.0/10) or the local network.
+    const host = (/^https?:\/\/([^/:]+)/.exec(p.url || '') || [])[1] || '';
+    const o = host.split('.').map(Number);
+    const via = o.length === 4 && o[0] === 100 && o[1] >= 64 && o[1] <= 127 ? 'Tailscale'
+      : o.length === 4 && (o[0] === 10 || (o[0] === 192 && o[1] === 168) || (o[0] === 172 && o[1] >= 16 && o[1] <= 31)) ? T('local network') : '';
     out += '<div title="' + esc(p.url + (p.version ? ' · bridge ' + p.version : '')) + '"' + (p.answers && p.knowsUs ? '' : ' class="receipt late"') + '><i class="' +
-      (p.answers && p.knowsUs ? 'up' : '') + '"></i>Machine "' + esc(p.name) + '" — ' + state + btn('mach-unlink', p.name, 'Unlink') + '</div>';
+      (p.answers && p.knowsUs ? 'up' : '') + '"></i>' + esc(T('Machine "{name}"', { name: p.name })) + (via ? ' <span class="muted">' + esc(T('through {via}', { via })) + ' · ' + esc(host) + '</span>' : '') +
+      ' — ' + esc(state) + btn('mach-unlink', p.name, 'Unlink') + '</div>';
   }
   const linked = new Set((m.linked || []).map(p => p.url));
   for (const f of (FOUND || []).filter(x => !linked.has(x.url))) {
