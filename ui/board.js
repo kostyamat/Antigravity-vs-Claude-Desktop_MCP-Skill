@@ -1154,6 +1154,39 @@ $('#text').addEventListener('keydown', e => {
   $('#compose').requestSubmit();
 });
 
+// Dictation (owner, 06.12.2026): the microphone button turns speech into text in the message box, for him to correct
+// before sending. The browser's own recogniser does it (Chrome: Google's; Edge: Microsoft's), so nothing is installed,
+// no model runs here and no agent quota is spent. Click to start, click again to stop; the language is a setting.
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let DICT = null;
+$('#mic').hidden = !SpeechRec;
+$('#mic').onclick = async () => {
+  if (DICT) { DICT.stop(); return; }
+  let lang = 'uk-UA';
+  try {
+    const v = String(((await (await fetch('/api/settings')).json()).find(s => s.key === 'dictationLanguage') || {}).value || '');
+    if (/^[a-z]{2}-[a-z]{2}$/.test(v)) lang = v.slice(0, 3) + v.slice(3).toUpperCase();
+  } catch (_) {}
+  const rec = new SpeechRec();
+  rec.lang = lang; rec.continuous = true; rec.interimResults = true;
+  const box = $('#text');
+  const before = box.value ? box.value.replace(/\s*$/, ' ') : '';
+  let said = '';
+  rec.onresult = e => {
+    let now = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (e.results[i].isFinal) said += e.results[i][0].transcript; else now += e.results[i][0].transcript;
+    }
+    box.value = before + said + now;
+    box.dispatchEvent(new Event('input'));
+  };
+  rec.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') alert('Dictation stopped: ' + e.error + (e.error === 'not-allowed' ? ' (allow the microphone for this page)' : e.error === 'network' ? ' (this browser cannot reach its speech service: use Chrome or Edge)' : '')); };
+  rec.onend = () => { DICT = null; $('#mic').classList.remove('on'); box.focus(); };
+  DICT = rec;
+  $('#mic').classList.add('on');
+  try { rec.start(); } catch (err) { DICT = null; $('#mic').classList.remove('on'); alert('Dictation could not start: ' + err.message); }
+};
+
 $('#compose').addEventListener('submit', async e => {
   e.preventDefault();
   const text = $('#text').value.trim();

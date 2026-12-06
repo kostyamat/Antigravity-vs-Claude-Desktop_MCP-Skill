@@ -315,6 +315,8 @@ details.wgroup > summary .count { color: var(--ink-3); letter-spacing: 0; }
 .quota-acc .quota-val { flex: 0 0 48px; font-size: 12px; text-align: right; }
 
 .setting-range { flex: 1 1 auto; min-width: 100px; }
+/* The dictation button while it listens (board.js, dictation). */
+.icon-btn.on { color: #d33; }
 .file-list { margin-top: 8px; font-size: 12px; }
 .file-row { padding: 3px 0; border-top: 1px solid rgba(128, 128, 128, .2); overflow-wrap: anywhere; }
 .file-row.gone { opacity: .5; }

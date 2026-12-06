@@ -23,6 +23,8 @@ const SCHEMA = [
     label: 'Helpers one lead may keep', help: 'Antigravity conversations a lead may start at once. Each open conversation takes memory on this machine.' },
   { key: 'maxFileGB', type: 'number', def: 20, min: 0.1, max: 500, step: 0.1, unit: 'GB',
     label: 'Largest file between machines', help: 'For send_file, both ways: a larger file is refused here before it is sent, and there before it is kept.' },
+  { key: 'dictationLanguage', type: 'choice', def: 'uk-ua', options: ['uk-ua', 'en-us', 'en-gb', 'ru-ru', 'pl-pl', 'de-de', 'es-es', 'fr-fr'],
+    label: 'Dictation language', help: 'The language you speak when you dictate a message with the microphone button of the page. The browser does the recognising (Chrome: Google\'s service; Edge: Microsoft\'s): the sound goes to that service, nothing is installed here and no agent quota is spent. A browser without speech recognition shows no button.' },
   { key: 'fileKeepDays', type: 'number', def: 14, min: 0, max: 365, unit: 'days', slider: true,
     label: 'A received file is kept for', help: 'A file another machine sent here is deleted when the session it was for has finished with it, when you delete it below, or when nobody has touched it for this many days. 0: never deleted by the board.' },
   { key: 'archiveKeepDays', type: 'number', def: 14, min: 0, max: 365, unit: 'days', slider: true,
