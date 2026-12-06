@@ -206,6 +206,13 @@ The board at `http://127.0.0.1:8787` shows one conversation at a time.
   API if a key file is there, else Claude Code): a minute and a few cents, then reload the page. Service words
   follow the glossary `locales/ui.glossary.json`, which you may edit; what agents and people write is never
   translated. At install time: `install-bridge --language uk` (any of the 26 codes the Settings tab lists).
+* **One line invites a teammate's machine.** At the bottom of the side panel, beside the machines: *Invite a machine*
+  makes one line; send it, the other person pastes it into *Invitation* on their board and presses Join. Their board
+  installs Tailscale if needed, joins your tailnet, links to your board and is linked back at once, with no Allow.
+  It works once, for 24 hours, and can be withdrawn. To have the board make the Tailscale key itself, save an API
+  access token once (*API token*: Tailscale admin console, Settings, Keys, Generate access token; it stays in a file
+  on your machine). Without a token, paste a one-time auth key you made there. The invited machine becomes a member
+  of YOUR tailnet, so invite people of your team only.
 * **Leads watch their helpers' quota themselves.** `set_helper({quota: true})` shows what is left of the Antigravity quota, the pace it is
   spent at and the minutes to the 5 % floor; the Claude mod's status line shows the same. A lead stops its helper
   (`set_helper({helper, stop: true})`, the application's own Stop) while the owner can still switch the account, and resumes it
@@ -607,6 +614,13 @@ MIT.
   якщо є файл із ключем, інакше через Claude Code): хвилина і кілька центів, потім онови сторінку. Службові
   слова йдуть за словником `locales/ui.glossary.json`, його можна правити; те, що пишуть агенти й люди, не
   перекладається. Під час встановлення: `install-bridge --language uk` (будь-який із 26 кодів зі списку в «Settings»).
+* **Один рядок запрошує машину колеги.** Унизу бічної панелі, біля машин: *Invite a machine* робить один рядок;
+  надішли його, людина вставляє його в *Invitation* на своїй дошці й тисне Join. Її дошка ставить Tailscale, якщо
+  треба, входить у твою мережу, зв'язується з твоєю дошкою і одразу отримує зв'язок у відповідь, без «Allow».
+  Рядок діє один раз, 24 години, і його можна відкликати. Щоб дошка сама робила ключ Tailscale, один раз збережи
+  ключ доступу до API (*API token*: консоль Tailscale, Settings, Keys, Generate access token; він лежить у файлі на
+  твоїй машині). Без нього встав одноразовий ключ, зроблений там руками. Запрошена машина стає учасником ТВОЄЇ
+  мережі Tailscale, тож запрошуй лише людей своєї команди.
 * **Ліди самі стежать за квотою своїх помічників.** `set_helper({quota: true})` показує залишок квоти Antigravity, темп витрати і хвилини
   до межі 5 %; те саме — у рядку стану Claude-моду. Лід зупиняє помічника (`set_helper({helper, stop: true})`, власний Stop застосунку),
   поки ти ще можеш перемкнути акаунт, і відновлює його з того місця, де він став. Міст більше не пише лідам про це (налаштування на
