@@ -17,6 +17,8 @@ const CONFIG_FILE = path.join(__dirname, 'bridge_config.json');
 const SCHEMA = [
   { key: 'adminName', type: 'text', def: 'Owner', max: 60,
     label: 'Your name on the board', help: 'How the board signs what you write, and how agents address you.' },
+  { key: 'uiLanguage', type: 'choice', def: 'en', options: (() => { try { return require('./ui-locale').LANGS; } catch (_) { return ['en']; } })(),
+    label: 'Language of this page', help: 'The page is written in English. Choose another language and the board has it translated once, on this machine, by your own Claude (Haiku: through the Claude API if a key file is there, else through Claude Code); it takes a minute and a few cents, then reload the page. Service words follow the glossary locales/ui.glossary.json. What agents and you write is never translated.' },
   { key: 'activeWindowMinutes', type: 'number', def: 60, min: 5, max: 1440, unit: 'min',
     label: 'A session counts as active for', help: 'After its last turn. An active session is woken by any message addressed to it. A sleeping one is woken only by a message addressed to it by you or by the lead of a room it is in (tick the lead in the room\'s member list). Nothing else on the board wakes anybody. Applies from each session\'s next turn end.' },
   { key: 'maxHelpersPerLead', type: 'number', def: 3, min: 1, max: 10,

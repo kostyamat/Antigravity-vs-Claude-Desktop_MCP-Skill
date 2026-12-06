@@ -750,6 +750,26 @@ try {
 }
 
 // 5. Configure Antigravity IDE
+// The page's language (optional): `--language uk` has the board's page translated once, here, by the person's own
+// cheap model (ui-locale.js), and chooses it. Without the flag the page stays as it is (English, or what was chosen).
+{
+  const li = process.argv.indexOf('--language');
+  const lang = li > 0 ? String(process.argv[li + 1] || '').toLowerCase() : '';
+  if (lang) {
+    console.log('\n[4h/8] Language of the board\'s page: ' + lang + '...');
+    try {
+      const ui = require('./ui-locale');
+      if (lang === 'en') { require('./settings').set('uiLanguage', 'en'); console.log('  ✅ English.'); }
+      else if (!ui.valid(lang)) console.log('  ⚠️ Unknown language "' + lang + '". One of: ' + ui.LANGS.join(', '));
+      else {
+        // Its own process: the translation is asynchronous and may take a few minutes; its lines are shown as they come.
+        const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'ui-locale.js'), '--lang', lang], { stdio: 'inherit', timeout: 15 * 60000, windowsHide: true });
+        if (r.status === 0) { require('./settings').set('uiLanguage', lang); console.log('  Reload the board\'s page to see it.'); }
+        else console.log('  ⚠️ The page was not translated. Choose the language later on the board\'s Settings tab, or run: node ui-locale.js --lang ' + lang);
+      }
+    } catch (e) { console.log('  ⚠️ The page was not translated: ' + e.message); }
+  }
+}
 // Optional, and only with the person's consent: speech to text on this machine for the board's microphone button.
 console.log('\n[4g/8] Local dictation (optional)...');
 try {

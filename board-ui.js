@@ -654,6 +654,17 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  // The page's language (ui-locale.js): the translation as a script the page loads before its own code, and its state for the Settings tab.
+  if (req.method === 'GET' && req.url.split('?')[0] === '/api/ui-locale.js') {
+    let body = 'window.UI_LOCALE = { lang: "en", strings: {} };\n';
+    try { body = require('./ui-locale').script(String(require('./settings').get('uiLanguage') || 'en')); } catch (_) {}
+    return send(res, 200, 'text/javascript; charset=utf-8', body);
+  }
+  if (req.method === 'GET' && req.url === '/api/ui-language') {
+    let st = { lang: 'en' };
+    try { st = Object.assign(require('./ui-locale').state(String(require('./settings').get('uiLanguage') || 'en')), { error: pageTranslation.error }); } catch (e) { st.error = e.message; }
+    return send(res, 200, 'application/json; charset=utf-8', JSON.stringify(st));
+  }
   if (req.url === '/api/settings' && req.method === 'GET') return send(res, 200, 'application/json; charset=utf-8', JSON.stringify(require('./settings').list()));
   if (req.url === '/api/settings' && req.method === 'POST') {
     let raw = '';
@@ -663,6 +674,7 @@ const server = http.createServer((req, res) => {
       try { const d = JSON.parse(raw || '{}'); out = require('./settings').set(String(d.key || ''), d.value); }
       catch (e) { out = { error: e.message }; }
       if (!out.error && /^dictation(KeepLoaded|Engine)$/.test(String(out.key || ''))) applyDictationKeep();
+      if (!out.error && out.key === 'uiLanguage') translatePage(String(out.value || 'en'));
       send(res, out.error ? 400 : 200, 'application/json; charset=utf-8', JSON.stringify(out));
     });
     return;
@@ -1314,6 +1326,17 @@ setInterval(() => {
 
 // The dictation model kept loaded, when the owner ticked it and chose the local engine (dictation.js keepLoaded): applied
 // when the board starts and whenever either setting changes.
+// The page's language was chosen: make its translation if this machine does not have it yet (ui-locale.js), in the
+// background, with the person's own cheap model. The Settings tab asks /api/ui-language how it goes.
+const pageTranslation = { error: '' };
+function translatePage(lang) {
+  let ui;
+  try { ui = require('./ui-locale'); } catch (_) { return; }
+  pageTranslation.error = '';
+  if (lang === 'en' || !ui.valid(lang) || !ui.status(lang).missing.length) return;
+  ui.translate(lang, { log: l => console.error('[ui-locale]' + l) })
+    .catch(e => { pageTranslation.error = e.message; console.error('[ui-locale] ' + e.message); });
+}
 function applyDictationKeep() {
   try {
     const settings = require('./settings');

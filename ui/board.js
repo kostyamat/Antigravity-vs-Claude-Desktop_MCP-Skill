@@ -277,7 +277,7 @@ function renderHead() {
   const docs = DOCS.filter(d => d.room === r.id).length;
   // A button that leads to an empty list is noise; it appears with the first document.
   $('#roomDocs').hidden = !docs;
-  $('#roomDocs').textContent = 'Documents (' + docs + ')';
+  $('#roomDocs').textContent = T('Documents ({n})', { n: docs });
   $('#roomSub').innerHTML = r.members.map(m => {
     const n = windowName(m.card, m.agent);
     return '<span class="member" title="' + esc(n + ' · ' + clientName(m.agent)) + '"><i class="c-' + kind(m.agent) + '"></i><span>' + esc(n) + '</span>' +
@@ -366,7 +366,7 @@ async function leaveRoomAfter(action, r) {
   if (!confirm(ask)) return;
   const j = await post('/api/room/' + action, { id: r.id });
   if (j.error) { alert(j.error); return; }
-  if (action === 'archive') alert('Archived to:\n' + j.file);
+  if (action === 'archive') alert(T('Archived to:') + '\n' + j.file);
   await loadRooms();
   await loadDocs();
   if (ROOM === r.id) { ROOM = null; enterRoom(SQUARE); }
@@ -638,7 +638,7 @@ async function renderSettings(note) {
     return `<div class="setting"><label for="${id}"><b>${esc(s.label)}</b></label>` +
       `<div class="setting-row">${input}${s.unit && s.type !== 'bool' && !s.slider ? ' <span class="muted">' + esc(s.unit) + '</span>' : ''}` +
       (s.set ? ` <button type="button" class="link-btn" data-reset="${esc(s.key)}" title="Back to ${esc(def)}">default</button>` : '') + '</div>' +
-      `<div class="muted">${esc(s.help)} Default: ${esc(def)}.</div></div>`;
+      `<div class="muted"><span>${esc(s.help)}</span> <span>${esc(T('Default: {value}.', { value: def }))}</span></div></div>`;
   }).join('');
   const save = async (key, value) => {
     let r;
@@ -648,6 +648,16 @@ async function renderSettings(note) {
     // The local dictation engine was switched on: say what this machine can do with it (its card, or that it is not installed).
     if (!r.error && key === 'dictationEngine' && String(value) === 'whisper') {
       try { const d = await (await fetch('/api/dictate')).json(); if (d.text) note = (d.verdict === 'ok' ? '✔ ' : '⚠ ') + d.text; } catch (_) {}
+    }
+    // Another language of the page was chosen: say whether its translation is there or is being made now.
+    if (!r.error && key === 'uiLanguage') {
+      try {
+        const u = await (await fetch('/api/ui-language')).json();
+        note = u.lang === 'en' ? '✔ ' + T('English. Reload the page.')
+          : u.running ? '… ' + T('{name}: the page is being translated on this machine ({how}). It takes a minute; then reload the page.', { name: u.name, how: u.how === 'api' ? 'Claude API' : 'Claude Code' })
+          : u.missing ? '⚠ ' + T('{name}: {have} of {total} texts are translated. {error}', { name: u.name, have: u.have, total: u.total, error: u.error || '' })
+          : '✔ ' + T('{name}: translated. Reload the page.', { name: u.name });
+      } catch (_) {}
     }
     renderSettings(note);
   };
@@ -1000,7 +1010,7 @@ function fillTo(keep) {
   else if (r && r.members.length === 1) sel.selectedIndex = 1;
   // The room has a lead: what the owner writes here goes to the lead unless he picks somebody else.
   else if (r && r.members.some(m => m.lead)) sel.selectedIndex = 1 + r.members.findIndex(m => m.lead);
-  $('#text').placeholder = r ? 'Message ' + short(r.name, 60) : 'Write a message';
+  $('#text').placeholder = r ? T('Message {room}', { room: short(r.name, 60) }) : T('Write a message');
   sendButtons();
 }
 
@@ -1027,11 +1037,11 @@ function target() {
 
 function renderChips() {
   const chips = [];
-  if (REPLY) chips.push(['reply', 'Replying to ' + senderName(REPLY) + ': ' + short(REPLY.text.replace(/\s+/g, ' '), 60)]);
+  if (REPLY) chips.push(['reply', T('Replying to {who}: {text}', { who: senderName(REPLY), text: short(REPLY.text.replace(/\s+/g, ' '), 60) })]);
   if (EDIT) chips.push(['edit', 'Editing your message. The original is kept.']);
   if (FILE) chips.push(['file', FILE.uploading ? 'Uploading ' + FILE.name + '…' : 'File: ' + FILE.name]);
   const many = EDIT ? [] : quotedAuthors($('#text').value);
-  if (many.length > 1) chips.push(['many', 'Goes to everyone you quoted: ' + many.map(a => short(a.name, 28)).join(', ')]);
+  if (many.length > 1) chips.push(['many', T('Goes to everyone you quoted: {names}', { names: many.map(a => short(a.name, 28)).join(', ') })]);
   $('#chips').innerHTML = chips.map(([k, t]) =>
     '<span class="chip"><span>' + esc(t) + '</span><button type="button" data-cancel="' + k + '" title="Cancel">✕</button></span>').join('');
 }
@@ -1271,7 +1281,7 @@ $('#mic').onclick = async () => {
     state.on = false; DICT = null;
     $('#mic').classList.remove('on');
     box.focus();
-    if (why) alert('Dictation stopped: ' + why);
+    if (why) alert(T('Dictation stopped: {why}', { why }));
   };
   const listen = () => {
     const rec = new SpeechRec();
@@ -1366,7 +1376,7 @@ function upload(file) {
   reader.onload = async () => {
     const j = await post('/api/upload', { filename: file.name || 'pasted.png', data: reader.result, room: ROOM || '', from: ME })
       .catch(err => ({ error: err.message }));
-    if (j.error) { FILE = null; renderChips(); alert('The file was not attached: ' + j.error); return; }
+    if (j.error) { FILE = null; renderChips(); alert(T('The file was not attached: {why}', { why: j.error })); return; }
     FILE = { name: file.name || 'pasted image', stored: j.filename, line: j.line || '' };
     renderChips();
   };
@@ -1510,11 +1520,11 @@ function updateLine(u) {
 $('#apps').addEventListener('click', async e => {
   const u = e.target.closest('[data-update]');
   if (u) {
-    if (!confirm('Install version ' + u.dataset.update + '? The board database is snapshotted first, then the board restarts.')) return;
+    if (!confirm(T('Install version {version}? The board database is snapshotted first, then the board restarts.', { version: u.dataset.update }))) return;
     u.disabled = true; u.textContent = 'Installing…';
     const r = await fetch('/api/update', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Board-Control': 'update' },
       body: JSON.stringify({ install: true }) }).then(x => x.json()).catch(x => ({ error: x.message }));
-    if (r.error) { alert('Not updated: ' + r.error); return checkApps(); }
+    if (r.error) { alert(T('Not updated: {why}', { why: r.error })); return checkApps(); }
     u.textContent = 'Installed ' + r.to + ' — the board is restarting; restart Claude Desktop and Antigravity too';
     return;
   }
@@ -1527,7 +1537,7 @@ $('#apps').addEventListener('click', async e => {
     else if ('machLink' in d) { mb.textContent = 'Linking…'; r = await post('/api/machines/link', { address: d.machLink }).catch(x => ({ error: x.message })); }
     else if ('machAllow' in d) r = await post('/api/machines/allow', { url: d.machAllow }).catch(x => ({ error: x.message }));
     else if ('machRefuse' in d) r = await post('/api/machines/refuse', { url: d.machRefuse }).catch(x => ({ error: x.message }));
-    else if ('machUnlink' in d) { if (confirm('Unlink machine "' + d.machUnlink + '"?')) r = await post('/api/machines/unlink', { name: d.machUnlink }).catch(x => ({ error: x.message })); }
+    else if ('machUnlink' in d) { if (confirm(T('Unlink machine "{name}"?', { name: d.machUnlink }))) r = await post('/api/machines/unlink', { name: d.machUnlink }).catch(x => ({ error: x.message })); }
     else if ('machTrust' in d) {
       if (d.machTrust === 'off' || confirm('Trust this network? Any board on it that asks will be linked without your click. Turn it on only at home.')) {
         r = await post('/api/machines/trust', { on: d.machTrust === 'on' }).catch(x => ({ error: x.message }));
