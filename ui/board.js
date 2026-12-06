@@ -1193,31 +1193,50 @@ async function dictateLocally() {
   catch (e) { alert('Dictation: the microphone is not available (' + e.message + '). Allow it for this page.'); return; }
   const rec = new MediaRecorder(stream);
   const parts = [];
-  rec.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
-  rec.onstop = async () => {
-    stream.getTracks().forEach(t => t.stop());
-    RECORDING = null;
-    mic.classList.remove('on');
+  const before = box.value ? box.value.replace(/\s*$/, ' ') : '';
+  const me = { rec, stream, discard: false, reset: () => { me.discard = true; try { rec.stop(); } catch (_) {} } };
+  let busy = false, sent = 0, failed = '';
+  // The recording so far, turned into text. While he speaks it is asked every few seconds, so the words appear as he
+  // dictates (owner, 06.12.2026: "nothing shows in the box until I switch the microphone off"); the whole recording is
+  // read again each time, which the model does in well under a second, and the last pass after the stop is the one kept.
+  const read = async last => {
+    if (busy && !last) return;
+    while (busy) await new Promise(r => setTimeout(r, 100));
+    if (me.discard || !parts.length || (!last && parts.length === sent)) return;
+    busy = true;
+    sent = parts.length;
     const blob = new Blob(parts, { type: rec.mimeType || 'audio/webm' });
-    if (!blob.size) return;
+    try {
+      const r = await (await fetch('/api/dictate', { method: 'POST', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob })).json();
+      if (r.error) failed = r.error;
+      else if (!me.discard && (last || RECORDING === me)) {
+        box.value = before + (r.text || '');
+        box.dispatchEvent(new Event('input'));
+      }
+    } catch (e) { failed = e.message; }
+    busy = false;
+  };
+  rec.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
+  const timer = setInterval(() => { if (RECORDING === me) read(false); }, 2500);
+  rec.onstop = async () => {
+    clearInterval(timer);
+    stream.getTracks().forEach(t => t.stop());
+    if (RECORDING === me) RECORDING = null;
+    mic.classList.remove('on');
+    // The message was sent while he was dictating: what was recorded belongs to it. Listening starts afresh.
+    if (me.discard) { dictateLocally(); return; }
     mic.disabled = true;
     const was = mic.title;
     mic.title = 'Turning your words into text…';
-    try {
-      const r = await (await fetch('/api/dictate', { method: 'POST', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob })).json();
-      if (r.error) alert('Dictation: ' + r.error);
-      else if (r.text) {
-        box.value = (box.value ? box.value.replace(/\s*$/, ' ') : '') + r.text;
-        box.dispatchEvent(new Event('input'));
-      }
-    } catch (e) { alert('Dictation: ' + e.message); }
+    await read(true);
     mic.disabled = false;
     mic.title = was;
+    if (failed) alert('Dictation: ' + failed);
     box.focus();
   };
-  RECORDING = { rec, stream };
+  RECORDING = me;
   mic.classList.add('on');
-  rec.start();
+  rec.start(1000);
 }
 
 $('#mic').onclick = async () => {
@@ -1310,6 +1329,7 @@ $('#compose').addEventListener('submit', async e => {
   $('#text').value = ''; grow();
   $('#urgent').checked = false;
   if (DICT) DICT.reset();                              // the box is empty now: dictation goes on from nothing
+  if (RECORDING) RECORDING.reset();
   REPLY = null; EDIT = null; FILE = null; $('#fileInput').value = '';
   QUOTED.clear();
   renderChips();
