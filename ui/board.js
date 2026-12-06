@@ -1400,24 +1400,24 @@ box.addEventListener('drop', e => { const f = (e.dataTransfer.files || [])[0]; i
 
 // ── the two apps ────────────────────────────────────────────────────────────
 
+// What the panel shows is asked for in one go, all at once, and kept: folding and unfolding the panel draws from what is
+// kept, at once, and asks again behind it. The questions used to be asked one after another before anything was drawn, and
+// the slowest of them (a linked machine that does not answer) made a click on "More" wait ten seconds (owner, 06.12.2026).
+let APPS = null;
 async function checkApps() {
-  let j;
-  try { j = await (await fetch('/api/agents')).json(); } catch (_) {
-    $('#apps').innerHTML = '<div><i></i>The board server is not answering</div>';
-    return;
-  }
+  const ask = url => fetch(url).then(r => r.json()).catch(() => null);
+  const [j, pause, sup, upd, mach, cq] = await Promise.all([ask('/api/agents'), ask('/api/pause'), ask('/api/supervisor'), ask('/api/update'),
+    ask('/api/machines'), ask('/api/claude-quota'), TAILSCALE === null ? loadTailscale().catch(() => {}) : null]);
+  if (!j) { APPS = null; $('#apps').innerHTML = '<div><i></i>The board server is not answering</div>'; return; }
+  const quo = j.antigravity ? await ask('/api/quota') : null;
+  APPS = { j, pau: pause ? pause.paused : null, sup, upd, quo, mach, cq };
+  drawApps();
+}
+function drawApps() {
+  if (!APPS) return;
+  const { j, pau, sup, upd, quo, mach, cq } = APPS;
   const line = (name, up, app) => '<div><i class="' + (up ? 'up' : '') + '"></i>' + name + (up ? ' is running' :
     ' is closed <button type="button" class="link-btn" data-launch="' + app + '">Start</button>') + '</div>';
-  let sup = null, upd = null, quo = null, pau = null;
-  try { pau = (await (await fetch('/api/pause')).json()).paused; } catch (_) {}
-  try { sup = await (await fetch('/api/supervisor')).json(); } catch (_) {}
-  try { upd = await (await fetch('/api/update')).json(); } catch (_) {}
-  if (j.antigravity) { try { quo = await (await fetch('/api/quota')).json(); } catch (_) {} }
-  let mach = null;
-  try { mach = await (await fetch('/api/machines')).json(); } catch (_) {}
-  if (TAILSCALE === null) await loadTailscale();
-  let cq = null;
-  try { cq = await (await fetch('/api/claude-quota')).json(); } catch (_) {}
   // The panel folds (owner, 06.12.2026): folded, it shows what matters at a glance: the quota of Gemini and of Claude,
   // and whatever asks for the owner (work stopped, an application closed, a machine asking to link, a new version).
   // Everything else (the supervisor, the machines, Tailscale, invitations) opens with one click; the choice is remembered.
@@ -1599,7 +1599,8 @@ $('#apps').addEventListener('click', async e => {
   }
   if (e.target.closest('[data-apps-toggle]')) {
     localStorage.setItem('appsOpen', localStorage.getItem('appsOpen') === '1' ? '0' : '1');
-    return checkApps();
+    drawApps();                 // at once, from what is known
+    return checkApps();         // and fresh, behind it
   }
   const iv = e.target.closest('[data-inv-make], [data-inv-token], [data-inv-accept], [data-inv-withdraw]');
   if (iv) {
