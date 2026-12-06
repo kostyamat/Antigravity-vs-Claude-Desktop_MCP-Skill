@@ -1,0 +1,62 @@
+'use strict';
+// node tools/test_ask.js - ask.js: what is sent to the model for text files and for pictures, what is refused, and that the cost is
+// recorded. The API is faked; no key of the person's is read (a fake one sits in a temporary file).
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ask-'));
+process.env.API_SPEND_DIR = dir;
+process.env.ANTHROPIC_KEY_FILE = path.join(dir, 'key.txt');
+fs.writeFileSync(process.env.ANTHROPIC_KEY_FILE, 'sk-ant-test-0000\n');
+const { ask, isImage, IMAGE_MAX } = require('./ask');
+const spend = require('./spend');
+
+const log = path.join(dir, 'run.log'), shot = path.join(dir, 'Screen One.PNG'), photo = path.join(dir, 'unit.jpeg');
+fs.writeFileSync(log, 'line one\nline two\n');
+fs.writeFileSync(shot, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]));
+fs.writeFileSync(photo, Buffer.from([0xff, 0xd8, 0xff, 0, 9]));
+
+(async () => {
+  try {
+    assert.deepStrictEqual(['a.png', 'b.JPG', 'c.webp', 'd.gif', 'e.bmp', 'f.txt', 'png'].map(isImage), [true, true, true, true, false, false, false]);
+
+    const sent = [];
+    const api = async (url, o) => { sent.push({ url, key: o.headers['x-api-key'], body: JSON.parse(o.body) });
+      return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: 'the answer' }], usage: { input_tokens: 2000, output_tokens: 100 } }) }; };
+
+    // Text only: one string, as before.
+    const t = await ask([log], 'what failed?', 'haiku', 400000, api);
+    assert.strictEqual(t.text, 'the answer');
+    assert.strictEqual(typeof sent[0].body.messages[0].content, 'string');
+    assert.match(sent[0].body.messages[0].content, /=== FILE .*run\.log ===\nline one\nline two\n\n\n=== QUESTION ===\nwhat failed\?$/);
+    assert.strictEqual(sent[0].key, 'sk-ant-test-0000');
+
+    // Pictures: each goes as a picture with its own type, before the text; a text file beside them is still read as text.
+    await ask([shot, log, photo], 'is the button on the right?', undefined, undefined, api);
+    const c = sent[1].body.messages[0].content;
+    assert.deepStrictEqual(c.map(x => x.type), ['image', 'image', 'text']);
+    assert.deepStrictEqual(c.slice(0, 2).map(x => [x.source.type, x.source.media_type]), [['base64', 'image/png'], ['base64', 'image/jpeg']]);
+    assert.strictEqual(Buffer.from(c[0].source.data, 'base64').length, 8);
+    assert.match(c[2].text, /=== FILE .*run\.log ===[\s\S]*=== PICTURES \(in this order\) ===\n1\. .*Screen One\.PNG\n2\. .*unit\.jpeg\n\n=== QUESTION ===\nis the button on the right\?$/);
+    assert.match(sent[1].body.system, /For a picture: answer from what is visible/);
+    assert.match(sent[1].body.model, /haiku/);
+
+    // Refused before anything is sent: a picture too big for the API, a binary file that is no picture.
+    const big = path.join(dir, 'big.png'), bin = path.join(dir, 'lib.so');
+    fs.writeFileSync(big, Buffer.alloc(IMAGE_MAX + 1));
+    fs.writeFileSync(bin, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 0, 0]));
+    await assert.rejects(ask([big], 'q', 'haiku', 400000, api), /3\.7 MB at most: scale it down/);
+    await assert.rejects(ask([bin], 'q', 'haiku', 400000, api), /looks binary/);
+    assert.strictEqual(sent.length, 2);
+
+    // An API refusal is said; every answered request is in the spend ledger.
+    await assert.rejects(ask([shot], 'q', 'haiku', 400000, async () => ({ ok: false, status: 400, json: async () => ({ error: { message: 'bad image' } }) })), /API 400: .*bad image/);
+    assert.deepStrictEqual(Object.keys(spend.status(Date.now()).by), ['ask / ' + t.model]);
+    assert.ok(spend.status(Date.now()).cycle > 0);
+    console.log('ok ask');
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+  }
+})().catch(e => { console.error(e); process.exitCode = 1; });
