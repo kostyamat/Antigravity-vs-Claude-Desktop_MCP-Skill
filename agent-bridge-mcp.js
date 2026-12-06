@@ -947,7 +947,7 @@ const TOOLS = [
   {
     name: 'list_rooms',
     description:
-      'The rooms of the signed-in Claude account, most recently used first, with their members and message counts. ' +
+      'The rooms of the signed-in Claude account, most recently used first, with their members, message counts and the date each was last spoken in. ' +
       'Rooms follow the account, because each account keeps its own windows. When the owner names a room ' +
       '("in the debug room, ask…"), find it here; every tool that takes `room` accepts its id, its name or a part of it.',
     inputSchema: {
@@ -1355,8 +1355,10 @@ function doListRooms(id, a) {
   const lines = rooms.map(r => {
     const who = r.members.map(m => router.nameOf(m.card)).join(' + ');
     const whose = (here && r.account && r.account !== here)
-      ? ` · ${emails[r.account] || 'other account'}` : '';
-    return `${r.name} [${r.id}] · ${r.messages} messages${whose}\n     ${who}`;
+      ? ` · ${emails[r.account] || 'other account ' + String(r.account).slice(0, 8)}` : (!r.account ? ' · no account' : '');
+    // When it was last spoken in (the page shows this; an agent asked to sort rooms by age could not see it, 06.12.2026).
+    const last = r.lastTs ? ` · last ${String(r.lastTs).slice(0, 10)}` : ' · never used';
+    return `${r.name} [${r.id}] · ${r.messages} messages${last}${whose}\n     ${who}`;
   });
   ok(id, (query ? `Rooms that fit "${query}" (${rooms.length} of ${all}):\n` : `Rooms of account ${here || '—'}:\n`) + lines.join('\n'));
 }
