@@ -1,0 +1,60 @@
+import type { EngineInterface } from 'claude-code'
+
+import { toolFile } from './paths'
+
+// tools/ask.js and tools/translate.js as tools of every session, so that digests, log reads, CSV captures and translations are done by a cheap
+// model on the person's API credits instead of the session's own subscription quota.
+
+export type AskArgs = { files?: string[]; question?: string; model?: string; maxChars?: number; logcat?: boolean }
+export type TranslateArgs = { files?: string[]; to?: string; outDir?: string; model?: string; go?: boolean; overwrite?: boolean }
+
+export const ASK_DESCRIPTION =
+  'Ask a cheap model (default Haiku 5.5) a question over files, on the API credits configured for this machine, NOT your quota. Use it for every big read: logs, ' +
+  'logcat dumps, CSV captures, decompiled listings, long reports, comparing two files. files: absolute paths (text); question: what you need, ' +
+  'precise. logcat: true digests a logcat first (tools/logdigest.js) and asks over the digest. model: haiku (default) or sonnet for harder ' +
+  'reasoning. Returns only the answer with quoted lines and the cost. Nothing else leaves the machine.'
+
+export const TRANSLATE_DESCRIPTION =
+  'Translate text files on the API credits configured for this machine (Haiku by default), NOT your quota: release notes, READMEs, UI strings, letters. files: ' +
+  'absolute paths; to: uk | en | ru | de | fr | es | pl. go: false (default) = dry run with the cost; true = translate. The result goes next ' +
+  'to the source as NAME.<to>.EXT (or outDir); an existing file is not overwritten unless overwrite.'
+
+async function node($: EngineInterface, argv: string[]): Promise<{ result: string } | { deny: string }> {
+  let ran
+  try { ran = await $.process.run(argv, { timeoutMs: 300000 }) } catch (error) { return { deny: `did not finish in 5 min or could not start: ${String(error).slice(0, 300)}` } }
+  const out = (ran.stdout + (ran.stderr ? '\n' + ran.stderr : '')).trim()
+  if (ran.exitCode !== 0) return { deny: out.slice(-1500) || `exit ${ran.exitCode}` }
+
+  return { result: out.length > 12000 ? out.slice(-12000) : out }
+}
+
+export async function runAsk($: EngineInterface, a: AskArgs): Promise<{ result: string } | { deny: string }> {
+  const files = (a.files ?? []).map(String).filter(Boolean)
+  const q = String(a.question ?? '').trim()
+  if (!files.length || !q) return { deny: 'ask: give files (absolute paths) and a question' }
+  if (a.logcat) {
+    if (files.length !== 1) return { deny: 'ask: logcat mode takes exactly one file' }
+    const argv = ['node', toolFile($, 'logdigest.js'), files[0], '--ask', q]
+    if (a.model) argv.push('--ask-model', String(a.model))
+
+    return node($, argv)
+  }
+  const argv = ['node', toolFile($, 'ask.js'), '--q', q]
+  if (a.model) argv.push('--model', String(a.model))
+  if (a.maxChars) argv.push('--max-chars', String(Math.min(800000, Math.max(5000, Number(a.maxChars) || 400000))))
+
+  return node($, [...argv, ...files])
+}
+
+export async function runTranslate($: EngineInterface, a: TranslateArgs): Promise<{ result: string } | { deny: string }> {
+  const files = (a.files ?? []).map(String).filter(Boolean)
+  const to = String(a.to ?? '').trim()
+  if (!files.length || !to) return { deny: 'translate: give files (absolute paths) and to (uk, en, ru, ...)' }
+  const argv = ['node', toolFile($, 'translate.js'), '--to', to]
+  if (a.go) argv.push('--go')
+  if (a.overwrite) argv.push('--overwrite')
+  if (a.outDir) argv.push('--out-dir', String(a.outDir))
+  if (a.model) argv.push('--model', String(a.model))
+
+  return node($, [...argv, ...files])
+}

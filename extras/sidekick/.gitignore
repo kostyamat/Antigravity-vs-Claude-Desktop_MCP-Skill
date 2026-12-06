@@ -1,0 +1,2 @@
+# The engine writes its own type declarations here when it loads the mod.
+.claude-plugin/types/

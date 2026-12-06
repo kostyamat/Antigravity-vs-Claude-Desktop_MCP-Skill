@@ -1,0 +1,6 @@
+{
+  "name": "sidekick",
+  "owner": { "name": "kostyamat" },
+  "description": "Mods for long Claude Code sessions.",
+  "plugins": [{ "name": "sidekick", "source": "./", "description": "Compaction guard, ledger, tools on demand, side work on API credits." }]
+}

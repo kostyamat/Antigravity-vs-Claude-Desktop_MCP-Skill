@@ -1,0 +1,217 @@
+import type { EngineInterface } from 'claude-code'
+
+// A session's memory: one JSON-lines ledger per project, at <project>/.agents/ledger/LEDGER.jsonl, and a second file INBOX.jsonl beside it where a
+// secretary (a scheduled job of your own, if you run one) may leave CANDIDATES that the session accepts or rejects. "Owner" in the texts below is
+// the person the session works for. The file is the project's; the tools exist only in a project that has the ledger folder, so a session
+// without one pays nothing for them. What rides in the context is short on purpose (full lines once grew a session's context from 30 to 48 %):
+// a line of 170 characters, an entry shown once per process, at most five matches, nothing at all on a quiet day.
+
+export const KINDS = ['decision', 'todo', 'next', 'event', 'fact', 'result', 'promise', 'ask', 'device', 'defect', 'idea', 'reminder'] as const
+export type Kind = (typeof KINDS)[number]
+export type Entry = {
+  id: number
+  at: string
+  kind: Kind
+  keys: string[]
+  text: string
+  quote?: string
+  ref?: string
+  due?: string
+  status: 'open' | 'done' | 'superseded'
+  closed_at?: string
+  how?: string
+}
+// A candidate of kind 'close' does not become an entry: accepting it closes the open entry `closes` (done, how = its text).
+export type Candidate = { id: number; at: string; kind: Kind | 'close'; keys: string[]; text: string; ref?: string; quote?: string; due?: string; closes?: number }
+
+export const DIR = '.agents/ledger'
+
+// ── pure parts ──────────────────────────────────────────────────────────────────────────────
+
+export function parseLines<T>(raw: string): T[] {
+  const out: T[] = []
+  for (const line of String(raw).split('\n')) {
+    const t = line.trim()
+    if (!t) continue
+    try { out.push(JSON.parse(t) as T) } catch { /* a broken line is skipped, never fatal */ }
+  }
+
+  return out
+}
+
+export const toLines = (list: readonly unknown[]): string => list.map(x => JSON.stringify(x)).join('\n') + '\n'
+
+// The clock the ledger is written in: one fixed clock (UTC+1, labelled CET), so entries written on any machine order the same and "today" is one day.
+export function stamp(d: Date): string {
+  return new Date(d.getTime() + 60 * 60 * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' CET'
+}
+
+// Filler words in English and Ukrainian: not worth matching on (functional data, not prose).
+const STOP = new Set(
+  ('the and for that this with from have what when will your into are was not but you they them ' +
+    '\u0442\u0430\u043c \u0442\u0443\u0442 \u0442\u0430\u043a \u0449\u043e \u044f\u043a \u0430\u043b\u0435 \u0430\u0431\u043e \u0449\u043e\u0431 \u0434\u043b\u044f \u043f\u0440\u043e \u043f\u0440\u0438 ' +
+    '\u0446\u0435\u0439 \u0446\u044f \u0446\u0435 \u0446\u0456 \u0439\u043e\u0433\u043e \u0457\u0457 \u0432\u043e\u043d\u0430 \u0432\u043e\u043d\u043e \u0432\u043e\u043d\u0438 \u043c\u0435\u043d\u0456 \u0442\u043e\u0431\u0456 \u0442\u0435\u0431\u0435 \u043c\u0435\u043d\u0435 ' +
+    '\u0449\u0435 \u0432\u0436\u0435 \u0442\u0440\u0435\u0431\u0430 \u043c\u043e\u0436\u043d\u0430 \u0431\u0443\u0434\u0435 \u0431\u0443\u043b\u043e \u0457\u0445 \u043d\u0430\u0441 \u0432\u0430\u0441 \u043d\u0430\u0448 \u0432\u0430\u0448 ' +
+    '\u044f\u043a\u0438\u0439 \u044f\u043a\u0430 \u044f\u043a\u0435 \u044f\u043a\u0456 \u0442\u0430\u043a\u043e\u0436 \u0442\u043e\u043c\u0443 \u044f\u043a\u0449\u043e \u043a\u043e\u043b\u0438 \u0442\u043e\u0434\u0456 \u043f\u0440\u043e\u0441\u0442\u043e').split(' '),
+)
+
+export function stems(text: string): string[] {
+  const words = text.toLowerCase().match(/[\p{L}\p{N}_.-]{3,}/gu) ?? []
+  const set = new Set<string>()
+  for (const w of words) if (!STOP.has(w)) set.add(w.slice(0, 6))
+
+  return [...set]
+}
+
+export function score(e: Pick<Entry, 'text' | 'quote' | 'keys' | 'ref'>, qs: readonly string[]): number {
+  if (qs.length === 0) return 0
+  const hay = stems([e.text, e.quote ?? '', e.keys.join(' '), e.ref ?? ''].join(' '))
+  const keyStems = new Set(stems(e.keys.join(' ')))
+  let s = 0
+  for (const q of qs) {
+    if (keyStems.has(q)) s += 3
+    else if (hay.includes(q)) s += 1
+  }
+
+  return s
+}
+
+export function line(e: Entry): string {
+  const st = e.status === 'open' ? '' : ` [${e.status}${e.how ? ': ' + e.how : ''}]`
+  const due = e.due ? ` (due ${e.due})` : ''
+
+  return `#${e.id} ${e.kind} ${e.at}${st}${due} — ${e.text}${e.quote ? ` (owner: «${e.quote}»)` : ''}${e.ref ? ` -> ${e.ref}` : ''}`
+}
+
+// The short form that rides in the context on its own; the full entry is one ledger_find away.
+export function brief(e: Pick<Entry, 'id' | 'kind' | 'text' | 'status'>, max = 170): string {
+  const st = e.status === 'open' ? '' : ` [${e.status}]`
+  const t = e.text.length > max ? e.text.slice(0, max - 1) + '…' : e.text
+
+  return `#${e.id} ${e.kind}${st} — ${t}`
+}
+
+export function find(list: readonly Entry[], q: string, o: { kind?: string; status?: string; limit?: number; minScore?: number; overdueAt?: string } = {}): Entry[] {
+  const qs = stems(q)
+  const min = o.minScore ?? 1
+
+  return list
+    .filter(e => (!o.kind || e.kind === o.kind) && (!o.status || e.status === o.status))
+    .filter(e => !o.overdueAt || (e.status === 'open' && !!e.due && e.due < o.overdueAt))
+    .map(e => ({ e, s: q ? score(e, qs) : 1 }))
+    .filter(x => x.s >= min)
+    .sort((a, b) => b.s - a.s || b.e.id - a.e.id)
+    .slice(0, o.limit ?? 12)
+    .map(x => x.e)
+}
+
+export const nextId = (list: readonly { id: number }[]): number => list.reduce((m, x) => Math.max(m, x.id), 0) + 1
+
+// Accept candidates: they become ledger entries (new ids, status open) and leave the inbox. Unknown ids are reported, nothing else changes.
+export function accept(ledger: readonly Entry[], inbox: readonly Candidate[], ids: readonly number[], at: string): { ledger: Entry[]; inbox: Candidate[]; taken: Entry[]; missing: number[] } {
+  const want = new Set(ids)
+  const taken: Entry[] = []
+  const out = ledger.slice()
+  let id = nextId([...ledger, ...inbox]) // one numbering for both files
+  for (const c of inbox) {
+    if (!want.has(c.id)) continue
+    if (c.kind === 'close') {
+      const i = out.findIndex(e => e.id === c.closes && e.status === 'open')
+      if (i < 0) continue
+      const upd: Entry = { ...(out[i] as Entry), status: 'done', how: `${c.text}${c.ref ? ` (${c.ref})` : ''}`, closed_at: at }
+      out[i] = upd
+      taken.push(upd)
+      continue
+    }
+    const e: Entry = { id: id++, at, kind: c.kind, keys: c.keys, text: c.text, ...(c.quote ? { quote: c.quote } : {}), ...(c.ref ? { ref: c.ref } : {}), ...(c.due ? { due: c.due } : {}), status: 'open' }
+    out.push(e)
+    taken.push(e)
+  }
+  const have = new Set(inbox.map(c => c.id))
+
+  return { ledger: out, inbox: inbox.filter(c => !want.has(c.id)), taken, missing: ids.filter(i => !have.has(i)) }
+}
+
+export const reject = (inbox: readonly Candidate[], ids: readonly number[]): { inbox: Candidate[]; dropped: number } => {
+  const want = new Set(ids)
+  const keep = inbox.filter(c => !want.has(c.id))
+
+  return { inbox: keep, dropped: inbox.length - keep.length }
+}
+
+// What rides in the context of a lead, every request (a section of the system prompt): open next steps and to-dos, today's decisions and events,
+// what is overdue, and the inbox. Empty when there is nothing: a quiet day costs nothing.
+export function section(ledger: readonly Entry[], inbox: readonly Candidate[], now: string, file: string): string {
+  if (ledger.length === 0 && inbox.length === 0) return ''
+  const today = now.slice(0, 10)
+  // The one-time backfill catalogue (ref «backfill …», tools/backfill.js) can add thousands of entries: they stay searchable, but the every-turn
+  // list shows the lead's own open steps first, and the backfill ones only as a count.
+  const isBackfill = (x: Entry) => /^backfill /.test(x.ref ?? '')
+  const openAll = ledger.filter(x => x.status === 'open' && (x.kind === 'next' || x.kind === 'todo' || x.kind === 'promise'))
+  const open = openAll.filter(x => !isBackfill(x)).slice(-30)
+  const openBackfill = openAll.length - openAll.filter(x => !isBackfill(x)).length
+  const events = ledger.filter(x => x.kind === 'event' && x.at.startsWith(today)).slice(-15)
+  const decisions = ledger.filter(x => x.kind === 'decision' && x.status === 'open' && x.at.startsWith(today) && !/^backfill /.test(x.ref ?? '')).slice(-20)
+  const overdue = find(ledger, '', { overdueAt: now.slice(0, 16), limit: 10 })
+  const parts = [
+    `# This lead's ledger (file ${file})`,
+    'Search it (ledger_find) before asking the owner or a line anything, and before saying "unknown". Record every new owner decision, to-do or next step',
+    'at once (ledger_add); close what is finished (ledger_close). Lines are cut; the full entry: ledger_find with its words.',
+  ]
+  if (open.length) parts.push('## Open next steps, promises and to-dos', ...open.map(x => brief(x)))
+  if (openBackfill) parts.push(`(+ ${openBackfill} open items from the backfill catalogue: ledger_find q="<topic>" status=open; BACKFILL_*.md in this ledger folder)`)
+  if (overdue.length) parts.push('## OVERDUE', ...overdue.map(x => brief(x) + ` (due ${x.due})`))
+  if (decisions.length) parts.push('## Owner decisions today', ...decisions.map(x => brief(x)))
+  if (events.length) parts.push('## Events today', ...events.map(x => brief(x)))
+  if (inbox.length) {
+    // Unclaimed results and closings first: they are what gets lost; then the rest, newest first.
+    const rank = (c: Candidate) => (/^UNCLAIMED/.test(c.text) ? 0 : c.kind === 'close' ? 1 : c.kind === 'ask' || c.kind === 'decision' ? 2 : 3)
+    const shownIn = inbox.slice().sort((a, b) => rank(a) - rank(b) || b.id - a.id).slice(0, 8)
+    parts.push(`## Inbox: ${inbox.length} candidate(s) from the secretary — deal with them now (ledger_accept / ledger_reject by id; ledger_inbox lists all)`,
+      ...shownIn.map(c => (c.kind === 'close' ? `#${c.id} close #${c.closes} — ${c.text.slice(0, 120)}` : brief({ id: c.id, kind: c.kind as Kind, text: c.text, status: 'open' }, 140))))
+    if (inbox.length > shownIn.length) parts.push(`… and ${inbox.length - shownIn.length} more`)
+  }
+
+  return parts.join('\n').slice(0, 7000)
+}
+
+// ── files ───────────────────────────────────────────────────────────────────────────────────
+
+export type Where = { dir: string; ledger: string; inbox: string }
+
+// The project's ledger folder, if it has one: the session's folder or up to three parents. A project starts a ledger by creating the folder.
+export async function locate($: EngineInterface): Promise<Where | undefined> {
+  let cwd = ''
+  try { cwd = String(await $.session.cwd()).replace(/\\/g, '/').replace(/\/+$/, '') } catch { return undefined }
+  let at = cwd
+  for (let i = 0; i < 4 && at; i++) {
+    const dir = `${at}/${DIR}`
+    if (await $.fs.exists(dir)) return { dir, ledger: `${dir}/LEDGER.jsonl`, inbox: `${dir}/INBOX.jsonl` }
+    const up = at.replace(/\/[^/]*$/, '')
+    if (up === at || !up.includes('/')) break
+    at = up
+  }
+
+  return undefined
+}
+
+const cache = new Map<string, { mtime: number; list: unknown[] }>()
+
+// Read a JSON-lines file, served from memory until it changes on disk (another account, a hand edit, the secretary).
+export async function readList<T>($: EngineInterface, file: string): Promise<T[]> {
+  const st = await $.fs.stat(file).catch(() => undefined)
+  const mtime = st?.mtimeMs ?? 0
+  const hit = cache.get(file)
+  if (hit && hit.mtime === mtime) return hit.list as T[]
+  const raw = await $.fs.read(file).catch(() => '')
+  const list = parseLines<T>(raw)
+  cache.set(file, { mtime, list })
+
+  return list
+}
+
+export async function writeList($: EngineInterface, file: string, list: readonly unknown[]): Promise<void> {
+  await $.fs.write(file, toLines(list))
+  const st = await $.fs.stat(file).catch(() => undefined)
+  cache.set(file, { mtime: st?.mtimeMs ?? -1, list: list.slice() })
+}

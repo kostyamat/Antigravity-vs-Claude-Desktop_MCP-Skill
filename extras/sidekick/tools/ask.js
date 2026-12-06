@@ -1,0 +1,77 @@
+#!/usr/bin/env node
+'use strict';
+// Ask a cheap model (default Haiku 5.5) a question over files, on API credits, so that a working session does not read big files on its own
+// subscription quota: digests, log reads, CSV captures, comparisons go here.
+//
+//   node tools/ask.js --q "question" [--model haiku|sonnet] [--max-chars 400000] FILE [FILE ...]
+//
+// The files are read as text (a binary file is refused), each one is cut to its share of --max-chars (head and tail kept, the cut is said),
+// and sent with the question. The answer only is printed, with the cost. The key is read from ~/.claude/anthropic_api_key.txt (or
+// ANTHROPIC_KEY_FILE), never printed or stored. Only the named files leave the machine. A run is refused when the month's budget is spent
+// (tools/spend.js). For a big logcat, run tools/logdigest.js first and ask over its digest.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const prices = require('./prices');
+const spend = require('./spend');
+
+const SYSTEM =
+  'You read files for an engineer who must not spend time reading them himself. Answer the question from the files only. ' +
+  'Quote the exact lines or values you rely on (with the file name and, when you can, the line number). Say plainly what the files do ' +
+  'not show. Do not guess a cause the files do not support. Be brief: at most 25 lines unless the question asks for a table or a full list.';
+
+function readText(file, budget) {
+  const buf = fs.readFileSync(file);
+  if (buf.subarray(0, 8000).includes(0)) throw new Error(`${file} looks binary; convert it to text first`);
+  let text = buf.toString('utf8');
+  if (text.length > budget) {
+    const half = Math.floor(budget / 2);
+    text = text.slice(0, half) + `\n\n[... ${text.length - budget} characters cut from the middle by ask.js ...]\n\n` + text.slice(-half);
+  }
+  return text;
+}
+
+async function ask(files, question, model, maxChars) {
+  model = prices.resolve(model || 'haiku');
+  const share = Math.max(2000, Math.floor(maxChars / Math.max(1, files.length)));
+  const parts = files.map(f => `=== FILE ${f} ===\n${readText(f, share)}`);
+  const body = parts.join('\n\n') + `\n\n=== QUESTION ===\n${question}`;
+  const estIn = Math.ceil(body.length / 3.5);
+  const est = prices.cost(model, estIn, 2000, false);
+  spend.guard(est);
+  const keyFile = process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt');
+  let key = '';
+  try { key = fs.readFileSync(keyFile, 'utf8').trim(); } catch (_) {}
+  if (!/^sk-ant-/.test(key)) throw new Error(`no API key in ${keyFile}`);
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
+    body: JSON.stringify({ model, max_tokens: 4000, system: SYSTEM, messages: [{ role: 'user', content: body }] }),
+  });
+  const out = await res.json();
+  if (!res.ok) throw new Error(`API ${res.status}: ${JSON.stringify(out).slice(0, 300)}`);
+  const u = out.usage;
+  const cost = prices.cost(model, u.input_tokens, u.output_tokens, false);
+  spend.record('ask', model, cost, question);
+  return { text: out.content.filter(c => c.type === 'text').map(c => c.text).join(''), model, cost, tin: u.input_tokens, tout: u.output_tokens };
+}
+
+module.exports = { ask, readText };
+
+if (require.main === module) {
+  (async () => {
+    const a = process.argv.slice(2);
+    const valued = new Set(['--q', '--model', '--max-chars']);
+    const opt = (n, d) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : d; };
+    const files = a.filter((x, i) => !x.startsWith('--') && !valued.has(a[i - 1]));
+    const q = opt('--q');
+    if (!q || !files.length) { console.log('usage: node tools/ask.js --q "question" [--model haiku] [--max-chars 400000] FILE [FILE ...]'); process.exit(2); }
+    for (const f of files) if (!fs.existsSync(f)) { console.error(`no such file: ${f}`); process.exit(2); }
+    try {
+      const r = await ask(files, q, opt('--model'), Number(opt('--max-chars', '400000')));
+      console.log(r.text);
+      console.log(`\n[ask.js: ${r.model}, ${r.tin} in / ${r.tout} out tokens = ${r.cost.toFixed(4)} USD on the API credits]`);
+    } catch (e) { console.error(`ask.js: ${e.message}`); process.exit(1); }
+  })();
+}
