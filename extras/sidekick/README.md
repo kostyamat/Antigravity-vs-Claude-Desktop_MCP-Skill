@@ -13,7 +13,7 @@ It does not need the Agent Bridge board: it works in any Claude Code session.
 | --- | --- | --- |
 | **Compaction guard** | Before the conversation is compacted, a cheap model reads all of it and writes your decisions (in your words), the session's promises, the next step and the open questions into a ledger file. The first prompt after the compaction carries the open items back in full. A compaction is never blocked: without a key or a budget it happens as usual. | yes |
 | **Ledger and focus** | In a project that has the folder `.agents/ledger/`, the session gets tools to record, find and close decisions, to-dos and promises, and a short section in its system prompt with what is open and what is next. | no |
-| **Side work** | Two tools the session uses instead of its own quota: `ask` (a question over big files: logs, captures, listings, long reports, and over pictures: a screenshot is looked at by the cheap model, not by the session) and `translate` (text files into another language, code blocks left alone). | yes |
+| **Side work** | Two tools the session uses instead of its own quota: `ask` (a question over big files: logs, captures, listings, long reports, and over pictures: a screenshot is looked at by the cheap model, not by the session) and `translate` (text files into another language, code blocks left alone; and an Android app's `res/values/strings.xml` into any number of languages as one batch at half price, see below). | yes |
 | **Spend guard** | Every call on the credits is counted in one file; a run that would take the billing cycle past your limit minus a reserve is refused. | — |
 | **Servers and tool schemas on demand** | MCP servers you list are not started until a session asks for one with the `use` tool. The schemas of rarely used built-in tools wait behind ToolSearch instead of riding in every request. | no |
 
@@ -190,3 +190,26 @@ node tools/test_prices.js
 node tools/test_translate.js
 node tools/test_logdigest.js
 ```
+
+## Translating an Android app
+
+`tools/translate-android.js` translates `res/values/strings.xml` into as many languages as you name, and writes
+`res/values-<qualifier>/strings.xml` for each. Ask the session ("translate this app's strings into uk, de, pl with a
+proofreading pass"), or run it yourself in an ordinary terminal from the mod's folder:
+
+```
+node tools/translate-android.js --to uk,de,pt-rBR --proof path/to/res/values/strings.xml
+```
+
+That is a dry run: it prints how many strings and what it would cost. Add `--go` to start. The work goes as one
+Message Batch, at half the price; the answer comes minutes to hours later, so the command prints a job id and you
+collect it with `node tools/translate-android.js --collect <job>` (add `--no-wait` to the first command if you do
+not want it to wait). `--direct` sends a small job at once at the full price.
+
+* **The translator's standing rules:** the shortest wording a native speaker expects on a button; names people say
+  in English (Bluetooth, USB, your product) stay in English; in a wordy language, the abbreviations its speakers
+  really use. Placeholders (`%1$s`), tags and escapes are kept, plurals get the forms the language needs.
+* **`--proof`** adds a second pass: a proofreader with the same rules corrects what is wrong or too long.
+* **`--glossary file.json`**: `{ "keep": ["MyApp"], "terms": { "track": "a song, not a path" }, "de": { "Save": "Sichern" } }`.
+* Only strings a language lacks are sent; what is already translated stays (`--overwrite` translates all again).
+  A translation that lost a placeholder is not written and is listed, and Android shows the default string there.
