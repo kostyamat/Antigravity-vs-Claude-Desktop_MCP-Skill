@@ -1078,7 +1078,10 @@ function quoteInto(m, selected, comment) {
   grow();
   t.scrollTop = t.scrollHeight;
   renderChips();
-  if (comment === undefined) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+  // The message box takes the keyboard in every case. After a quote with its answer the keyboard used to be nowhere (the
+  // line of the quote had just closed), so the next Enter sent nothing and the message went only by the button
+  // (owner, 06.12.2026). Picking the next passage is done with the mouse and loses nothing by it.
+  t.focus(); t.setSelectionRange(t.value.length, t.value.length);
 }
 
 // Select text in a message and the quote is offered right there, at the selection: no
