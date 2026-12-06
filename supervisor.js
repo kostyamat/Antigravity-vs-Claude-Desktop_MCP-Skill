@@ -355,6 +355,8 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
     const text = String(rec.message || '').trim();
     if (!text) return true;
     const room = config().room;
+    // Seen at once under his message ("read by Supervisor (Haiku)"), while the run that answers it is still starting.
+    try { bridgeDb.updateMessage(rec.id, { readBy: (rec.readBy || []).concat(['Supervisor (Haiku)/' + ME]) }); } catch (_) {}
     orderChain = orderChain.then(async () => {
       try {
         const history = bridgeDb.readAllMessages({ room, limit: 16 }).filter(m => m.id < rec.id);

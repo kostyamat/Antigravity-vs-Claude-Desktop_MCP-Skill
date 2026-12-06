@@ -66,7 +66,9 @@ function receipts(board, now) {
     const next = board.findIndex((n, k) => k > i && isOwner(n) && (n.room || '') === (m.room || ''));
     if (next > 0) mine = mine.filter(n => n.replyTo === m.id || n.id < board[next].id);
     const readers = (m.readBy || []).map(String).filter(r => !/^human/i.test(r));
-    const asked = m.to && m.to !== 'all' ? m.to : '';
+    // Taken by the supervisor on Haiku (supervisor.js order): it is the one he is waiting for, whoever the page addressed.
+    const taken = readers.find(r => /^Supervisor \(/.test(r));
+    const asked = taken ? taken.split('/')[0] : m.to && m.to !== 'all' ? m.to : '';
     const read = asked ? readers.some(r => r.split('/')[0] === asked) : readers.length > 0;
     const first = mine[0], last = mine[mine.length - 1];
     out[m.id] = {

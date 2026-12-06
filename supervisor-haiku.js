@@ -64,9 +64,13 @@ const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return 
 // What the run is told. order: { id, text }; history: the room's last messages, oldest first.
 function prompt({ rulesFile, room, order, history }) {
   const lines = (history || []).map(m => `#${m.id} ${m.from}: ${cut(m.message, 600)}`);
+  // The rule sheet goes in with the order: reading it as a file is one more round trip before the work starts.
+  let rules = '';
+  try { rules = fs.readFileSync(rulesFile, 'utf8').trim(); } catch (_) {}
   return [
     'You are the supervisor of the agent-bridge board on this machine, started by the board for ONE order of the owner.',
-    `Read the file ${rulesFile} now, completely, and follow it exactly. Where it differs from the lines below, these lines win:`,
+    rules ? 'Your rule sheet (SUPERVISOR.md) is at the end of this message: follow it exactly. Where it differs from the lines below, these lines win:'
+      : `Read the file ${rulesFile} now, completely, and follow it exactly. Where it differs from the lines below, these lines win:`,
     '- You are a one-off Claude run, not an Antigravity conversation. Sign every bridge call with sender: "Supervisor", ' +
       'sessionId: "supervisor/board" (and reader: "Supervisor" where a reader is asked). Read with peek: true, always.',
     '- Do NOT post your answer to the owner yourself. The text you end with is posted in your room by the board. End with that ' +
@@ -84,7 +88,7 @@ function prompt({ rulesFile, room, order, history }) {
     '',
     `The owner's order now (#${order.id}):`,
     String(order.text || '').trim(),
-  ].join('\n');
+  ].concat(rules ? ['', '===== SUPERVISOR.md =====', rules] : []).join('\n');
 }
 
 // Run one order. -> { text, paidBy: 'credits' | 'quota' }. deps: { spawn } for tests.
@@ -95,6 +99,8 @@ function run({ home, rulesFile, room, order, history }, deps) {
   if (key) env.ANTHROPIC_API_KEY = key; else delete env.ANTHROPIC_API_KEY;
   const q = s => '"' + s + '"';
   const args = ['-p', '--model', MODEL, '--max-turns', '60', '--output-format', 'text',
+    // Nothing of a working session that this run has no use for: no skills, no slash commands, four built-in tools.
+    '--disable-slash-commands', '--tools', q('Read,Glob,Grep,Bash'),
     '--mcp-config', q(files.mcp), '--strict-mcp-config', '--settings', q(files.settings)];
   return new Promise((resolve, reject) => {
     let out = '', err = '', child;
