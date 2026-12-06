@@ -10,7 +10,8 @@ const path = require('path');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-describe-'));
 process.env.ANTHROPIC_KEY_FILE = path.join(home, 'key.txt');
 const stub = (file, exports) => { require.cache[require.resolve(file)] = { id: file, filename: file, loaded: true, exports }; };
-stub('./antigravity-api', { create: async () => 'conv-1', send: () => {}, locate: () => ({}) });
+const conversations = [];
+stub('./antigravity-api', { create: async o => { conversations.push(o); return 'conv-1'; }, send: () => {}, locate: () => ({}) });
 stub('./antigravity-quota', { read: async () => { throw new Error('not asked here'); }, remember: () => ({}), warning: () => null });
 stub('./db-guard', { createGuard: () => ({ check: () => ({ ok: true, problem: '' }), live: () => ({}), sound: () => '', repair: () => ({}) }) });
 
@@ -36,6 +37,7 @@ function picture(ext) {
 }
 const minutesAgo = m => new Date(Date.now() - m * 60000).toISOString();
 
+const rooms = new Map();
 function board(queue) {
   return {
     bridgeDb: {
@@ -43,7 +45,8 @@ function board(queue) {
       readDescriptions: state => queue.filter(q => !state || q.state === state),
       setDescriptionState: (md, state) => { queue.find(q => q.md === md).state = state; },
       getDb: () => ({ prepare: () => ({ get: () => ({ n: 0 }) }) }),
-      getRoom: () => null, createRoom: () => ({ id: 'supervisor' }), addMessage: () => ({ id: 1 }), touchRoom: () => {}
+      getRoom: id => rooms.get(id) || null, createRoom: (name, members) => { const r = { id: 'supervisor', name, members }; rooms.set(r.id, r); return r; },
+      addMessage: () => ({ id: 1 }), touchRoom: () => {}
     },
     cardsLib: { claudeCardsEverywhere: () => [], geminiCards: () => [] }, router: { nameOf: s => s }, home
   };
@@ -127,14 +130,33 @@ const ok = name => { n++; console.log('ok ' + name); };
     await sv.tick(false);
     assert.match(fs.readFileSync(off.md, 'utf8'), /\(the supervisor is off\)/);
     assert.strictEqual(calls.length, 5);
+    // The owner's switch: on Haiku a fresh picture is described at once, and no Antigravity conversation is started or
+    // asked; the supervisor still gets its room. Only the three known names are taken.
+    const mine = picture();
+    queue.push({ md: mine.md, source: mine.source, state: 'pending', created: minutesAgo(0) });
+    setConfig({ enabled: false });
+    sv = createSupervisor(board([]));
+    assert.strictEqual(sv.view().who, 'antigravity');
+    assert.strictEqual(sv.configure({ who: 'gpt' }).who, 'antigravity');
+    assert.strictEqual(sv.configure({ who: 'auto' }).who, 'auto');
+    assert.strictEqual(sv.configure({ who: 'haiku' }).who, 'haiku');
+    assert.deepStrictEqual([sv.view().who, sv.view().haikuKey], ['haiku', true]);
+    setConfig({ enabled: true, who: 'haiku' });
+    sv = createSupervisor(board(queue));
+    conversations.length = 0; rooms.clear();
+    const round = await sv.tick(false);
+    assert.match(fs.readFileSync(mine.md, 'utf8'), /\(the supervisor runs on Haiku\)/);
+    assert.deepStrictEqual([conversations.length, rooms.has('supervisor'), rooms.get('supervisor').members.length, round.lastError], [0, true, 1, '']);
+    assert.strictEqual(calls.length, 6);
     // No key: the board leaves everything as it is.
     fs.unlinkSync(process.env.ANTHROPIC_KEY_FILE);
     const none = picture();
     queue.push({ md: none.md, source: none.source, state: 'pending', created: minutesAgo(0) });
     assert.deepStrictEqual(await sv.sweepDescriptions(), []);
     assert.ok(img.waiting(none.md));
-    assert.strictEqual(calls.length, 5);
-    ok('out of quota or switched off: described at once; with no API key the board does nothing');
+    assert.strictEqual(calls.length, 6);
+    assert.strictEqual(sv.view().haikuKey, false);
+    ok('out of quota, switched off, or switched to Haiku: described at once; with no API key the board does nothing');
   } finally {
     global.fetch = realFetch;
     delete process.env.ANTHROPIC_KEY_FILE;
