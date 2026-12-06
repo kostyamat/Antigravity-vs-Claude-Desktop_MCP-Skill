@@ -34,6 +34,13 @@ function python() {
   return '';
 }
 
+// The same interpreter without a console window, where there is one (Windows: pythonw.exe beside python.exe).
+function windowless(py) {
+  const w = path.join(path.dirname(py), 'pythonw.exe');
+  try { if (/python\.exe$/i.test(py) && fs.statSync(w).isFile()) return w; } catch (_) {}
+  return py;
+}
+
 function call(method, pathname, headers, body, timeoutMs) {
   return new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port: PORT, path: pathname, method, headers: headers || {}, timeout: timeoutMs || 5000 }, res => {
@@ -58,7 +65,10 @@ function ensure() {
     if (h) return h;
     const py = python();
     if (!py) throw new Error('local dictation is not installed on this machine (no dictation/.venv): choose the browser engine on the Settings tab, or install it as dictation.js says');
-    const child = spawn(py, [path.join(DIR, 'whisper_server.py')], { cwd: DIR, detached: true, stdio: 'ignore', windowsHide: true,
+    // Without a window: python.exe is a console program, and started from the board (which has no console of its own)
+    // Windows opened a terminal window for it on the owner's screen at every start (06.12.2026). pythonw.exe is the same
+    // interpreter with no console at all.
+    const child = spawn(windowless(py), [path.join(DIR, 'whisper_server.py')], { cwd: DIR, detached: true, stdio: 'ignore', windowsHide: true,
       env: Object.assign({}, process.env, { BRIDGE_DICTATION_PORT: String(PORT) }) });
     child.on('error', () => {});
     child.unref();
