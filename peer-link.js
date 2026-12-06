@@ -744,6 +744,14 @@ function knocked(from, body, header) {
   const url = `http://${addr.includes(':') ? '[' + addr + ']' : addr}:${port}`;
   const name = freeName(slug((body && body.machine) || header) || 'machine', url, cfg);
   if (peers(cfg).some(p => p.url === url)) return { state: 'linked', machine: machineName(cfg) };
+  // It knocks with the one-time pass of an invitation the owner sent (machine-invite.js): linked at once, from
+  // the tailnet too, and the pass is used up. A wrong or old pass changes nothing: the knock waits like any other.
+  if (body && body.invite && require('./machine-invite').takePass(cfg, body.invite)) {
+    cfg.peers = (cfg.peers || []).concat([{ name, url }]);
+    cfg.peerRequests = (cfg.peerRequests || []).filter(r => r.url !== url);
+    writeConfig(cfg);
+    return { state: 'linked', machine: machineName(cfg) };
+  }
   // "Trust my network" is for the home network. A tailnet may hold devices that are not the owner's (a
   // friend given a way in): a machine knocking from it always waits for his Allow.
   if (cfg.trustNetwork === true && !isTailnet(addr) && (isPrivate(addr) || isLoopback(addr))) {
@@ -768,7 +776,7 @@ function freeName(name, url, cfg) {
 
 // Link this board to the board at `address` and tell it so. → { name, url, state }
 // state: 'linked' (it has us too) or 'pending' (its owner has to allow it there).
-async function linkTo(address, port) {
+async function linkTo(address, port, invite) {
   const host = String(address || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
   if (!host) throw new Error('an address is needed');
   const url = /:\d+$/.test(host) ? `http://${host}` : `http://${host}:${Number(port) || 8787}`;
@@ -779,7 +787,7 @@ async function linkTo(address, port) {
   const p = link(freeName(slug(hello.json.machine), new URL(url).origin, readConfig()), url);
   let state = 'pending';
   try {
-    const k = await request(p, 'POST', '/api/peer/knock', { machine: machineName(), port: myPort() }, 5000);
+    const k = await request(p, 'POST', '/api/peer/knock', Object.assign({ machine: machineName(), port: myPort() }, invite ? { invite: String(invite) } : {}), 5000);
     if (k.status === 200 && k.json.state) state = k.json.state;
   } catch (_) {}
   // A board from before knocking existed (2.8.0-2.8.3) does not answer the knock; if
@@ -885,7 +893,8 @@ async function overview() {
     } catch (_) { return { name: p.name, url: p.url, answers: false, version: '', knowsUs: false }; }
   }));
   return { me: machineName(cfg), addresses: myAddresses(), port: myPort(cfg), open: listenHost(cfg) !== '127.0.0.1',
-           trust: cfg.trustNetwork === true, linked, requests: cfg.peerRequests || [] };
+           trust: cfg.trustNetwork === true, linked, requests: cfg.peerRequests || [],
+           invites: require('./machine-invite').pending(module.exports), inviteToken: require('./machine-invite').hasApiToken() };
 }
 
 // The board page's own calls (/api/machines…). They come from this machine only.
@@ -905,6 +914,15 @@ async function localApi(req, res) {
     if (what === 'refuse') { refuse(String(d.url || '')); return send(200, { ok: true }); }
     if (what === 'unlink') return send(200, { ok: unlink(String(d.name || '')) });
     if (what === 'trust') return send(200, { trust: setTrust(d.on === true) });
+    // Invitations (machine-invite.js): make one, use one, withdraw one, and keep the owner's Tailscale API token.
+    if (what === 'invite' || what === 'accept' || what === 'invite-withdraw' || what === 'invite-token') {
+      const inv = require('./machine-invite');
+      const deps = { peerLink: module.exports, tailscale: require('./tailscale-setup') };
+      if (what === 'invite') return send(200, await inv.make({ authKey: d.authKey, forWhom: d.forWhom, tailnetOnly: d.tailnetOnly === true }, deps));
+      if (what === 'accept') return send(200, await inv.accept(d.invite, deps));
+      if (what === 'invite-withdraw') return send(200, { ok: inv.withdraw(module.exports, d.id) });
+      return send(200, { saved: inv.saveApiToken(d.token) });
+    }
     if (what === 'tailscale') {
       const ts = require('./tailscale-setup');
       if (d.action === 'install') return send(200, await ts.install());
@@ -917,7 +935,7 @@ async function localApi(req, res) {
 }
 
 module.exports = {
-  isPrivate, isTailnet, parseTailnet, tailnetPeers, listenHost, myPort, knocked, linkTo, allow, refuse, setTrust, find, overview, localApi, myAddresses,
+  isPrivate, isTailnet, parseTailnet, tailnetPeers, listenHost, myPort, knocked, linkTo, allow, refuse, setTrust, find, overview, localApi, myAddresses, writeConfig,
   machineName, readConfig, peers, enabled, peerByName, parseAddress, isLoopback, admits, peerAt,
   request, ask, pump, handle, deliver, roomFor, ensureTable, ref, link, unlink, knownProject,
   refreshCards, neighbourCards, syncRooms, changeMember, machinesOf, membersFor, sharedRoom

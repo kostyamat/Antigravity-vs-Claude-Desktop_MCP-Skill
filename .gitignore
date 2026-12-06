@@ -10,6 +10,8 @@ bridge_config.json
 P0_PENDING.txt
 *.log
 
+# The owner's Tailscale API access token (machine-invite.js): a secret, this machine's only.
+tailscale_api_key.txt
 # The page's translations are made on each machine by its own model (ui-locale.js); only the glossary is source.
 locales/ui.*.json
 !locales/ui.glossary.json

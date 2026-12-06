@@ -1416,8 +1416,32 @@ async function checkApps() {
   let mach = null;
   try { mach = await (await fetch('/api/machines')).json(); } catch (_) {}
   if (TAILSCALE === null) await loadTailscale();
-  $('#apps').innerHTML = pauseLine(pau) + line('Claude Desktop', j.claude, 'claude') + line('Antigravity', j.antigravity, 'antigravity') +
-    quotaLine(quo) + supervisorLine(sup, j.antigravity) + machinesLines(mach) + updateLine(upd);
+  let cq = null;
+  try { cq = await (await fetch('/api/claude-quota')).json(); } catch (_) {}
+  // The panel folds (owner, 06.12.2026): folded, it shows what matters at a glance: the quota of Gemini and of Claude,
+  // and whatever asks for the owner (work stopped, an application closed, a machine asking to link, a new version).
+  // Everything else (the supervisor, the machines, Tailscale, invitations) opens with one click; the choice is remembered.
+  const open = localStorage.getItem('appsOpen') === '1';
+  const asks = (mach && !mach.error ? mach.requests || [] : []).length;
+  const brief = (pau ? pauseLine(pau) : '') + (j.claude ? '' : line('Claude Desktop', j.claude, 'claude')) + (j.antigravity ? '' : line('Antigravity', j.antigravity, 'antigravity')) +
+    quotaLine(quo) + claudeQuotaLine(cq) + (open ? '' : updateLine(upd)) +
+    (!open && asks ? '<div class="receipt late"><i></i>' + esc(T('{n} machine(s) ask to link: open the panel', { n: asks })) + '</div>' : '');
+  const rest = (pau ? '' : pauseLine(pau)) + (j.claude ? line('Claude Desktop', j.claude, 'claude') : '') + (j.antigravity ? line('Antigravity', j.antigravity, 'antigravity') : '') +
+    supervisorLine(sup, j.antigravity) + machinesLines(mach) + updateLine(upd);
+  $('#apps').innerHTML = brief +
+    '<div><i class="none"></i><button type="button" class="link-btn" data-apps-toggle="1" title="' + esc(T('The applications, the supervisor, the linked machines, Tailscale and invitations')) + '">' +
+    esc(open ? '▾ ' + T('Less') : '▸ ' + T('More')) + '</button></div>' +
+    (open ? '<section class="apps-more">' + rest + '</section>' : '');
+}
+// What is left of each Claude account, as Claude last reported it: the tightest window of each account that has a fresh figure.
+function claudeQuotaLine(list) {
+  const fresh = (list || []).filter(a => !a.stale && (a.windows || []).length);
+  if (!fresh.length) return '';
+  const worst = a => a.windows.reduce((m, w) => (w.left < m.left ? w : m), a.windows[0]);
+  const low = Math.min(...fresh.map(a => worst(a).left));
+  const tip = fresh.map(a => (a.plan || 'Claude') + ' · ' + a.account + '\n' + a.windows.map(w => '  ' + Math.round(w.left) + '% — ' + w.label + (w.resetsAt ? ' — ' + fullDate(w.resetsAt) : '')).join('\n')).join('\n');
+  return '<div title="' + esc(tip) + '"' + (low <= 20 ? ' class="receipt late"' : '') + '><i class="' + (low > 5 ? 'up' : '') + '"></i>' + esc(T('Quota:')) + ' ' +
+    fresh.map(a => Math.round(worst(a).left) + '% Claude' + (a.plan ? ' ' + esc(a.plan) : '')).join(' · ') + '</div>';
 }
 // Other machines of the owner's network: who is linked, who asks to be, and the search.
 let FOUND = null;
@@ -1434,10 +1458,10 @@ function machinesLines(m) {
     // Which way this link goes, read off its address: a Tailscale address (100.64.0.0/10) or the local network.
     const host = (/^https?:\/\/([^/:]+)/.exec(p.url || '') || [])[1] || '';
     const o = host.split('.').map(Number);
-    const via = o.length === 4 && o[0] === 100 && o[1] >= 64 && o[1] <= 127 ? 'Tailscale'
-      : o.length === 4 && (o[0] === 10 || (o[0] === 192 && o[1] === 168) || (o[0] === 172 && o[1] >= 16 && o[1] <= 31)) ? T('local network') : '';
+    const via = o.length === 4 && o[0] === 100 && o[1] >= 64 && o[1] <= 127 ? T('through Tailscale')
+      : o.length === 4 && (o[0] === 10 || (o[0] === 192 && o[1] === 168) || (o[0] === 172 && o[1] >= 16 && o[1] <= 31)) ? T('through the local network') : '';
     out += '<div title="' + esc(p.url + (p.version ? ' · bridge ' + p.version : '')) + '"' + (p.answers && p.knowsUs ? '' : ' class="receipt late"') + '><i class="' +
-      (p.answers && p.knowsUs ? 'up' : '') + '"></i>' + esc(T('Machine "{name}"', { name: p.name })) + (via ? ' <span class="muted">' + esc(T('through {via}', { via })) + ' · ' + esc(host) + '</span>' : '') +
+      (p.answers && p.knowsUs ? 'up' : '') + '"></i>' + esc(T('Machine "{name}"', { name: p.name })) + (via ? ' <span class="muted">' + esc(via) + ' · ' + esc(host) + '</span>' : '') +
       ' — ' + esc(state) + btn('mach-unlink', p.name, 'Unlink') + '</div>';
   }
   const linked = new Set((m.linked || []).map(p => p.url));
@@ -1446,6 +1470,19 @@ function machinesLines(m) {
   }
   if (FOUND && !FOUND.filter(x => !linked.has(x.url)).length) out += '<div><i></i>No other board found on this network</div>';
   out += tailscaleLine(TAILSCALE);
+  // Invitations (machine-invite.js): one line that links a team member's machine to this board, and the place to paste one.
+  for (const v of m.invites || []) {
+    out += '<div title="' + esc(T('Made {when}. It works once and dies at the time shown.', { when: fullDate(v.made) })) + '"><i class="none"></i>' +
+      esc(T('Invitation{who} waits until {when}', { who: v.forWhom ? ' (' + v.forWhom + ')' : '', when: fullDate(v.expires) })) + btn('inv-withdraw', v.id, T('Withdraw')) + '</div>';
+  }
+  out += '<div><i class="none"></i>' + esc(T('Invitation')) +
+    ' <button type="button" class="link-btn" data-inv-make="' + (m.inviteToken ? 'api' : 'hand') + '" title="' +
+    esc(T('Make one line to send to a member of your team: their board joins your Tailscale network with it and links to this board, with no Allow to press. It works once, for 24 hours. Their machine becomes a member of YOUR Tailscale network, so send it only to people you trust.')) + '">' + esc(T('Invite a machine')) + '</button>' +
+    ' <button type="button" class="link-btn" data-inv-token="1" title="' +
+    esc(T('Your Tailscale API access token (admin console, Settings, Keys, Generate access token; it lives 90 days at most). With it the board makes the one-time key of each invitation itself. It is kept in a file on this machine only.')) + '">' +
+    esc(m.inviteToken ? T('API token: saved') : T('API token: none')) + '</button></div>' +
+    '<div class="ts-join"><i class="none"></i><input type="password" id="invText" class="field" placeholder="' + esc(T('an invitation you were sent: abinvite1.…')) + '" autocomplete="off">' +
+    '<button type="button" class="link-btn" data-inv-accept="1" title="' + esc(T('Paste the invitation you were sent and join: Tailscale is installed and joined if needed, then this board links to the one that invited you.')) + '">' + esc(T('Join')) + '</button></div>';
   out += '<div title="This machine: ' + esc(m.me) + ' · ' + esc((m.addresses || []).join(', ')) + ' · port ' + esc(String(m.port)) + '"><i class="' + ((m.linked || []).length ? 'up' : '') +
     '"></i>Machines' + btn('mach-find', '1', 'Find') + ' · trust my network: ' + (m.trust ? 'on' : 'off') + btn('mach-trust', m.trust ? 'off' : 'on', m.trust ? 'Turn off' : 'Turn on') + '</div>';
   return out;
@@ -1547,6 +1584,49 @@ $('#apps').addEventListener('click', async e => {
     else if ('machTrust' in d) {
       if (d.machTrust === 'off' || confirm('Trust this network? Any board on it that asks will be linked without your click. Turn it on only at home.')) {
         r = await post('/api/machines/trust', { on: d.machTrust === 'on' }).catch(x => ({ error: x.message }));
+      }
+    }
+    if (r && r.error) alert(r.error);
+    return checkApps();
+  }
+  if (e.target.closest('[data-apps-toggle]')) {
+    localStorage.setItem('appsOpen', localStorage.getItem('appsOpen') === '1' ? '0' : '1');
+    return checkApps();
+  }
+  const iv = e.target.closest('[data-inv-make], [data-inv-token], [data-inv-accept], [data-inv-withdraw]');
+  if (iv) {
+    const d = iv.dataset;
+    let r = {};
+    if ('invToken' in d) {
+      const token = prompt(T('Paste your Tailscale API access token (it starts with tskey-api-). Leave empty to remove the saved one.'));
+      if (token === null) return;
+      r = await post('/api/machines/invite-token', { token }).catch(x => ({ error: x.message }));
+    } else if ('invWithdraw' in d) {
+      r = await post('/api/machines/invite-withdraw', { id: d.invWithdraw }).catch(x => ({ error: x.message }));
+    } else if ('invAccept' in d) {
+      const invite = String(($('#invText') || {}).value || '').trim();
+      if (!invite) { alert(T('Paste the invitation first.')); return; }
+      iv.disabled = true; iv.textContent = T('Joining… (may install Tailscale first)');
+      r = await post('/api/machines/accept', { invite }).catch(x => ({ error: x.message }));
+      if (r && !r.error) alert(T('Linked to "{name}": {state}.', { name: r.name, state: r.state === 'linked' ? T('linked') : T('waits for Allow on that machine') }));
+      TAILSCALE = null;
+    } else {
+      const forWhom = prompt(T('Who is this invitation for? (a note for yourself; may be empty)'));
+      if (forWhom === null) return;
+      let authKey = '';
+      if (d.invMake === 'hand') {
+        authKey = prompt(T('Paste a one-time Tailscale auth key (it starts with tskey-auth-): admin console, Settings, Keys, Generate auth key. Leave empty for a machine of this local network. To have the board make the keys itself, save an API token instead.'));
+        if (authKey === null) return;
+      }
+      iv.disabled = true;
+      r = await post('/api/machines/invite', { forWhom, authKey }).catch(x => ({ error: x.message }));
+      if (r && r.invite) {
+        let copied = false;
+        try { await navigator.clipboard.writeText(r.invite); copied = true; } catch (_) {}
+        const say = T(r.withKey ? 'It works once, for {hours} hours. The machine that uses it joins YOUR Tailscale network and links to this board.'
+          : 'It works once, for {hours} hours, for a machine that can already reach this one (the same local network or your Tailscale network).', { hours: r.hours });
+        if (copied) alert(T('The invitation is copied. Send it to the person; they paste it into Invitation on their board and press Join.') + '\n\n' + say);
+        else prompt(T('Copy the invitation and send it to the person; they paste it into Invitation on their board and press Join.') + '\n\n' + say, r.invite);
       }
     }
     if (r && r.error) alert(r.error);

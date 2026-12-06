@@ -679,6 +679,15 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  // What is left of each Claude account's limits, as Claude itself last reported it (claude-quota.js): for the page's short panel.
+  if (req.url === '/api/claude-quota' && req.method === 'GET') {
+    let list = [];
+    try {
+      list = require('./claude-quota').read().map(a => ({ account: String(a.account || '').slice(0, 8), plan: a.plan || '', stale: !!a.stale, ageMin: a.ageMin,
+        exhausted: !!a.exhausted, windows: (a.windows || []).map(w => ({ label: w.label, left: w.left, resetsAt: w.resetsAt })) }));
+    } catch (_) {}
+    return send(res, 200, 'application/json; charset=utf-8', JSON.stringify(list));
+  }
   // Per account: the plan and the quota stop thresholds (quota-plans.js), edited as sliders on the Settings tab.
   if (req.url === '/api/quota-plans' && req.method === 'GET') {
     const known = [];
