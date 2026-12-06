@@ -21,35 +21,127 @@ Measured on the author's machine: a headless session's first request went from 5
 tool schemas deferred, and a compaction test kept a control word and an open promise that the summary alone
 would have had to carry.
 
-## Install
+## Install, step by step
 
-Requires Claude Code 2.1.330 or newer and Node.js 18 or newer on PATH.
+Every command below goes into an **ordinary terminal, not an administrator one**. On Windows: press Start, type
+`PowerShell`, press Enter (do not choose "Run as administrator"). On macOS or Linux: open Terminal. Copy a block
+whole, paste it, press Enter.
+
+**1. Check what you have.** Mods (plugins with a hooks module) are a recent part of Claude Code: this one was built
+and tested on Claude Code 2.1.332 in a terminal and on the Claude desktop app that carries Claude Code 2.1.336
+(December 2026). An older build does not load a mod's code, so update the Claude desktop app and the `claude`
+command first. Node.js must be 18 or newer.
 
 ```
-claude plugin marketplace add <path to this folder>
+claude --version
+node --version
+```
+
+If `claude` is not found, install Claude Code first (https://claude.com/claude-code); if `node` is not found,
+install Node.js LTS (https://nodejs.org).
+
+**2. Get the folder.** If Agent Bridge is already on this machine, the mod is in its folder under
+`extras/sidekick`: use that path in step 3 and skip this step. Otherwise download it (this needs `git`;
+without it, download the latest release zip from the project's GitHub page and unpack it into your home folder
+as `agent-bridge`):
+
+Windows (PowerShell):
+
+```
+git clone https://github.com/kostyamat/Antigravity-vs-Claude-Desktop_MCP-Skill.git "$HOME\agent-bridge"
+```
+
+macOS / Linux:
+
+```
+git clone https://github.com/kostyamat/Antigravity-vs-Claude-Desktop_MCP-Skill.git ~/agent-bridge
+```
+
+**3. Install the mod.** Claude Code reads the mod from this folder each time a session starts; it does not copy
+it. So leave the folder where it is after installing.
+
+Windows (PowerShell):
+
+```
+claude plugin marketplace add "$HOME\agent-bridge\extras\sidekick"
 claude plugin install sidekick@sidekick --scope user
 ```
 
-Start a new session. The tools appear as `mcp__sidekick__ask`, `mcp__sidekick__translate`, `mcp__sidekick__use`,
-and, in a project with a ledger folder, `mcp__sidekick__ledger_add`, `ledger_find`, `ledger_close`,
-`ledger_inbox`, `ledger_accept`, `ledger_reject`.
+macOS / Linux:
 
-To remove it: `claude plugin uninstall sidekick@sidekick --scope user`.
+```
+claude plugin marketplace add ~/agent-bridge/extras/sidekick
+claude plugin install sidekick@sidekick --scope user
+```
 
-## The API key
+Both commands answer with a line that starts with a tick and the word "Successfully".
 
-The guard, `ask` and `translate` call the Claude API with your own key. Put the key, alone, in the file
-`~/.claude/anthropic_api_key.txt`, or name another file in the environment variable `ANTHROPIC_KEY_FILE`.
-The key is read at each call and is never printed, logged or stored anywhere else. Do not paste it into a chat.
+**4. Put your API key in its file** (needed for the compaction guard, `ask` and `translate`; skip it and the rest
+still works). Create a key in the Claude Console (https://platform.claude.com, API keys). Then open the file:
+
+Windows (PowerShell):
+
+```
+notepad "$HOME\.claude\anthropic_api_key.txt"
+```
+
+Notepad asks whether to create the file: answer Yes, paste the key (it starts with `sk-ant-`) as the only line,
+save and close.
+
+macOS / Linux:
+
+```
+nano ~/.claude/anthropic_api_key.txt
+```
+
+Paste the key as the only line, press Ctrl+O, Enter, Ctrl+X. Then `chmod 600 ~/.claude/anthropic_api_key.txt`.
+
+The key is read at each call and is never printed, logged or stored anywhere else. Do not paste it into a chat
+with an agent. To keep it in another file, name that file in the environment variable `ANTHROPIC_KEY_FILE`.
+
+**5. Set your budget** (the numbers are US dollars per billing cycle: the limit, what to keep back, and the day
+of the month your cycle starts):
+
+Windows (PowerShell):
+
+```
+node "$HOME\agent-bridge\extras\sidekick\tools\spend.js" --limit 50 --reserve 5 --cycle-day 1
+```
+
+macOS / Linux:
+
+```
+node ~/agent-bridge/extras/sidekick/tools/spend.js --limit 50 --reserve 5 --cycle-day 1
+```
+
+**6. Restart Claude.** Close the Claude desktop app completely and open it again (or start a new `claude` session
+in a terminal). A session that was already open keeps running without the mod until it is restarted.
+
+**7. Check that it works.** In a new session ask: `Which tools whose name starts with mcp__sidekick do you have?`
+It should name `mcp__sidekick__ask`, `mcp__sidekick__translate` and `mcp__sidekick__use`. In a terminal,
+`claude plugin list` shows `sidekick@sidekick` as enabled.
+
+**To switch the ledger on in a project**, create the folder `.agents/ledger` inside that project and start a new
+session there: the tools `ledger_add`, `ledger_find`, `ledger_close`, `ledger_inbox`, `ledger_accept` and
+`ledger_reject` appear (as `mcp__sidekick__ledger_add` and so on).
+
+**To update:** in the folder from step 2 run `git pull` (or unpack a newer release over it) and restart Claude.
+
+**To remove it:**
+
+```
+claude plugin uninstall sidekick@sidekick --scope user
+```
 
 Without a key the mod still loads: the ledger, the focus section and the on-demand lists work, the compaction
 guard saves nothing, and `ask` / `translate` answer that there is no key.
 
 ## The budget
 
+Run the same `spend.js` with no options to see what was spent today and in this cycle, and what is left:
+
 ```
-node tools/spend.js                                          what was spent today and in this cycle, and what is left
-node tools/spend.js --limit 50 --reserve 5 --cycle-day 12    your limit in USD, what to keep back, the day the cycle starts
+node "$HOME\agent-bridge\extras\sidekick\tools\spend.js"
 ```
 
 The count is of what these tools asked for; the true balance is in the Claude Console. The prices are in
@@ -86,6 +178,8 @@ to be compacted (the guard), the files you name and your question (`ask`), the f
 Nothing is searched for, and nothing is sent anywhere else.
 
 ## Tests
+
+In a terminal opened in the mod's folder:
 
 ```
 claude plugin validate .

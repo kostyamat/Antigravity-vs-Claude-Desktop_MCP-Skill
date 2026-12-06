@@ -191,6 +191,16 @@ The board at `http://127.0.0.1:8787` shows one conversation at a time.
   session of a Claude account: a status line (unread mail for that window, stands, quota), a toast for new mail
   and a `/board` pane. It asks the board for a few hundred bytes every 20 seconds and writes nothing. Install
   once at user scope; see `claude-mod/README.md`.
+* **Mods for any Claude Code session, with or without the board (`extras/sidekick`).** A second mod that needs no
+  board at all: before a conversation is compacted it has a cheap model save your decisions, the session's promises
+  and the next step into a ledger file and hands them back after the compaction; it gives the session `ask` (a
+  question over big files) and `translate` on your API credits instead of its subscription quota, counts what that
+  costs against a limit you set, and keeps rarely used tool schemas and the MCP servers you list out of every
+  request until a task needs them. Two commands install it; see `extras/sidekick/README.md`.
+* **What the mods need.** Mods are a recent part of Claude Code. Both mods here were built and tested on Claude Code
+  2.1.332 in a terminal and on the Claude desktop app that carries Claude Code 2.1.336 (December 2026). An older
+  build does not load a mod's code: update the desktop app and the `claude` command first. The board, the MCP
+  server and the skills do not depend on mods and work as before.
 * **Leads watch their helpers' quota themselves.** `set_helper({quota: true})` shows what is left of the Antigravity quota, the pace it is
   spent at and the minutes to the 5 % floor; the Claude mod's status line shows the same. A lead stops its helper
   (`set_helper({helper, stop: true})`, the application's own Stop) while the owner can still switch the account, and resumes it
@@ -577,6 +587,16 @@ MIT.
   Claude: рядок стану (непрочитане цього вікна, стенди, квота), спливаюче повідомлення про нову пошту і панель
   `/board`. Він кожні 20 секунд бере з дошки кілька сотень байтів і нічого не пише. Ставиться один раз на рівні
   користувача; див. `claude-mod/README.uk.md`.
+* **Моди для будь-якої сесії Claude Code, з дошкою чи без (`extras/sidekick`).** Другий мод, якому дошка не
+  потрібна зовсім: перед стисканням розмови дешева модель записує у файл книги твої рішення, обіцянки сесії
+  та наступний крок і повертає їх після стискання; сесія отримує `ask` (питання по великих файлах) і
+  `translate` на твоїх кредитах API замість квоти підписки, витрати рахуються проти межі, яку ти задаєш, а
+  описи рідковживаних інструментів і сервери MCP зі списку не їдуть у кожному запиті, доки не знадобляться.
+  Ставиться двома командами; див. `extras/sidekick/README.uk.md`.
+* **Що потрібно модам.** Моди — недавня частина Claude Code. Обидва моди зібрано й перевірено на Claude Code
+  2.1.332 у терміналі та на настільному застосунку Claude, що несе Claude Code 2.1.336 (грудень 2026). Старіша
+  збірка код мода не завантажує: спершу онови настільний застосунок і команду `claude`. Дошка, сервер MCP і
+  скіли від модів не залежать і працюють як раніше.
 * **Ліди самі стежать за квотою своїх помічників.** `set_helper({quota: true})` показує залишок квоти Antigravity, темп витрати і хвилини
   до межі 5 %; те саме — у рядку стану Claude-моду. Лід зупиняє помічника (`set_helper({helper, stop: true})`, власний Stop застосунку),
   поки ти ще можеш перемкнути акаунт, і відновлює його з того місця, де він став. Міст більше не пише лідам про це (налаштування на
