@@ -32,6 +32,8 @@ never overwritten.
 
 **One owner per thing.** MCP servers on demand and what a compaction keeps belong to the machine mod; the board's mod no longer does either.
 
+**Dictation.** A microphone button beside the message box: click, speak, click again, and the words are in the message for you to correct. The browser recognises the speech (Chrome or Edge); the language is chosen on the Settings tab. Nothing is installed and no agent quota is spent.
+
 ---
 ## v2.8.21 — 2026-12-05
 
