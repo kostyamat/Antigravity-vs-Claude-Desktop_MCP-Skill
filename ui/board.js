@@ -609,6 +609,17 @@ function showPanel(name) {
 // One row per setting: what it is, its value, its default; saved the moment it is changed.
 async function renderSettings(note) {
   const box = $('#settingsList');
+  // The page is drawn again after every change, and it used to jump back to its top each time (owner, 06.12.2026:
+  // "very unpleasant to look for the place again"). The place is kept: whatever scrolls is put back where it was, and
+  // the list keeps its height while it is redrawn so nothing collapses in between.
+  const scrollers = [];
+  for (let el = box; el; el = el.parentElement) if (el.scrollTop > 0) scrollers.push([el, el.scrollTop]);
+  const pageTop = window.scrollY;
+  box.style.minHeight = box.offsetHeight + 'px';
+  const back = () => {
+    for (const [el, top] of scrollers) el.scrollTop = top;
+    if (pageTop) window.scrollTo(0, pageTop);
+  };
   let list = [];
   try { list = await (await fetch('/api/settings')).json(); } catch (e) { box.innerHTML = '<div class="muted">Settings could not be read: ' + esc(e.message) + '</div>'; return; }
   box.innerHTML = (note ? '<div class="setting-note">' + esc(note) + '</div>' : '') + list.map(s => {
@@ -639,8 +650,12 @@ async function renderSettings(note) {
     el.onchange = () => save(el.dataset.key, el.type === 'checkbox' ? el.checked : el.value);
   });
   box.querySelectorAll('[data-reset]').forEach(el => { el.onclick = () => save(el.dataset.reset, null); });
+  back();
   await renderQuotaPlans(box);
-  renderFiles(box);
+  back();
+  await renderFiles(box);
+  box.style.minHeight = '';
+  back();
 }
 
 // Files between machines (file-transfer.js): where the files of each linked machine land, and what was received and
