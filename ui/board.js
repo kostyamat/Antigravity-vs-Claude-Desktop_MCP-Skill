@@ -1117,12 +1117,14 @@ document.addEventListener('mouseup', e => {
 });
 SELPOP.addEventListener('mousedown', e => { if (e.target.tagName !== 'TEXTAREA') e.preventDefault(); });   // keep the selection
 SELPOP.addEventListener('click', e => {
+  if (e.target.closest('[data-pick-mic]')) { $('#mic').click(); return; }
   const b = e.target.closest('[data-pick]');
   if (!b || !PICK) return;
   if (b.dataset.pick === 'copy') { navigator.clipboard.writeText(PICK.text).catch(() => {}); return closeSelpop(); }
   const how = b.dataset.pick;
   SELPOP.innerHTML = '<div class="selpop-quote">' + esc(short(PICK.text.replace(/\s+/g, ' '), 140)) + '</div>' +
-    '<textarea rows="2" placeholder="' + (how === 'reply' ? 'Your reply to this' : 'Your answer to this') + ' — Enter adds it to your message below"></textarea>';
+    '<textarea rows="2" placeholder="' + (how === 'reply' ? 'Your reply to this' : 'Your answer to this') + ' — Enter adds it to your message below"></textarea>' +
+    ($('#mic').hidden ? '' : '<button type="button" class="link-btn" data-pick-mic="1" title="' + esc(T('Dictate into this line: click, speak, click again')) + '">🎤</button>');
   SELPOP.dataset.how = how;
   placeSelpop(PICK.rect);
   SELPOP.querySelector('textarea').focus();
@@ -1132,13 +1134,16 @@ SELPOP.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.shiftKey || e.target.tagName !== 'TEXTAREA' || !PICK) return;
   e.preventDefault();
   const comment = e.target.value;
+  // Dictating into this line: the words are taken as they stand and the microphone goes off with the line.
+  if (RECORDING) RECORDING.reset();
+  if (DICT) DICT.reset();
   if (SELPOP.dataset.how === 'reply' && (!REPLY || REPLY.id !== PICK.m.id)) startReply(PICK.m, '');
   quoteInto(PICK.m, PICK.text, comment);
   window.getSelection().removeAllRanges();
   closeSelpop();
 });
 document.addEventListener('mousedown', e => {
-  if (!SELPOP.hidden && !SELPOP.contains(e.target) && SELPOP.querySelector('textarea') && !SELPOP.querySelector('textarea').value.trim()) closeSelpop();
+  if (!SELPOP.hidden && !SELPOP.contains(e.target) && !e.target.closest('#mic') && SELPOP.querySelector('textarea') && !SELPOP.querySelector('textarea').value.trim()) closeSelpop();
 });
 $('#feed').addEventListener('scroll', () => { if (!SELPOP.hidden && !SELPOP.querySelector('textarea')) closeSelpop(); });
 
@@ -1204,8 +1209,11 @@ let RECORDING = null;       // { rec, stream } while recording for the local mod
 // message already sent and must not land in the box again: he stops the microphone, presses Enter, and the last
 // pass, still on its way, used to put the same words back (owner, 06.12.2026, twice).
 let SENDS = 0;
+// Where the dictated words go: the line of a quote when one is open (owner, 06.12.2026: "no dictation when quoting"),
+// else the message box. Decided when the microphone is switched on.
+const dictTarget = () => (!SELPOP.hidden && SELPOP.querySelector('textarea')) || $('#text');
 async function dictateLocally() {
-  const box = $('#text');
+  const box = dictTarget();
   const mic = $('#mic');
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
@@ -1272,7 +1280,7 @@ $('#mic').onclick = async () => {
   // The local model when it is chosen, and also when this browser has no recogniser of its own to fall back on.
   if (canRecord && (engine === 'whisper' || !SpeechRec)) return dictateLocally();
   if (!SpeechRec) { alert('Dictation: this browser can neither recognise speech nor record it.'); return; }
-  const box = $('#text');
+  const box = dictTarget();
   // reset: the message was sent and the box emptied. The words of that message must not come back with a late
   // result, and the microphone is switched off (see the submit handler).
   const state = { rec: null, on: true, old: null, reset: () => { state.on = false; state.old = state.rec; try { state.rec.abort(); } catch (_) {} } };
