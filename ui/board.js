@@ -1163,14 +1163,61 @@ const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 // Chrome ends a session after a pause). So while the owner has not clicked Stop the page listens again by itself and
 // keeps what was said; it gives up only when the service fails three times within ten seconds.
 let DICT = null;            // { rec, on } while dictating
-$('#mic').hidden = !SpeechRec;
+// Two engines (setting dictationEngine): the browser's recogniser, or the model on this machine (dictation.js), which
+// works in any browser that can record: the page records, the board turns the recording into text.
+const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+$('#mic').hidden = !SpeechRec && !canRecord;
+
+// The local engine: click starts recording, the second click stops it and the text arrives a moment later.
+let RECORDING = null;       // { rec, stream } while recording for the local model
+async function dictateLocally() {
+  const box = $('#text');
+  const mic = $('#mic');
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { alert('Dictation: the microphone is not available (' + e.message + '). Allow it for this page.'); return; }
+  const rec = new MediaRecorder(stream);
+  const parts = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
+  rec.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop());
+    RECORDING = null;
+    mic.classList.remove('on');
+    const blob = new Blob(parts, { type: rec.mimeType || 'audio/webm' });
+    if (!blob.size) return;
+    mic.disabled = true;
+    const was = mic.title;
+    mic.title = 'Turning your words into text…';
+    try {
+      const r = await (await fetch('/api/dictate', { method: 'POST', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob })).json();
+      if (r.error) alert('Dictation: ' + r.error);
+      else if (r.text) {
+        box.value = (box.value ? box.value.replace(/\s*$/, ' ') : '') + r.text;
+        box.dispatchEvent(new Event('input'));
+      }
+    } catch (e) { alert('Dictation: ' + e.message); }
+    mic.disabled = false;
+    mic.title = was;
+    box.focus();
+  };
+  RECORDING = { rec, stream };
+  mic.classList.add('on');
+  rec.start();
+}
+
 $('#mic').onclick = async () => {
+  if (RECORDING) { try { RECORDING.rec.stop(); } catch (_) {} return; }
   if (DICT) { DICT.on = false; try { DICT.rec.stop(); } catch (_) {} return; }
-  let lang = 'uk-UA';
+  let lang = 'uk-UA', engine = 'browser';
   try {
-    const v = String(((await (await fetch('/api/settings')).json()).find(s => s.key === 'dictationLanguage') || {}).value || '');
+    const all = await (await fetch('/api/settings')).json();
+    const v = String((all.find(s => s.key === 'dictationLanguage') || {}).value || '');
     if (/^[a-z]{2}-[a-z]{2}$/.test(v)) lang = v.slice(0, 3) + v.slice(3).toUpperCase();
+    engine = String((all.find(s => s.key === 'dictationEngine') || {}).value || 'browser');
   } catch (_) {}
+  // The local model when it is chosen, and also when this browser has no recogniser of its own to fall back on.
+  if (canRecord && (engine === 'whisper' || !SpeechRec)) return dictateLocally();
+  if (!SpeechRec) { alert('Dictation: this browser can neither recognise speech nor record it.'); return; }
   const box = $('#text');
   // reset: the message was sent and the box emptied. The words of that message must not come back with the next
   // result, so the listening starts afresh from the empty box (the dictation itself goes on).

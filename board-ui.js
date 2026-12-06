@@ -688,6 +688,24 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  // Local dictation (dictation.js): the page posts the recording, the model on this machine returns the text.
+  if (req.url === '/api/dictate' && req.method === 'GET') {
+    require('./dictation').state().then(s => send(res, 200, 'application/json; charset=utf-8', JSON.stringify(s)),
+      e => send(res, 500, 'application/json; charset=utf-8', JSON.stringify({ error: e.message })));
+    return;
+  }
+  if (req.url === '/api/dictate' && req.method === 'POST') {
+    const chunks = [];
+    let size = 0;
+    req.on('data', c => { size += c.length; if (size > 60 * 1048576) req.destroy(); else chunks.push(c); });
+    req.on('end', () => {
+      const settings = require('./settings');
+      require('./dictation').transcribe(Buffer.concat(chunks), { language: settings.get('dictationLanguage'), glossary: settings.get('dictationGlossary') })
+        .then(r => send(res, 200, 'application/json; charset=utf-8', JSON.stringify(r)),
+          e => send(res, 500, 'application/json; charset=utf-8', JSON.stringify({ error: e.message })));
+    });
+    return;
+  }
   // Files between machines (file-transfer.js): what was sent and received, with who sent it and whom it was for; the
   // inbox folder of each linked machine; deleting a received file.
   if (req.url === '/api/files' && req.method === 'GET') {

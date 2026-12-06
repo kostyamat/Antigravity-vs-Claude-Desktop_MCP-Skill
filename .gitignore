@@ -58,3 +58,7 @@ exchange/
 
 # The engine writes its own type declarations here when it loads the mod (claude-mod/).
 claude-mod/.claude-plugin/types/
+
+# Local dictation (dictation/whisper_server.py): its Python environment and the model it downloads stay on the machine.
+dictation/.venv/
+dictation/models/
