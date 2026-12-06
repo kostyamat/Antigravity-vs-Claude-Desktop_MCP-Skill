@@ -714,7 +714,7 @@ async function renderQuotaPlans(box) {
   const names = { session: '5-hour window', weekly: 'Weekly limit', monthly: 'Monthly limit' };
   const wrap = document.createElement('div');
   wrap.className = 'setting';
-  wrap.innerHTML = '<b>Quota stops, per account</b>' +
+  wrap.innerHTML = '<b>When work stops on quota, for each account</b>' +
     '<div class="muted">When so little of a limit is left (per cent of that account\'s own limit), the board stops the work on it: Claude leads save and stop, ' +
     'Antigravity helpers are stopped and their lead is told once. You are alerted at twice the figure. 0: that window never stops anybody. ' +
     'Defaults: Pro 5 % everywhere; Max 1 %; Ultra 1 % weekly and monthly, the 5-hour window never.</div>' +

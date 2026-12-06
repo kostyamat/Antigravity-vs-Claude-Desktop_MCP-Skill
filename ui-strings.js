@@ -48,7 +48,10 @@ function literals(src) {
       const call = ident();
       let j = i + 1, s = '';
       for (; j < n && src[j] !== c; j++) { if (src[j] === '\\') { const e = src[++j]; s += e === 'n' ? '\n' : e === 't' ? '\t' : e === 'u' ? String.fromCharCode(parseInt(src.slice(j + 1, j + 5), 16)) : e; if (e === 'u') j += 4; } else s += src[j]; }
-      out.push({ text: s, call });
+      // 'one text ' + 'written on two lines' is one text: a literal that follows another with only a plus between them joins it.
+      const prev = out[out.length - 1];
+      if (prev && !prev.glued && prev.end !== undefined && /^\s*\+\s*$/.test(src.slice(prev.end, i))) { prev.text += s; prev.end = j + 1; }
+      else out.push({ text: s, call, end: j + 1 });
       i = j + 1; last = c; continue;
     }
     if (c === '`') {
