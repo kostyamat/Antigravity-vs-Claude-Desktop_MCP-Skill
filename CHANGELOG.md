@@ -32,7 +32,7 @@ never overwritten.
 
 **One owner per thing.** MCP servers on demand and what a compaction keeps belong to the machine mod; the board's mod no longer does either.
 
-**Dictation.** A microphone button beside the message box: click, speak, click again, and the words are in the message for you to correct. The browser recognises the speech (Chrome or Edge); the language is chosen on the Settings tab. Nothing is installed and no agent quota is spent.
+**Dictation.** A microphone button beside the message box: click, speak, click again, and the words are in the message for you to correct. Two engines, chosen on the Settings tab with the language. *browser*: the browser's own recogniser (Chrome or Edge), nothing to install; the page listens again by itself when the service drops the line. *whisper*: a model on this machine (`dictation/whisper_server.py`, faster-whisper `large-v3-turbo`), in any browser, Firefox included: it puts full stops and commas, takes a glossary of your own terms, and nothing leaves the machine. It runs on an NVIDIA card (about 1.2 GB of video memory; 14 seconds of speech in under a second on an RTX 3050 4 GB) or, slower, on the processor; it is installed by hand into its own Python environment as `dictation.js` says, and the model (1.6 GB) is downloaded at the first use. Neither engine spends agent quota.
 
 ---
 ## v2.8.21 — 2026-12-05
