@@ -13,7 +13,7 @@ It does not need the Agent Bridge board: it works in any Claude Code session.
 | --- | --- | --- |
 | **Compaction guard** | Before the conversation is compacted, a cheap model reads all of it and writes your decisions (in your words), the session's promises, the next step and the open questions into a ledger file. The first prompt after the compaction carries the open items back in full. A compaction is never blocked: without a key or a budget it happens as usual. | yes |
 | **Ledger and focus** | In a project that has the folder `.agents/ledger/`, the session gets tools to record, find and close decisions, to-dos and promises, and a short section in its system prompt with what is open and what is next. | no |
-| **Side work** | Two tools the session uses instead of its own quota: `ask` (a question over big files: logs, captures, listings, long reports) and `translate` (text files into another language, code blocks left alone). | yes |
+| **Side work** | Two tools the session uses instead of its own quota: `ask` (a question over big files: logs, captures, listings, long reports, and over pictures: a screenshot is looked at by the cheap model, not by the session) and `translate` (text files into another language, code blocks left alone). | yes |
 | **Spend guard** | Every call on the credits is counted in one file; a run that would take the billing cycle past your limit minus a reserve is refused. | — |
 | **Servers and tool schemas on demand** | MCP servers you list are not started until a session asks for one with the `use` tool. The schemas of rarely used built-in tools wait behind ToolSearch instead of riding in every request. | no |
 

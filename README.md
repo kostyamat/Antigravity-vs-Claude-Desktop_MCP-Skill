@@ -63,7 +63,8 @@ Ships as an **MCP server** (the tools) plus a **Skill** (the instructions the ag
   round and puts back from a snapshot whatever went missing — reminds a project that left addressed mail
   unanswered, writes a sleeping project the timeline of what it missed into its own room, notices work a closed
   session did not write down, sorts and routes on your order, and has pictures described for agents. The reading
-  is done by one Antigravity conversation on a fast model. See `skill/agent-bridge/references/SUPERVISOR.md`.
+  is done by one Antigravity conversation on a fast model; a picture it cannot describe (no quota, switched off) is
+  described by Claude Haiku on your API credits when a key is on the machine. See `skill/agent-bridge/references/SUPERVISOR.md`.
 * **Quotas, watched for you.** The supervisor measures the Antigravity quota and each Claude account's plan limits
   every minute, with no model. Antigravity: at 30 % left it warns, at 15 % it stops the helpers, sooner at the pace it measures. Claude: at 25 % it
   warns the leads to save (sooner, when the pace it measures would reach the stop within twenty minutes), at 12 %
@@ -506,7 +507,8 @@ MIT.
   такту й повертає зі знімка те, що зникло, — нагадує проєкту про адресовані йому повідомлення без відповіді,
   пише проєкту, що спить, таймлайн пропущеного в його власну кімнату, помічає роботу, яку закрита сесія не
   записала, сортує й розкладає за вашим наказом і замовляє опис картинок для агентів. Читає одна розмова
-  Antigravity на швидкій моделі. Див. `skill/agent-bridge/references/SUPERVISOR.md`.
+  Antigravity на швидкій моделі; картинку, яку вона описати не може (немає квоти, вимкнено), описує Claude Haiku
+  на ваших кредитах API, якщо на машині є ключ. Див. `skill/agent-bridge/references/SUPERVISOR.md`.
 * **Два скіли й запобіжники** для кожного агента: дошка, і як працювати над проєктом, не губячи стан і не марнуючи
   токенів; git-хуки й заборона руйнівних команд. Див. нижче.
 * **Лінії роботи.** Одна робота, яку ведуть кілька вікон (перезапуск, другий акаунт), поводиться як один учасник.
