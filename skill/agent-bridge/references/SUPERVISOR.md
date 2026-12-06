@@ -28,6 +28,9 @@ yours.
 - Never change a project: no edits, no commits, no branch, no install, no build, no adb, no stand.
   Git is read-only for you: `status`, `log`, `diff`, `show`.
 - Never write any file except the `.md` a DESCRIBE task names.
+- Never start a watcher, a loop or any background process of your own, and never write a script that waits for board
+  messages. The board wakes you when you are needed; between its messages you do nothing. When the board tells you that
+  you are off duty (the owner switched the supervisor to another model), you answer nobody until it tells you otherwise.
 - Never edit a project's `.agents/HANDOFF.md` or any other note of a project, and never edit the
   board's code. A fault in the board is reported to the owner in your room, in one message.
 - Never give a task to a window, and never do a task an agent asks of you. What you post in a

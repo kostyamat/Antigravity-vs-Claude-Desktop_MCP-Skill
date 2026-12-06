@@ -48,6 +48,17 @@ function takes(cfg, rec) {
   return cfg.who === 'haiku' || (cfg.who === 'auto' && Boolean((cfg.paused || {}).gemini));
 }
 
+// What the supervisor's Antigravity conversation is told when the owner moves the switch. A conversation can keep itself
+// awake (one wrote itself a script that waited on the database and answered every message in the room, 20.11.2026), so
+// leaving it un-woken is not enough: it is told it is off duty, and told again when it is back.
+const STAND_DOWN = 'Board supervisor: the owner switched the supervisor\'s reading to Claude Haiku. Until the board tells you ' +
+  'otherwise you are off duty: do not answer in your room and do not read the board. If you started a watcher or any ' +
+  'background process of your own (a script that waits for board messages), end it now and do not start it again: the board ' +
+  'wakes you itself when you are needed. Reply with nothing, post nothing.';
+const STAND_UP = 'Board supervisor: the owner switched the supervisor\'s reading back to you. You are on duty again, by ' +
+  'SUPERVISOR.md: the board wakes you for the owner\'s words in your room and for its tasks. Start no watcher of your own. ' +
+  'Reply with nothing, post nothing.';
+
 const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + ' …' : s; };
 
 // What the run is told. order: { id, text }; history: the room's last messages, oldest first.
@@ -99,4 +110,4 @@ function run({ home, rulesFile, room, order, history }, deps) {
   });
 }
 
-module.exports = { run, takes, prompt, prepare, apiKey, MODEL, ALLOW };
+module.exports = { run, takes, prompt, prepare, apiKey, MODEL, ALLOW, STAND_DOWN, STAND_UP };

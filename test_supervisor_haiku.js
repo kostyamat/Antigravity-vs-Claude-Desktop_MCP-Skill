@@ -11,7 +11,9 @@ const { EventEmitter } = require('events');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-sup-haiku-'));
 process.env.ANTHROPIC_KEY_FILE = path.join(home, 'key.txt');
 const stub = (file, exports) => { require.cache[require.resolve(file)] = { id: file, filename: file, loaded: true, exports }; };
-stub('./antigravity-api', { create: async () => 'conv-1', send: () => {}, locate: () => ({}) });
+const told = [];
+stub('./antigravity-api', { create: async () => 'conv-1', send: (id, text) => { told.push({ id, text }); }, sendAs: async (id, text) => { told.push({ id, text }); }, locate: () => ({}) });
+stub('./helper-models', { catalogue: async () => { throw new Error('no catalogue in a test'); }, resolve: () => ({}) });
 stub('./antigravity-quota', { read: async () => { throw new Error('not asked here'); }, remember: () => ({}), warning: () => null });
 stub('./db-guard', { createGuard: () => ({ check: () => ({ ok: true, problem: '' }), live: () => ({}), sound: () => '', repair: () => ({}) }) });
 
@@ -98,6 +100,16 @@ const ok = name => { n++; console.log('ok ' + name); };
     assert.deepStrictEqual(taken({ enabled: false, who: 'haiku' }), [false, false, false], 'off is off');
     assert.deepStrictEqual(taken({ enabled: true, who: 'auto' }), [false, false, false], 'auto: Antigravity while it has quota');
     assert.deepStrictEqual(taken({ enabled: true, who: 'auto', paused: { gemini: { at: 'x' } } }), [true, false, false], 'auto: Haiku when it has none');
+    // Moving the switch tells the Antigravity conversation whether it is on duty: it may be keeping itself awake.
+    setConfig({ enabled: true, who: 'antigravity' });
+    const sw = fresh(board());
+    told.length = 0;
+    sw.configure({ who: 'haiku' }); sw.configure({ who: 'haiku' });
+    await new Promise(r => setTimeout(r, 30));
+    assert.deepStrictEqual(told.map(x => [x.id, /^Board supervisor: the owner switched the supervisor's reading to Claude Haiku\./.test(x.text), /end it now and do not start it again/.test(x.text)]), [['conv-1', true, true]], 'told once, not at every save');
+    sw.configure({ who: 'auto' });
+    await new Promise(r => setTimeout(r, 30));
+    assert.match(told[1].text, /^Board supervisor: the owner switched the supervisor's reading back to you\./);
     ok('Haiku takes the owner\'s words in the supervisor\'s room when the switch says Haiku, or auto with Antigravity out of quota');
 
     // An order: done once, in turn, the answer posted as the supervisor in reply to it; a failure is said, not hidden.

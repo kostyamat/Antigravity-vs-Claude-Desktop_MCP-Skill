@@ -483,6 +483,11 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
     const was = config();
     const cfg = save(clean);
     schedule();
+    // The switch moved: the Antigravity conversation is told whether it is on duty (supervisor-haiku.js STAND_DOWN).
+    const haikuNow = cfg.who === 'haiku', haikuWas = was.who === 'haiku';
+    if (cfg.enabled && cfg.conversation && haikuNow !== haikuWas) {
+      try { tellModel(cfg.conversation, haikuNow ? haikuSupervisor.STAND_DOWN : haikuSupervisor.STAND_UP); } catch (_) {}
+    }
     // Just switched on, or asked for a new conversation: do the first round now, not in
     // 45 seconds — the owner is looking at Antigravity, waiting for it to appear.
     if (cfg.enabled && (!was.enabled || !cfg.conversation)) tick(false).catch(() => {});
