@@ -12,7 +12,8 @@ processor otherwise, slower. The model is loaded at the first request and unload
 without one, so the video memory is free when nobody dictates.
 
 Listens on 127.0.0.1 only.
-  GET  /health                 -> {"ok": true, "loaded": bool, "device": "cuda" | "cpu" | "", "model": "..."}
+  GET  /health                 -> {"ok": true, "loaded": bool, "device": "cuda" | "cpu" | "", "model": "...", "keep": bool}
+  GET  /keep?on=1 | 0          the model is loaded now and kept (1), or unloaded when idle as before (0)
   POST /transcribe?lang=uk     body: the recording (webm, ogg, wav ...); header X-Prompt: url-encoded glossary
                                -> {"text": "...", "language": "uk", "seconds": 7.4, "took": 0.9, "device": "cuda"}
 """
@@ -43,6 +44,7 @@ for _d in glob.glob(os.path.join(sys.prefix, "Lib", "site-packages", "nvidia", "
     os.environ["PATH"] = _d + os.pathsep + os.environ.get("PATH", "")
 
 _lock = threading.Lock()
+_keep = False      # the owner's setting "keep the model loaded": it is never unloaded, and is loaded before he speaks
 _model = None
 _device = ""
 _last = time.time()
@@ -69,7 +71,7 @@ def _unload_when_idle():
     global _model, _device
     while True:
         time.sleep(30)
-        if _model is not None and time.time() - _last > IDLE_S and _lock.acquire(blocking=False):
+        if _model is not None and not _keep and time.time() - _last > IDLE_S and _lock.acquire(blocking=False):
             try:
                 _model = None
                 _device = ""
@@ -129,8 +131,21 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        global _keep
         if urlparse(self.path).path == "/health":
-            return self._send(200, {"ok": True, "loaded": _model is not None, "device": _device, "model": MODEL})
+            return self._send(200, {"ok": True, "loaded": _model is not None, "device": _device, "model": MODEL, "keep": _keep})
+        if urlparse(self.path).path == "/keep":
+            # /keep?on=1: load the model now and never unload it; /keep?on=0: unload it again after IDLE_S without a phrase.
+            _keep = (parse_qs(urlparse(self.path).query).get("on") or ["0"])[0] == "1"
+            if _keep and _model is None:
+                def warm():
+                    with _lock:
+                        try:
+                            _load()
+                        except Exception:
+                            pass
+                threading.Thread(target=warm, daemon=True).start()
+            return self._send(200, {"ok": True, "keep": _keep})
         self._send(404, {"error": "no such door"})
 
     def do_POST(self):

@@ -662,6 +662,7 @@ const server = http.createServer((req, res) => {
       let out;
       try { const d = JSON.parse(raw || '{}'); out = require('./settings').set(String(d.key || ''), d.value); }
       catch (e) { out = { error: e.message }; }
+      if (!out.error && /^dictation(KeepLoaded|Engine)$/.test(String(out.key || ''))) applyDictationKeep();
       send(res, out.error ? 400 : 200, 'application/json; charset=utf-8', JSON.stringify(out));
     });
     return;
@@ -1310,6 +1311,17 @@ setInterval(() => {
       listening: require('./listening').listening, settings: require('./settings'), say: fileSay }).catch(() => {});
   } catch (_) {}
 }, 30e3).unref();
+
+// The dictation model kept loaded, when the owner ticked it and chose the local engine (dictation.js keepLoaded): applied
+// when the board starts and whenever either setting changes.
+function applyDictationKeep() {
+  try {
+    const settings = require('./settings');
+    const on = settings.get('dictationEngine') === 'whisper' && settings.get('dictationKeepLoaded') === true;
+    require('./dictation').keepLoaded(on).catch(() => {});
+  } catch (_) {}
+}
+setTimeout(applyDictationKeep, 20e3).unref();
 
 // Worked-out material does not pile up (owner, 06.12.2026): received files nobody touched for fileKeepDays and room
 // archives nobody opened for archiveKeepDays are deleted. The term is counted from the day this rule first ran on

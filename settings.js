@@ -25,6 +25,8 @@ const SCHEMA = [
     label: 'Largest file between machines', help: 'For send_file, both ways: a larger file is refused here before it is sent, and there before it is kept.' },
   { key: 'dictationEngine', type: 'choice', def: 'browser', options: ['browser', 'whisper'],
     label: 'Dictation engine', help: 'What turns your speech into text when you press the microphone button. browser: the browser\'s own recogniser (Chrome: Google\'s service, Edge: Microsoft\'s); nothing to install, the sound goes to that service, quality and punctuation as that service gives them; Firefox has none worth using. whisper: a model on this machine (dictation/whisper_server.py), in any browser; it puts full stops and commas, takes your glossary, and nothing leaves the machine; it needs the dictation environment installed and is fast on an NVIDIA card. Neither spends agent quota.' },
+  { key: 'dictationKeepLoaded', type: 'bool', def: false,
+    label: 'Keep the dictation model loaded', help: 'For the whisper engine. On: the model is loaded when the board starts and stays in the video memory (about 1.2 GB), so every phrase is turned into text at once. Off: it is loaded with your first phrase (a few seconds) and unloaded ten minutes after the last one. Leave it off if you need the video memory for something else.' },
   { key: 'dictationLanguage', type: 'choice', def: 'uk-ua', options: ['uk-ua', 'en-us', 'en-gb', 'ru-ru', 'pl-pl', 'de-de', 'es-es', 'fr-fr', 'auto'],
     label: 'Dictation language', help: 'The language you speak when you dictate. auto lets the local model decide (it confuses close languages on short phrases); the browser engine has no auto and takes Ukrainian then.' },
   { key: 'dictationGlossary', type: 'text', def: '', max: 600,

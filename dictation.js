@@ -89,6 +89,18 @@ async function transcribe(audio, { language, glossary } = {}) {
   return r.json;
 }
 
+// The owner's choice "keep the model loaded" (setting dictationKeepLoaded), applied: with it on, and the local engine
+// chosen and installed, the service is started now and loads the model at once, so the first phrase does not wait;
+// with it off, a running service goes back to unloading after ten idle minutes. Never throws.
+async function keepLoaded(on) {
+  try {
+    if (on) { if (!python()) return false; await ensure(); }
+    else if (!(await health())) return false;
+    const r = await call('GET', '/keep?on=' + (on ? '1' : '0'), null, null, 5000);
+    return r.status === 200;
+  } catch (_) { return false; }
+}
+
 // The NVIDIA card of this machine, or null: { name, memoryMB }. Asked of nvidia-smi, which comes with the driver.
 function card() {
   return new Promise(resolve => {
@@ -121,7 +133,8 @@ function advise(installed, gpu) {
       'the processor, several seconds for every phrase. Try it; if it is slow, choose the browser engine.' };
   }
   return { verdict: 'ok', text: `Local dictation will run on ${gpu.name} (${gb} GB): about 1.2 GB of video memory while you dictate, freed ten minutes ` +
-    'after the last phrase. It starts with your first phrase, not with the board: that first phrase takes a few seconds while the model loads.' };
+    'after the last phrase. It starts with your first phrase, not with the board: that first phrase takes a few seconds while the model loads. ' +
+    'To have it always ready, tick "Keep the dictation model loaded".' };
 }
 
 // For the page: is the local engine there, is it running now, and what to expect of it on this machine.
@@ -131,4 +144,4 @@ async function state() {
   return Object.assign({ installed, running: !!h, loaded: !!(h && h.loaded), device: (h && h.device) || '', model: (h && h.model) || '', gpu }, advise(installed, gpu));
 }
 
-module.exports = { transcribe, state, ensure, python, whisperLang, advise, card, PORT };
+module.exports = { transcribe, state, ensure, keepLoaded, python, whisperLang, advise, card, PORT };

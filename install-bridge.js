@@ -750,6 +750,16 @@ try {
 }
 
 // 5. Configure Antigravity IDE
+// Optional, and only with the person's consent: speech to text on this machine for the board's microphone button.
+console.log('\n[4g/8] Local dictation (optional)...');
+try {
+  let chosen = false;
+  try { chosen = String(JSON.parse(fs.readFileSync(path.join(__dirname, 'bridge_config.json'), 'utf8')).dictationEngine || '') === 'whisper'; } catch (_) {}
+  require('./dictation-install').step({ want: process.argv.includes('--dictation') || chosen, log: console.log });
+} catch (e) {
+  console.warn(`  ⚠️ Local dictation step failed: ${e.message}`);
+}
+
 console.log('\n[5/8] Configuring MCP for Antigravity IDE...');
 const antiMcpConfigPath = path.join(USER_PROFILE, '.gemini', 'config', 'mcp_config.json');
 try {
