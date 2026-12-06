@@ -996,6 +996,16 @@ const server = http.createServer((req, res) => {
         else if (data.check) out = { database: supervisor.checkDatabase() };
         else if (data.resume) out = { resumed: supervisor.resume(data.resume), view: supervisor.view() };
         else if (data.quotaNow) out = { quota: await supervisor.quotaTick(true) };
+        else if (data.archiveRoom) {
+          // The supervisor's way to close a room on the owner's order (SUPERVISOR.md, "Closing a room"): the same archive the
+          // owner's own button makes. The conversation, documents and images go into one zip and the room leaves the board;
+          // nothing is removed unless the zip was written. Deleting for good stays the owner's button.
+          const id = String(data.archiveRoom).trim();
+          const room = bridgeDb.getRoom(id);
+          if (!room) out = { error: 'no room with the id "' + id + '": take the exact id from list_rooms' };
+          else if (id === supervisor.view().room) out = { error: 'the supervisor\'s own room is not archived' };
+          else out = Object.assign({ ok: true, room: id, name: room.name }, archiver.archiveRoom(id));
+        }
         else {
           supervisor.configure(data);
           if (data.tickNow) await supervisor.tick(true);
