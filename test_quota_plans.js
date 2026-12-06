@@ -28,7 +28,11 @@ try {
   assert.deepStrictEqual([a.plan, a.session, a.weekly, a.set], ['ultra', 0, 1, false]);
   write({ adminName: 'x' });
   assert.strictEqual(qp.forAccount('claude', 'acc-1').plan, 'pro', 'nothing chosen anywhere: Pro');
-  console.log('ok an account without its own entry takes the plan chosen before, else Pro');
+  // The plan the account's own application names decides before the old page-wide choice; the owner's own entry decides over both.
+  assert.deepStrictEqual([qp.namedPlan('Ultra'), qp.namedPlan('Max 20x'), qp.namedPlan('Pro'), qp.namedPlan('')], ['ultra', 'max', 'pro', '']);
+  a = qp.forAccount('claude', 'acc-9', null, 'Ultra');
+  assert.deepStrictEqual([a.plan, a.session, a.weekly], ['ultra', 0, 1], 'Claude says Ultra: the 5-hour window never stops, the week at 1 %');
+  console.log('ok an account without its own entry takes the plan its application names, else the one chosen before, else Pro');
 
   // Per account: one account's plan does not touch another's.
   let r = qp.set('claude', 'acc-1', { plan: 'max' });
