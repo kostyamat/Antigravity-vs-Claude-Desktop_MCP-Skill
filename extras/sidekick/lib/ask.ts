@@ -6,7 +6,7 @@ import { toolFile } from './paths'
 // model on the person's API credits instead of the session's own subscription quota.
 
 export type AskArgs = { files?: string[]; question?: string; model?: string; maxChars?: number; logcat?: boolean }
-export type TranslateArgs = { files?: string[]; to?: string; outDir?: string; model?: string; go?: boolean; overwrite?: boolean }
+export type TranslateArgs = { files?: string[]; to?: string; outDir?: string; model?: string; go?: boolean; overwrite?: boolean; android?: boolean; proof?: boolean; glossary?: string; collect?: string }
 
 export const ASK_DESCRIPTION =
   'Ask a cheap model (default Haiku 5.5) a question over files, on the API credits configured for this machine, NOT your quota. Use it for every big read: logs, ' +
@@ -19,7 +19,9 @@ export const ASK_DESCRIPTION =
 export const TRANSLATE_DESCRIPTION =
   'Translate text files on the API credits configured for this machine (Haiku by default), NOT your quota: release notes, READMEs, UI strings, letters. files: ' +
   'absolute paths; to: uk | en | ru | de | fr | es | pl. go: false (default) = dry run with the cost; true = translate. The result goes next ' +
-  'to the source as NAME.<to>.EXT (or outDir); an existing file is not overwritten unless overwrite.'
+  'to the source as NAME.<to>.EXT (or outDir); an existing file is not overwritten unless overwrite. android: true translates an app\'s ' +
+  'RES/values/strings.xml into every qualifier in `to` ("uk,de,pt-rBR", any number) as one batch at half price, written to RES/values-<q>/; ' +
+  'short UI wording, placeholders kept, only missing strings sent; it returns a job id at once: call again with collect: "<id>" later.'
 
 async function node($: EngineInterface, argv: string[]): Promise<{ result: string } | { deny: string }> {
   let ran
@@ -51,6 +53,19 @@ export async function runAsk($: EngineInterface, a: AskArgs): Promise<{ result: 
 export async function runTranslate($: EngineInterface, a: TranslateArgs): Promise<{ result: string } | { deny: string }> {
   const files = (a.files ?? []).map(String).filter(Boolean)
   const to = String(a.to ?? '').trim()
+  // An app's strings: a batch that is started now and collected by a later call, so the tool never waits on it.
+  if (a.collect) return node($, ['node', toolFile($, 'translate-android.js'), '--collect', String(a.collect), '--no-wait'])
+  if (a.android) {
+    if (files.length !== 1 || !to) return { deny: 'translate android: give one RES/values/strings.xml in files and the qualifiers in to ("uk,de,pt-rBR")' }
+    const argv = ['node', toolFile($, 'translate-android.js'), '--to', to, '--no-wait']
+    if (a.go) argv.push('--go')
+    if (a.proof) argv.push('--proof')
+    if (a.overwrite) argv.push('--overwrite')
+    if (a.glossary) argv.push('--glossary', String(a.glossary))
+    if (a.model) argv.push('--model', String(a.model))
+
+    return node($, [...argv, files[0]])
+  }
   if (!files.length || !to) return { deny: 'translate: give files (absolute paths) and to (uk, en, ru, ...)' }
   const argv = ['node', toolFile($, 'translate.js'), '--to', to]
   if (a.go) argv.push('--go')

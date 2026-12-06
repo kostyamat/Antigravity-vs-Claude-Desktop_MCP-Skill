@@ -59,8 +59,12 @@ export const register: Register = on => {
           outDir: { type: 'string' },
           overwrite: { type: 'boolean' },
           model: { type: 'string' },
+          android: { type: 'boolean', description: 'files = one RES/values/strings.xml; to = Android qualifiers, comma-separated, any number.' },
+          proof: { type: 'boolean', description: 'android: a second pass by a proofreader.' },
+          glossary: { type: 'string', description: 'android: a JSON file of names to keep and fixed terms.' },
+          collect: { type: 'string', description: 'android: the job id of a batch started earlier.' },
         },
-        required: ['files', 'to'],
+        required: [],
       },
       isDeferred: false,
     })
