@@ -21,8 +21,8 @@ function alive(pid) {
   try { process.kill(n, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
-// A window in the middle of a turn has no watchman — it is started when the turn ends — and reads
-// what came meanwhile at that end (bridge-hook.js stop). It was reported "not listening, ring it",
+// A window in the middle of a turn has no watchman — it is started when the turn ends — and is
+// woken for what came meanwhile once that turn is over, as a new turn (bridge-hook.js watch). It was reported "not listening, ring it",
 // and its lead rang it by hand after nearly every post (24.11.2026, ROM Builder). So a turn leaves a
 // mark, run/busy_<window>.json, set when it begins (a prompt, or a wake-up) and taken away when the
 // watchman starts; a mark older than BUSY_MAX_MS is a client that died mid-turn and counts for nothing.

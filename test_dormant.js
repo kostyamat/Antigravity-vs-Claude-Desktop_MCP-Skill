@@ -23,14 +23,16 @@ const post = m => db.addMessage(Object.assign({ ts: new Date().toISOString(), fr
 
 const envFor = extra => { const e = Object.assign({}, process.env, { CLAUDE_CODE_HOST_SESSION_ID: WIN }, extra || {}); delete e.CLAUDE_PID; return e; };
 
-function watch(ms, activeMs) {
+function watch(ms, activeMs, input, extra) {
+  const { onStart, ...vars } = extra || {};
   return new Promise(resolve => {
-    const p = spawn(process.execPath, [path.join(dir, 'bridge-hook.js'), 'watch'], { env: envFor({ BRIDGE_ACTIVE_MS: String(activeMs) }) });
+    const p = spawn(process.execPath, [path.join(dir, 'bridge-hook.js'), 'watch'], { env: envFor(Object.assign({ BRIDGE_ACTIVE_MS: String(activeMs) }, vars)) });
     let err = '';
     p.stderr.on('data', d => { err += d; });
     const t = setTimeout(() => { p.kill(); resolve({ code: null, err }); }, ms);
     p.on('exit', code => { clearTimeout(t); resolve({ code, err }); });
-    p.stdin.end('{}');
+    p.stdin.end(JSON.stringify(input || {}));
+    if (onStart) setTimeout(onStart, 800);
   });
 }
 function hook(mode) {
@@ -80,17 +82,39 @@ const ok = name => { n++; console.log('ok ' + name); };
 
     const readAll = () => db.getDb().prepare('INSERT OR REPLACE INTO cursors (reader, last_read_id) VALUES (?, (SELECT MAX(id) FROM messages))').run('Claude/' + WIN);
 
-    // Addressed to it by an ordinary session: a window at work is woken and held, a sleeping one is not.
+    // Addressed to it by an ordinary session: a window at work is woken after its turn, a sleeping one is not.
     const mine = post({ toSession: WIN, status: 'answer', message: 'for this window by its id' });
     r = await watch(6000, 1);
     assert.strictEqual(r.code, null, 'asleep: an ordinary session\'s mail does not wake it: ' + r.err);
-    assert.match(await hook('stop'), new RegExp('"decision":"block"[^]*#' + mine + '\\b'), 'at the end of its own turn it is held for it');
+    assert.strictEqual(await hook('stop'), '', 'the end of its turn is never held for board mail (owner, 07.12.2026): it is woken after');
     r = await watch(6000, 3600e3);
     assert.strictEqual(r.code, 2, 'at work: its own mail wakes it');
     assert.match(r.err, new RegExp('#' + mine + '\\b'));
     assert.doesNotMatch(r.err, /status note|on the Square|for the other window|addressed to the owner/, 'and only its mail is named');
-    ok('mail addressed to it: wakes and holds a window at work, not a sleeping one; only its mail is named');
+    ok('mail addressed to it: never holds the turn, wakes a window at work as a new turn, not a sleeping one; only its mail is named');
     readAll();
+
+    // Never in the middle of a step (owner, 07.12.2026). Started by the Stop hook, the watchman lets the turn end
+    // before it wakes; and a turn that began meanwhile is never cut into.
+    const late = post({ toSession: WIN, status: 'answer', message: 'came as the turn was ending' });
+    const settle = { BRIDGE_WAKE_SETTLE_MS: '5000' };
+    r = await watch(3000, 3600e3, { hook_event_name: 'Stop' }, settle);
+    assert.strictEqual(r.code, null, 'not within the settle time after the turn ended: ' + r.err);
+    const t0 = Date.now();
+    r = await watch(12000, 3600e3, { hook_event_name: 'Stop' }, settle);
+    assert.strictEqual(r.code, 2, 'after it: woken, as a new turn');
+    assert.ok(Date.now() - t0 >= 4500, 'and not sooner than the settle time');
+    assert.match(r.err, new RegExp('#' + late + '\\b'));
+    readAll();
+    const during = post({ toSession: WIN, status: 'question', message: 'came while the owner\'s turn ran' });
+    r = await watch(6000, 3600e3, {}, { onStart: () => lis.markBusy(WIN, rd) });
+    assert.strictEqual(r.code, null, 'a turn in progress is never woken into: ' + r.err);
+    lis.clearBusy(WIN, rd);
+    r = await watch(6000, 3600e3);
+    assert.strictEqual(r.code, 2, 'once that turn ended, its new watchman wakes it for the mail');
+    assert.match(r.err, new RegExp('#' + during + '\\b'));
+    readAll();
+    ok('never mid-step: the turn ends first, a turn in progress is never woken into, the wake comes as a new turn');
 
     // A word to its room: a member who is waiting, the owner, the lead - to those at work, not to sleepers.
     const asked = post({ status: 'question', message: 'a member asks the room' });
@@ -152,5 +176,5 @@ const ok = name => { n++; console.log('ok ' + name); };
     try { db.getDb().close(); } catch (_) {}
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
   }
-  console.log(n + '/7 passed');
+  console.log(n + '/8 passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

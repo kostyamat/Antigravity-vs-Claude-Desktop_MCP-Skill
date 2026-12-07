@@ -14,8 +14,10 @@
 //            call itself: the window id the client issued. The agent cannot sign
 //            wrong, because it no longer signs.
 //   prompt   UserPromptSubmit. One line when unread mail or an invitation waits.
-//   stop     Stop. A session about to go idle over unread mail addressed to it is
-//            sent back to read it — once; it is not held if it stops again.
+//   stop     Stop. Never holds a turn for board mail (owner, 07.12.2026: the bridge may wake a
+//            window for anything, "but not in the middle of a step, not cutting it off"). The
+//            turn ends; mail that came meanwhile wakes the window as a NEW turn (watch). It
+//            holds a turn only for the context guard's save at 80 / 88 / 94 %.
 //   failed   StopFailure. A turn that ended on an error — the usage limit first of all —
 //            left no slice: what it was doing is lifted from its transcript into the
 //            project's slice (rescue.js), and a turn that ended on the limit tells the
@@ -24,7 +26,7 @@
 //            the account's limits to the supervisor and prints them in one short line.
 //   watch    Started in the background at session start and at every stop. Sits
 //            on the board and, when something arrives for this window, exits with
-//            code 2: the client wakes the idle session with the text.
+//            code 2: the client wakes the idle session with the text, once per batch.
 //
 // One window is one participant among several of its project: see project-line.js.
 // It never throws and never blocks on its own failure — a hook that breaks must
@@ -38,6 +40,13 @@ const HOME = __dirname;
 const RUN_DIR = path.join(HOME, 'run');
 const WATCH_MAX_MS = 24 * 3600e3;
 const POLL_MS = 3000;
+// A watchman started by the Stop hook does not wake its window sooner than this after the turn ended. Woken at
+// once, the client glued the wake to the turn that was ending: of 78 wake-ups in run/watch.log by 07.12.2026, those
+// that came within seconds were mostly taken as "Stop hook blocking error" and the next stop was "after a hold"
+// (median 18 s), the ones that came later as a new turn (median 81 s). Owner, 07.12.2026: the bridge may wake a
+// window for anything, "but not in the middle of a step, not cutting it off".
+const SETTLE_MS = Number(process.env.BRIDGE_WAKE_SETTLE_MS) >= 0 && process.env.BRIDGE_WAKE_SETTLE_MS !== undefined
+  ? Number(process.env.BRIDGE_WAKE_SETTLE_MS) : 30e3;
 
 // A window whose last turn ended longer ago than this is asleep (activeWindowMinutes in bridge_config.json).
 // Measured 24.11.2026: of 403 wake-ups in 24 hours, a message to one window woke its project's other windows too,
@@ -65,7 +74,7 @@ function lastSign(id) {
   return t;
 }
 
-// Which of the direct mail of this window (mailbox.js isUrgent: nothing else is ever in `list`) is to wake or hold it:
+// Which of the direct mail of this window (mailbox.js isUrgent: nothing else is ever in `list`) is to wake it:
 //   addressed to this very window: yes;
 //   addressed to its project: only the project's ONE window that was at work last;
 //   and a sleeping window (idleMs past activeMs) only for the owner's or the head lead's.
@@ -247,10 +256,10 @@ function stop(input) {
       tellOwnerContext(input, win, f);
     }
   } catch (_) {}
-  const text = waiting(win);
-  if (!text && !ctx) return;
+  // Board mail never holds the turn: the watchman wakes the window for it once the turn has ended.
+  if (!ctx) return;
   process.stdout.write(JSON.stringify({ decision: 'block',
-    reason: 'agent-bridge: do not go idle yet. ' + [ctx && ctx.charAt(0).toUpperCase() + ctx.slice(1), text].filter(Boolean).join('\n\n') }));
+    reason: 'agent-bridge: do not go idle yet. ' + ctx.charAt(0).toUpperCase() + ctx.slice(1) }));
 }
 
 // ── failed ───────────────────────────────────────────────────────────────────────────────
@@ -404,6 +413,9 @@ function watch(input) {
   process.on('exit', code => { if (code !== 2 && !left) watchLog(win, 'exited with code ' + code + ' with no reason recorded'); });
   let left = false;
   let looked = -1;
+  const settleUntil = started + (input && /^Stop/.test(String(input.hook_event_name || '')) ? SETTLE_MS : 0);
+  // The watchman took the busy mark away when it started; a mark again means a turn began since (a prompt).
+  const busyNow = () => { try { return require('./listening').inTurn(win, RUN_DIR); } catch (_) { return false; } };
   const tick = () => {
     const why = !mine() ? 'a newer watchman of this window took over' : monitored() ? 'a Monitor watchman is alive'
       : Date.now() - started > WATCH_MAX_MS ? 'a day has passed' : (session && !alive(session)) ? 'the session process is gone'
@@ -426,6 +438,11 @@ function watch(input) {
     looked = top;
     let list = [];
     try { list = toWake(mailbox.urgentFor(AGENT, win, win, seen), mailbox.open(AGENT, win, win), win, Date.now() - started); } catch (_) {}
+    // The turn that started this watchman has to be over first: what came meanwhile waits for the next round.
+    if (list.length && settleUntil > Date.now()) { looked = -1; return; }
+    // A turn started meanwhile (the owner wrote): it is never cut into. Its own end starts a new watchman,
+    // which wakes the window for this mail as a new turn; the prompt hook has shown it too.
+    if (list.length && busyNow()) { looked = -1; return; }
     if (list.length) {
       try { fs.unlinkSync(lock); } catch (_) {}
       try { fs.writeFileSync(wokenFile, JSON.stringify({ id: Math.max(...list.map(m => Number(m.id) || 0)) })); } catch (_) {}
