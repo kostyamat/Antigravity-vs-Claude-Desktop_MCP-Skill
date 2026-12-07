@@ -369,7 +369,11 @@ function watch(input) {
   const lock = path.join(RUN_DIR, `rewake_${safe}.json`);
   const token = `${process.pid}-${Date.now()}`;
   try { fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token })); } catch (_) {}
-  try { require('./listening').clearBusy(win, RUN_DIR); } catch (_) {}
+  // Only the end of a turn says the turn is over. A session start may come in the middle of one: a compaction
+  // starts the session again inside the turn that ran out of room (07.12.2026: a watchman started at
+  // "SessionStart:compact" took the mark away and woke the head lead's window 3 s later, into that turn).
+  const event = String((input && input.hook_event_name) || '');
+  if (!/^SessionStart/.test(event)) { try { require('./listening').clearBusy(win, RUN_DIR); } catch (_) {} }
   const mine = () => { try { return JSON.parse(fs.readFileSync(lock, 'utf8')).token === token; } catch (_) { return false; } };
 
   // A watchman lives exactly as long as it can wake somebody: the client reads its exit code through the shell that
@@ -401,7 +405,8 @@ function watch(input) {
 
   // Its turn is over: the stands it holds are free for the others, and whoever waits for one is
   // told (stands.js). It books again when it needs one again.
-  try {
+  // Not at a session start: after a compaction the turn goes on, and so does its work on the stand.
+  if (!/^SessionStart/.test(event)) try {
     const { wakeAntigravity, setWaitLimit } = require('./wake-antigravity');
     setWaitLimit(0);
     const { router } = board();
@@ -409,12 +414,12 @@ function watch(input) {
     for (const s of stands.heldBy(win)) stands.free(s, `"${router.nameOf(win)}" ended its turn; a stand is freed when its holder goes idle`);
   } catch (_) {}
 
-  watchLog(win, `started (${input && input.hook_event_name || '?'}${input && input.stop_hook_active ? ', after a hold' : ''}), counting from #${seen}`);
+  watchLog(win, `started (${event || '?'}${input && input.source ? ':' + input.source : ''}${input && input.stop_hook_active ? ', after a hold' : ''}), counting from #${seen}`);
   process.on('exit', code => { if (code !== 2 && !left) watchLog(win, 'exited with code ' + code + ' with no reason recorded'); });
   let left = false;
   let looked = -1;
-  const settleUntil = started + (input && /^Stop/.test(String(input.hook_event_name || '')) ? SETTLE_MS : 0);
-  // The watchman took the busy mark away when it started; a mark again means a turn began since (a prompt).
+  const settleUntil = started + (/^(Stop|SessionStart)/.test(event) ? SETTLE_MS : 0);
+  // A busy mark: a turn is in progress (a prompt or a wake-up set it; only the end of a turn takes it away).
   const busyNow = () => { try { return require('./listening').inTurn(win, RUN_DIR); } catch (_) { return false; } };
   const tick = () => {
     const why = !mine() ? 'a newer watchman of this window took over' : monitored() ? 'a Monitor watchman is alive'

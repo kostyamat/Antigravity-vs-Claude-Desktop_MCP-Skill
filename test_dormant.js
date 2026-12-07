@@ -114,7 +114,18 @@ const ok = name => { n++; console.log('ok ' + name); };
     assert.strictEqual(r.code, 2, 'once that turn ended, its new watchman wakes it for the mail');
     assert.match(r.err, new RegExp('#' + during + '\\b'));
     readAll();
-    ok('never mid-step: the turn ends first, a turn in progress is never woken into, the wake comes as a new turn');
+    // A compaction starts the session again inside a turn: that watchman keeps the turn's mark and wakes nothing.
+    const compacted = post({ toSession: WIN, status: 'question', message: 'came while the turn compacted' });
+    lis.markBusy(WIN, rd);
+    r = await watch(5000, 3600e3, { hook_event_name: 'SessionStart', source: 'compact' }, { BRIDGE_WAKE_SETTLE_MS: '0' });
+    assert.strictEqual(r.code, null, 'a session start inside a turn does not wake into it: ' + r.err);
+    assert.strictEqual(lis.inTurn(WIN, rd), true, 'and the turn is still marked as in progress');
+    lis.clearBusy(WIN, rd);
+    r = await watch(6000, 3600e3);
+    assert.strictEqual(r.code, 2, 'that turn over, the mail wakes it');
+    assert.match(r.err, new RegExp('#' + compacted + '\\b'));
+    readAll();
+    ok('never mid-step: the turn ends first, a turn in progress (also one that compacted) is never woken into, the wake comes as a new turn');
 
     // A word to its room: a member who is waiting, the owner, the lead - to those at work, not to sleepers.
     const asked = post({ status: 'question', message: 'a member asks the room' });
