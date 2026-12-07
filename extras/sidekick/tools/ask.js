@@ -65,14 +65,18 @@ async function ask(files, question, model, maxChars, fetchImpl) {
   const res = await (fetchImpl || fetch)('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens: 4000, system: SYSTEM, messages: [{ role: 'user', content }] }),
+    // ASK_MAX_TOKENS raises the answer limit; ASK_THINKING=off stops the model thinking first (a long merge spent the whole limit thinking and returned no text).
+    body: JSON.stringify({ model, max_tokens: Number(process.env.ASK_MAX_TOKENS) || 4000, system: SYSTEM, messages: [{ role: 'user', content }],
+      ...(process.env.ASK_THINKING === 'off' ? { thinking: { type: 'between_tools' } } : {}) }),
   });
   const out = await res.json();
   if (!res.ok) throw new Error(`API ${res.status}: ${JSON.stringify(out).slice(0, 300)}`);
   const u = out.usage;
   const cost = prices.cost(model, u.input_tokens, u.output_tokens, false);
   spend.record('ask', model, cost, question);
-  return { text: out.content.filter(c => c.type === 'text').map(c => c.text).join(''), model, cost, tin: u.input_tokens, tout: u.output_tokens };
+  const text = out.content.filter(c => c.type === 'text').map(c => c.text).join('');
+  if (!text) throw new Error(`no text in the answer (stop_reason ${out.stop_reason}, ${u.output_tokens} out tokens, ${cost.toFixed(4)} USD spent): raise ASK_MAX_TOKENS or set ASK_THINKING=off`);
+  return { text, model, cost, tin: u.input_tokens, tout: u.output_tokens };
 }
 
 module.exports = { ask, readText, isImage, IMAGE_MAX };
