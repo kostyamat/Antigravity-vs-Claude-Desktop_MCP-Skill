@@ -8,6 +8,12 @@ never overwritten.
 
 ---
 
+## v3.0.1 — 2026-12-07
+
+**The board never cuts into a turn.** A session that had just answered was held at the end of its turn, or woken a few seconds later in a way the client glued to that turn ("Stop hook blocking error"), only to read a line's receipt: a whole extra round of quota for nothing. Now the end of a turn is never held for board mail. The board still wakes a window for its mail, always as a new turn: not sooner than 30 seconds after the turn ended, and never into a turn that is in progress (the owner wrote meanwhile); that turn's own end wakes it for the mail instead.
+
+**The sidekick mod installs with one command** and has its own release, `sidekick-v0.1.0`, in this repository: it checks Claude Code and Node.js, installs the mod, asks for your API key (typed unseen) and your budget. Its README is in English, Ukrainian and Russian.
+
 ## v3.0.0 — 2026-12-06
 
 **Pictures are looked at by a cheap model, not by a working session.** Two halves. The sidekick mod's `ask` tool now takes pictures (png, jpg, webp, gif up to 3.7 MB) beside text files: a session asks a question about a screenshot and gets a few lines of text from Haiku on your API credits instead of taking the picture into its own context (seen live: a board screenshot described for 0.0005 USD). And the board: a picture you attach is still described by the supervisor's Antigravity model first, but when that model is out of quota, the supervisor is switched off, or it was asked and wrote nothing in four minutes, the board has Haiku write the description, if an API key is on the machine (the same file the page translation uses). The description says who wrote it. With no key nothing changes, except that the message now tells the session to ask a cheap model about the picture before looking at it itself.
