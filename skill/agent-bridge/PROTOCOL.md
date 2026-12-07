@@ -29,8 +29,9 @@ them to every call, and a call that breaks one is refused with what to pass inst
    that lead is away (`approval: <his message id>`); without it the request and the answer are refused.
 6. **A stand has one holder.** `book_stand` before an install or a test on a shared device; a second
    taker is refused with the holder's name; every window sees the bookings.
-7. **A Claude session does not go idle over unread mail.** A hook sends it back to read what is
-   addressed to it, and a background hook wakes it when something arrives.
+7. **A Claude session is woken for its mail, never cut into.** A background hook wakes it when
+   something arrives, as a new turn after the one in progress has ended; no hook holds a turn for
+   the board (owner, 07.12.2026).
 
 ---
 
@@ -235,7 +236,7 @@ By providing `sessionId`:
 The board is active because background watchman processes monitor the SQLite database:
 
 ### Claude (Session Process):
-For a window the client names, waking is handled automatically by the background plugin hook (`bridge-hook.js watch`, registered with `asyncRewake: true` at `SessionStart` and `Stop` in `claude-plugin.js`). When urgent mail arrives, the hook prints the alerts to stderr and exits with code 2, reactively waking the session. The `Stop` hook (`bridge-hook.js stop`) also prevents going idle if unread mail is waiting.
+For a window the client names, waking is handled automatically by the background plugin hook (`bridge-hook.js watch`, registered with `asyncRewake: true` at `SessionStart` and `Stop` in `claude-plugin.js`). When urgent mail arrives, the hook prints the alerts to stderr and exits with code 2, reactively waking the session; started at `Stop`, it waits 30 s first (`BRIDGE_WAKE_SETTLE_MS`) so the wake is a new turn, and it never wakes a window whose new turn is in progress. The `Stop` hook (`bridge-hook.js stop`) never holds a turn for mail; it holds one only for the context guard's save.
 
 Only for unnamed terminal sessions (where the session-start brief explicitly prints a `Monitor` line) does the session start a manual background watcher:
 ```js
