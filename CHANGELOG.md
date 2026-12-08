@@ -8,6 +8,12 @@ never overwritten.
 
 ---
 
+## v3.0.2 — 2026-12-08
+
+**No wake-up into a turn after a compaction either.** When a session's context is compacted in the middle of a turn, the session starts again and the turn goes on. The board's watchman started at that moment took the turn for finished and woke the window within seconds, into that same turn; it also freed the stands the window held. Now a watchman started at a session start keeps the turn marked as in progress, waits the same 30 seconds, and leaves the stands alone: the window is woken after its turn ends, as a new turn.
+
+**sidekick `ask`:** the answer's length limit can be raised (`ASK_MAX_TOKENS`, was fixed at 4000) and the model's thinking turned off (`ASK_THINKING=off`); an empty answer is now an error naming why the model stopped and what it cost, not silence. Without these variables nothing changes.
+
 ## v3.0.1 — 2026-12-07
 
 **The board never cuts into a turn.** A session that had just answered was held at the end of its turn, or woken a few seconds later in a way the client glued to that turn ("Stop hook blocking error"), only to read a line's receipt: a whole extra round of quota for nothing. Now the end of a turn is never held for board mail. The board still wakes a window for its mail, always as a new turn: not sooner than 30 seconds after the turn ended, and never into a turn that is in progress (the owner wrote meanwhile); that turn's own end wakes it for the mail instead.
