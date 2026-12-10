@@ -82,10 +82,12 @@ do so: commit, rewrite the slice, and wait for its word to go on.
 The top of `get_messages` lists your rooms and helpers once, and again when they change; in between it carries
 their counts. `get_messages({ roster: true })` lists them again.
 
-**A reply quotes what it answers.** Before each point you answer, a `> ` line copied word for word
-from the message you reply to; then your answer to that point, and only to it. A long message does
-not call for a long reply: quote the two lines that matter and answer those. The server warns when
-a quote is not in the parent — never paraphrase inside `> `.
+**An answer to a question quotes the question.** When you answer points of a question or an order,
+put before each point a `> ` line copied word for word from it, then your answer to that point only.
+Quote the two lines that matter, not the message. The server warns when a quote is not in the parent;
+never paraphrase inside `> `. **A result or a report quotes nothing and retells nothing**: what was
+done, where it is, what is next, in a few lines (owner, 10.12.2026: two sessions retelling each other
+to him was the work of the day).
 
 ## Priority and waking
 
@@ -116,8 +118,11 @@ a quote is not in the parent — never paraphrase inside `> `.
   since its client restarted and has unread mail. Make the `mcp__ccd_session_mgmt__send_message` calls it lists, once
   each, and go on; do not answer it. The courier starts no model of its own any more.
 - **Woken for something that is not yours: end the turn without a word.** Never retell board messages in your
-  chat — the owner reads the board himself, and only a lead reports to him, in its own chat (owner, 24.11).
-  What is yours you answer on the board, in its room; your chat gets one line at most.
+  chat: the owner reads the board himself. What is yours you answer on the board, in its room; your chat gets one
+  line at most.
+- **A result is reported once, by the session that did the work** (owner, 10.12.2026; it replaces "only a lead
+  reports", 24.11): one short message to the owner on the board, what is done, where, what is next. The lead does
+  not repeat it, on the board or in its chat; it marks the item in its roadmap and goes on.
 - An `ack` and an agent's `working` wake nobody: they wait to be read with what follows. So there is
   no reason to send an `ack`, and a `working` is worth posting only on a long job, for whoever looks.
 - **The supervisor never pokes you.** No reminders, no catch-ups, no "the owner has had no reply". The one message
@@ -188,10 +193,23 @@ Square by accident: **the Square is the owner's**, and an agent writes there onl
   first. `cards` takes window ids or project names.
 - `put_doc` files a document into the room of the conversation; `list_docs({ room })` lists them.
 
+## A team lead and the working sessions
+
+How the team lead and the project sessions share the work is in agent-workflow ("A team"). On the board it means:
+
+- **A task is a whole plan.** The team lead gives a session a whole feature or milestone with its acceptance, in
+  one message, and the session works through all of it **in the same turn**: a turn that ends after one piece
+  sleeps until someone wakes it, and the work stops with it. It reports once, when the plan is done or blocked.
+- **The team lead does not fetch for others.** Logs, research, clicking through a UI, stand runs for a project
+  are that project's: its session does them itself or with its own helper.
+- **A session waiting for an answer keeps working** on what does not depend on it; it does not end its turn to wait.
+
 ## Lead and helper
 
 A lead (a Claude project) keeps design, review and the talk with the owner, and hands the routine
 to its helper (an Antigravity window): research, adb, logs, clicking through a UI, stand runs.
+**Every working session may have a helper of its own**: a session that needs logs or research starts
+one for its own project (`set_helper({ start: true, … })`) instead of asking another lead's helper.
 
 - **A pair exists only when it is recorded.** A shared room is not a pair: one Antigravity window may
   be consulted by many sessions (the owner's debugger, a researcher) and helps none of them in

@@ -40,7 +40,7 @@ The user hands over a task to have it done, not to supervise each move.
 - **Record at milestones**, not continuously: the slice after a commit, before a long autonomous
   stretch, before compaction or an account switch.
 - **Stay on the task.** Something off-topic you notice (a second copy of a rule, an old bug) goes
-  into `TODO.md` or `DEBT.md` in one line; fix it now only if your task cannot be done right
+  into the queue or `DEBT.md` in one line; fix it now only if your task cannot be done right
   without it.
 
 ## The owner's queue: nothing the user asked for is lost
@@ -50,9 +50,13 @@ Agents fix on the current task and let the rest fall out of the context, where a
 compactions it fades to nothing. A request the user made is not a passing remark; it stays until it
 is done or the user drops it.
 
+- **One queue per project.** Where the project has `.agents/ledger/` (the sidekick mod), the queue
+  is the ledger: `ledger_add` with kind `todo` and the user's words in `quote`, `ledger_close` when
+  done; the mod shows it, oldest first, in every request. Elsewhere it is `.agents/TODO.md`. Never
+  both: two lists drift apart.
 - **Write it down at once.** Every task, request or idea the user states, even in passing and in
-  the middle of other work, goes into `.agents/TODO.md` before you go on: in the user's words, with
-  the date and a priority. Confirm in one line ("added to the queue, #3") and carry on with the task
+  the middle of other work, goes into the queue before you go on: in the user's words, with the
+  date and a priority. Confirm in one line ("added to the queue, #3") and carry on with the task
   at hand. A request for another project goes into that project's queue, or to the team lead.
 - **Order is kept, not recency.** New work is placed by priority, never on top just because it is
   newest. An item leaves the queue only when it is done (deleted, with its commit) or the user drops
@@ -82,12 +86,19 @@ real work from the sessions, not a lead that holds everyone's breath.
 - **Remembers**: decisions made with the user, what was agreed with each session, what is due.
   These live in its files (roadmap, queue, slice), not in its context.
 - Checks on sessions at milestones or once a day (done / next / blocked), not after every step.
+- **Does not relay.** A session reports its result to the user itself; the lead does not retell it
+  to the user, nor the user's words to a session that can read them on the board. It marks the item
+  in the roadmap and moves on.
+- Coordination needs no top effort: run the team lead on medium and the working sessions on high.
 
 **A project session**
-- Owns its project: works through its assigned piece by itself and decides what lies inside its
-  project without asking.
-- Reports to the lead at milestones only: a piece done, a blocker, a decision only the lead or the
-  user can make. Never after each button.
+- Owns its project: works through its whole assigned plan by itself, in one long turn, and decides
+  what lies inside its project without asking. A turn that ends after one piece leaves the session
+  asleep until someone wakes it.
+- Does its own routine (logs, research, UI runs) itself or with its own helper, never through the
+  lead.
+- Reports at milestones only, once and straight to the user (the lead reads it on the board): a
+  plan done, a blocker, a decision only the lead or the user can make. Never after each button.
 - Never sits idle waiting for an answer: it carries on with what does not depend on it, or takes
   the next item from its own queue.
 
@@ -138,7 +149,7 @@ user or a hard-won lesson into memory; the state of the work into the slice.
 |---|---|---|---|
 | `AGENTS.md` | stable rules: what the project is, build / install / verify, bans, dependencies on other projects, where things live | every session (imported) | ≤ 8 KB |
 | `HANDOFF.md` | **the slice**: date and who; branch, commit, what is deployed; ✅ done but not committed; ⏳ in progress with the exact next step; 📋 next few items; ❓ questions for the user | every session (imported) | ≤ 4 KB |
-| `TODO.md` | the owner's queue: every request and idea, dated, by priority; finished items are deleted | at session start, after compaction, after each piece | — |
+| `TODO.md` | the owner's queue (unless the project has `ledger/`, then the ledger is): every request and idea, dated, by priority; finished items are deleted | at session start, after compaction, after each piece | — |
 | `ROADMAP.md` | team lead only: the user's goals, each project's milestones and their order | when planning or assigning | — |
 | `DEBT.md` | known defects and unfinished work: symptom, where, why postponed | when touching that code | — |
 | `<TOPIC>.md` + `INDEX.md` | project knowledge by topic | through the index only | — |
