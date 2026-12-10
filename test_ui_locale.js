@@ -38,6 +38,11 @@ const ok = name => { n++; console.log('ok ' + name); };
 
     const ui = require(path.join(dir, 'ui-locale.js'));
     assert.deepStrictEqual([ui.valid('uk'), ui.valid('en'), ui.valid('xx'), ui.valid('../x')], [true, true, false, false]);
+    // Claude Code prints its errors on stdout: the reason is shown, and an expired sign-in says what to do (owner, 10.12.2026).
+    assert.match(ui.cliFailure(1, '', 'Failed to authenticate: OAuth session expired and could not be refreshed'),
+      /not signed in \(Failed to authenticate[^]*run claude and sign in[^]*choose the language again[^]*anthropic_api_key\.txt/);
+    assert.strictEqual(ui.cliFailure(2, '', 'rate limited'), 'Claude Code ended with 2: rate limited');
+    assert.strictEqual(ui.cliFailure(1, '', ''), 'Claude Code ended with 1 and said nothing');
     const p = ui.prompt('uk', ['Wake everyone', '{n} unread in {room}']);
     assert.match(p, /into Ukrainian/);
     assert.match(p, /"room": a named conversation[^\n]*Never a hotel room[^\n]*Translate it as "/);

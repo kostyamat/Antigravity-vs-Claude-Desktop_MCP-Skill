@@ -661,13 +661,22 @@ async function renderSettings(note) {
     }
     // Another language of the page was chosen: say whether its translation is there or is being made now.
     if (!r.error && key === 'uiLanguage') {
-      try {
-        const u = await (await fetch('/api/ui-language')).json();
-        note = u.lang === 'en' ? '✔ ' + T('English. Reload the page.')
-          : u.running ? '… ' + T('{name}: the page is being translated on this machine ({how}). It takes a minute; then reload the page.', { name: u.name, how: u.how === 'api' ? 'Claude API' : 'Claude Code' })
-          : u.missing ? '⚠ ' + T('{name}: {have} of {total} texts are translated. {error}', { name: u.name, have: u.have, total: u.total, error: u.error || '' })
-          : '✔ ' + T('{name}: translated. Reload the page.', { name: u.name });
-      } catch (_) {}
+      const said = u => u.lang === 'en' ? '✔ ' + T('English. Reload the page.')
+        : u.running && !u.running.error ? '… ' + T('{name}: the page is being translated on this machine ({how}). It takes a minute; then reload the page.', { name: u.name, how: u.how === 'api' ? 'Claude API' : 'Claude Code' })
+        : u.missing ? '⚠ ' + T('{name}: {have} of {total} texts are translated. {error}', { name: u.name, have: u.have, total: u.total, error: u.error || (u.running && u.running.error) || '' })
+        : '✔ ' + T('{name}: translated. Reload the page.', { name: u.name });
+      try { note = said(await (await fetch('/api/ui-language')).json()); } catch (_) {}
+      // The translation runs in the background: the note follows it until it is done or has failed (owner, 10.12.2026:
+      // he chose Ukrainian, the translation failed, and the page never said so).
+      const follow = async () => {
+        try {
+          const u = await (await fetch('/api/ui-language')).json();
+          const el = box.querySelector('.setting-note');
+          if (el) el.textContent = said(u);
+          if (u.running && !u.running.error) setTimeout(follow, 4000);
+        } catch (_) {}
+      };
+      setTimeout(follow, 4000);
     }
     renderSettings(note);
   };

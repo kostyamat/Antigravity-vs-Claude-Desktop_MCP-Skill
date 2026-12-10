@@ -1370,8 +1370,30 @@ function translatePage(lang) {
   pageTranslation.error = '';
   if (lang === 'en' || !ui.valid(lang) || !ui.status(lang).missing.length) return;
   ui.translate(lang, { log: l => console.error('[ui-locale]' + l) })
-    .catch(e => { pageTranslation.error = e.message; console.error('[ui-locale] ' + e.message); });
+    .then(r => tellOwner('info', `Board: the page is now in ${ui.NAMES[lang]} (${r.have} of ${r.total} texts). Reload the page.`))
+    .catch(e => {
+      pageTranslation.error = e.message; console.error('[ui-locale] ' + e.message);
+      tellOwner('blocked', `Board: the page could not be translated into ${ui.NAMES[lang]}. ${e.message}`);
+    });
 }
+// The end of a job the owner started on the Settings tab and then left (a translation, the dictation install) is said on
+// the board, where he looks, not only in a note on a tab he may have closed (owner, 10.12.2026: "it never showed whether
+// it installed it or not").
+function tellOwner(status, text) {
+  try { apiPost({ from: 'Board', fromSession: 'board/settings', to: 'all', toSession: 'human/web', status, priority: 'fyi', text }); } catch (_) {}
+}
+let dictationWatched = false;   // an install was seen running in this board: its end is told once
+setInterval(() => {
+  try {
+    const st = require('./dictation-install').status();
+    if (st.state === 'installing') { dictationWatched = true; return; }
+    if (!dictationWatched || !st.state) return;
+    dictationWatched = false;
+    if (st.state === 'failed') tellOwner('blocked', 'Board: local dictation (Whisper) could not be installed: ' + (st.message || st.last || 'no reason given') +
+      '. Choose "whisper" on the Settings tab again to retry; meanwhile the microphone uses the browser engine.');
+    else tellOwner('info', 'Board: local dictation (Whisper) is installed. ' + String(st.message || '').replace(/^✅\s*Local dictation installed\.\s*/, ''));
+  } catch (_) {}
+}, 15e3).unref();
 function applyDictationKeep() {
   try {
     const settings = require('./settings');
@@ -1380,6 +1402,11 @@ function applyDictationKeep() {
   } catch (_) {}
 }
 setTimeout(applyDictationKeep, 20e3).unref();
+// A language chosen whose translation is not complete (it failed, or the board stopped midway): try once more when the
+// board starts, so a restart is not where the request is forgotten. The Settings tab shows how it goes.
+setTimeout(() => {
+  try { const lang = String(require('./settings').get('uiLanguage') || 'en'); if (lang !== 'en') translatePage(lang); } catch (_) {}
+}, 25e3).unref();
 // The local engine was chosen before the board could install it (or before an update brought this): install it once when
 // the board starts. A failed install is not retried by itself: the owner retries by choosing "whisper" again.
 setTimeout(() => {

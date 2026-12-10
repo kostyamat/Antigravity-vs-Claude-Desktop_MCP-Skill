@@ -116,6 +116,17 @@ async function askApi(text, key) {
   return (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
 }
 
+// Why Claude Code failed, in words the owner can act on. Claude Code prints its own errors on stdout, so stderr is often
+// empty (10.12.2026: "Claude Code ended with 1:" and nothing else, while the reason was an expired sign-in).
+function cliFailure(code, err, out) {
+  const why = (String(err).trim() || String(out).trim()).slice(-200);
+  if (/authenticat|oauth|log ?in|sign ?in|credential|api key/i.test(why)) {
+    return 'Claude Code on this machine is not signed in (' + why + '). Open a terminal, run claude and sign in, then choose ' +
+      'the language again; or put an Anthropic API key into ' + keyFile() + '.';
+  }
+  return 'Claude Code ended with ' + code + (why ? ': ' + why : ' and said nothing');
+}
+
 // Through the person's own Claude Code: one print-mode request on the cheap model, the prompt on stdin, no tools.
 // AGENT_BRIDGE_COURIER makes the board's own hooks leave this one-off session alone (bridge-hook.js): it is no window of the board.
 function askCli(text) {
@@ -128,7 +139,7 @@ function askCli(text) {
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { err += d; });
     child.on('error', e => { clearTimeout(timer); reject(new Error('Claude Code could not be started: ' + e.message)); });
-    child.on('close', code => { clearTimeout(timer); code === 0 ? resolve(out) : reject(new Error('Claude Code ended with ' + code + ': ' + err.trim().slice(-200))); });
+    child.on('close', code => { clearTimeout(timer); code === 0 ? resolve(out) : reject(new Error(cliFailure(code, err, out))); });
     child.stdin.end(text);
   });
 }
@@ -176,7 +187,7 @@ function state(lang) {
     how: apiKey() ? 'api' : 'claude' };
 }
 
-module.exports = { NAMES, LANGS, valid, load, script, status, state, translate, prompt, accept, fileOf };
+module.exports = { NAMES, LANGS, valid, load, script, status, state, translate, prompt, accept, fileOf, cliFailure };
 
 if (require.main === module) {
   const a = process.argv.slice(2);
