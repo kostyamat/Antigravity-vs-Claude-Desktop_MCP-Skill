@@ -19,6 +19,10 @@
 // It never throws and never blocks on its own failure: a guard that crashes must
 // not take the agent's terminal with it.
 
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
 const RULES = [
   { label: 'git reset --hard', test: g => g.sub === 'reset' && g.has('--hard') },
   { label: 'git clean -f', test: g => g.sub === 'clean' && (g.flag('f') || g.has('--force')) },
@@ -108,8 +112,45 @@ function commands(line, depth) {
   return all;
 }
 
-function judge(line) {
+// `rm -r` of what git ignores inside the project is build output, not work (owner, 10.12.2026: a firmware
+// builder could not clean out/ without calling him, and stood). It is let through when ALL of this holds:
+// POSIX rm (PowerShell 5.1's Remove-Item -Recurse follows junctions, so it stays refused); the session's folder
+// is known and no `cd` came earlier in the line (a relative path would mean another folder); every target lies
+// inside a git work tree, below its top, is ignored by git, holds no tracked file, and is not itself a link or
+// junction; no wildcard other than a trailing `/*`. Anything unsure is refused, as before.
+const CD = ['cd', 'pushd', 'chdir', 'set-location', 'sl'];
+function git(args, cwd) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 5000, windowsHide: true });
+  return r.status === 0 ? String(r.stdout || '') : null;
+}
+function ignoredBuildOutput(args, cwd) {
+  if (!cwd) return false;
+  const targets = args.filter(a => !a.startsWith('-'));
+  if (!targets.length) return false;
+  for (const raw of targets) {
+    if (/[*?[\]{}$`~]/.test(raw.replace(/\/\*$/, ''))) return false;
+    const p = raw.replace(/\/\*$/, '').replace(/^\/([a-zA-Z])(\/|$)/, '$1:/');
+    const abs = path.resolve(cwd, p);
+    let dir = abs;
+    while (!fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
+    if (!fs.existsSync(dir)) return false;
+    if (!fs.statSync(dir).isDirectory()) dir = path.dirname(dir);
+    const top = (git(['rev-parse', '--show-toplevel'], dir) || '').trim();
+    if (!top) return false;
+    const rel = path.relative(path.resolve(top), abs).replace(/\\/g, '/');
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel === '.git' || rel.startsWith('.git/')) return false;
+    try { if (fs.lstatSync(abs).isSymbolicLink()) return false; } catch (_) { /* not there: nothing to lose */ }
+    if (git(['check-ignore', '-q', '--', rel], top) === null) return false;
+    const tracked = git(['ls-files', '--', rel], top);
+    if (tracked === null || tracked.trim()) return false;
+  }
+  return true;
+}
+
+function judge(line, cwd) {
+  let sawCd = false;
   for (const c of commands(String(line || ''), 0)) {
+    if (CD.includes(c.cmd)) sawCd = true;
     let subject;
     if (c.cmd === 'git') {
       // Skip options that come before the subcommand: -C dir, -c k=v, --git-dir=…
@@ -134,7 +175,15 @@ function judge(line) {
       };
     }
     for (const r of RULES) {
-      try { if (r.test(subject)) return r.label; } catch (_) {}
+      let hit = false;
+      try { hit = r.test(subject); } catch (_) {}
+      if (!hit) continue;
+      if (r.label.startsWith('rm -r') && !sawCd) {
+        let fine = false;
+        try { fine = ignoredBuildOutput(c.args, cwd); } catch (_) {}
+        if (fine) continue;
+      }
+      return r.label;
     }
   }
   return null;
@@ -178,7 +227,11 @@ function reasonFor(label) {
     return 'Blocked by the agent-bridge guard: Permission Cheating via adb pm grant / appops set is FORBIDDEN. ' +
       'It works on the test stand but fails for end users. The app must handle permissions natively via UI or system APIs.';
   }
-  return `Blocked by the agent-bridge guard: ${label} destroys work or history. ` +
+  const buildOutput = label.startsWith('rm -r')
+    ? 'rm -r IS allowed on build output: paths inside the project that git ignores and that hold no tracked file, ' +
+      'given relative to the session folder without a cd before them (e.g. rm -rf out build/tmp). This target is not that. '
+    : '';
+  return `Blocked by the agent-bridge guard: ${label} destroys work or history. ` + buildOutput +
     'Do not look for another way to do the same. If it really is needed, stop and ask the owner to run it. ' +
     'A damaged file is restored on its own: git restore <file>.';
 }
@@ -238,7 +291,7 @@ function main(input) {
     // a heredoc there is always inside a bash or wsl call, with one more layer of
     // quoting between the script and the shell that finally reads it.
     if (heredocWithBackslash(line)) return JSON.stringify({ decision: 'deny', reason: HEREDOC_REASON_ANTIGRAVITY });
-    const hit = judge(line);
+    const hit = judge(line, (p.toolCall.args || {}).Cwd || (p.toolCall.args || {}).cwd || "");
     if (hit) return JSON.stringify({ decision: 'deny', reason: reasonFor(hit) });
     // Antigravity requires a decision for every call: {} reads as a denial with
     // no reason, and every command fails (tested on the board, #1008). So a
@@ -266,7 +319,7 @@ function main(input) {
     if (mangled) return JSON.stringify({ hookSpecificOutput: {
       hookEventName: 'PreToolUse', permissionDecision: 'deny',
       permissionDecisionReason: mangled === 'doubled' ? HEREDOC_REASON_DOUBLED : HEREDOC_REASON_UNQUOTED } });
-    const hit = judge(p.tool_input.command || '');
+    const hit = judge(p.tool_input.command || '', p.cwd || '');
     if (!hit) return '';
     return JSON.stringify({ hookSpecificOutput: {
       hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reasonFor(hit) } });
