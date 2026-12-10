@@ -22,7 +22,7 @@ const path = require('path');
 const HOME = process.env.USERPROFILE || os.homedir();
 
 // What makes up a board, beside the code. Names only: all of it sits in the bridge folder.
-const DATA_FILES = ['bridge_config.json', 'agent_bridge.json', 'agent_bridge_cursors.json', 'argon_jobs.json',
+const DATA_FILES = ['bridge_config.json', 'agent_bridge.json', 'agent_bridge_cursors.json',
   'gemini_convs.json', 'antigravity_sessions.json', 'current_antigravity_conv.txt', 'helper_skills_seen.json'];
 const DATA_DIRS = ['docs', 'agent_bridge_bodies', 'agent_bridge_archive', 'contracts', 'sandbox'];
 const DB = 'agent_bridge.db';

@@ -36,7 +36,6 @@ const supervisor = require('./supervisor').createSupervisor({
 });
 const ownerWaiting = require('./owner-waiting');
 const roomSearch = require('./room-search').createRoomSearch({ bridgeDb, router, machineName: () => require('./peer-link').machineName() });
-const argonRoom = require('./argon-room').createArgonRoom({ bridgeDb, home: path.resolve(__dirname), post: d => apiPost(d) });
 const agQuota = require('./antigravity-quota');
 let quotaSeen = { at: 0, value: null };
 
@@ -1278,7 +1277,6 @@ function listen(port, retries = 30) {
     }
     try { supervisor.start(); } catch (e) { console.error('Supervisor did not start: ' + e.message); }
     try { updater.start(); } catch (e) { console.error('Update check did not start: ' + e.message); }
-    try { argonRoom.start(); } catch (e) { console.error('Argon in rooms did not start: ' + e.message); }
   });
 }
 
