@@ -1,6 +1,6 @@
 ---
 name: agent-workflow
-description: "How to work on a project so that nothing is lost and no tokens are wasted: working in big finished pieces instead of small hesitant steps, the .agents/ files and what goes in each, the session slice (HANDOFF.md) that survives compaction and account switches, commits as the only history, context economy, one source of truth. Use at the start of every session in a project, before a long autonomous stretch, at every milestone (commit, install, decision), when the context is filling up, and whenever a project's notes look like a pile."
+description: "How to work on a project so that nothing is lost and no tokens are wasted: working in big finished pieces instead of small hesitant steps, building and testing in batches, the owner's queue so no request is lost, the team lead and project sessions, the .agents/ files and what goes in each, the session slice (HANDOFF.md) that survives compaction and account switches, commits as the only history, context economy, one source of truth. Use at the start of every session in a project, before a long autonomous stretch, at every milestone (commit, install, decision), when the context is filling up, and whenever a project's notes look like a pile."
 ---
 
 # Working on a project
@@ -28,8 +28,13 @@ The user hands over a task to have it done, not to supervise each move.
   the project or a sensible default does not answer: a real choice of approach, something
   irreversible, a missing fact. Take the obvious default for everything else and say which.
   Questions that come up midway go under ❓ in the slice; carry on with what does not depend on them.
-- **Verify at the end of the piece**, not after every edit: build, run, check on the real target,
-  including what sits next to the change.
+- **Build and test in batches.** Write the whole feature or screen first. Then build once, take the
+  emulator or the stand once, go through everything, and list every defect you find. Fix them
+  together, then make one more pass. Never a build, an emulator run and a set of screenshots per
+  small change (a colour, a margin, one button): that loop burns hours and quota and moves nothing.
+  One screenshot per screen per pass, not one per variant. The only reason to stop a pass early is a
+  crash that blocks the rest of it.
+- **Verify at the end of the piece**, not after every edit, including what sits next to the change.
 - **Commit per finished, verified piece of work** (a feature, a fix, a coherent refactor), not per
   micro-step. Split a commit only where its parts might need to be reverted separately.
 - **Record at milestones**, not continuously: the slice after a commit, before a long autonomous
@@ -38,7 +43,58 @@ The user hands over a task to have it done, not to supervise each move.
   into `TODO.md` or `DEBT.md` in one line; fix it now only if your task cannot be done right
   without it.
 
+## The owner's queue: nothing the user asked for is lost
+
+People think out of order: mid-task the user brings up a new idea, then returns to an old one.
+Agents fix on the current task and let the rest fall out of the context, where after a few
+compactions it fades to nothing. A request the user made is not a passing remark; it stays until it
+is done or the user drops it.
+
+- **Write it down at once.** Every task, request or idea the user states, even in passing and in
+  the middle of other work, goes into `.agents/TODO.md` before you go on: in the user's words, with
+  the date and a priority. Confirm in one line ("added to the queue, #3") and carry on with the task
+  at hand. A request for another project goes into that project's queue, or to the team lead.
+- **Order is kept, not recency.** New work is placed by priority, never on top just because it is
+  newest. An item leaves the queue only when it is done (deleted, with its commit) or the user drops
+  it; never because it went quiet.
+- **Come back to it.** At session start, after a compaction and after finishing each piece of work,
+  look at the queue and take the next item in order. When the user switches topic mid-task, finish
+  or park the current piece (⏳ in the slice with the exact next step), queue the new one, and
+  return to the old one afterwards.
+- **Report against the queue**: which items moved, which are next, which wait for the user.
+
+## A team: the team lead and the project sessions
+
+When several sessions work for the user at once, one is the **team lead** and the others are
+**project sessions**, each owning its project. The user expects general control from the lead and
+real work from the sessions, not a lead that holds everyone's breath.
+
+**The team lead**
+- Keeps the **roadmap** (`.agents/ROADMAP.md` in its own project): the user's goals, the milestones
+  of each project and their order, plus the team-wide queue of the user's requests. It follows
+  that order and does not let current noise bury older items: every day the oldest open items are
+  checked, and anything that nobody has started is assigned or raised with the user.
+- **Hands out big pieces**: a whole feature, screen or milestone with its acceptance, not a button.
+  Then it leaves the session to do it.
+- **Does not do the sessions' work.** It does not collect their logs, research for them, debug their
+  code or click through their UI. A session that needs something does it itself or with its helper;
+  the lead's time goes to the roadmap, decisions, review and the user.
+- **Remembers**: decisions made with the user, what was agreed with each session, what is due.
+  These live in its files (roadmap, queue, slice), not in its context.
+- Checks on sessions at milestones or once a day (done / next / blocked), not after every step.
+
+**A project session**
+- Owns its project: works through its assigned piece by itself and decides what lies inside its
+  project without asking.
+- Reports to the lead at milestones only: a piece done, a blocker, a decision only the lead or the
+  user can make. Never after each button.
+- Never sits idle waiting for an answer: it carries on with what does not depend on it, or takes
+  the next item from its own queue.
+
 ## When the user says…
+
+**"Write this down" · "an idea for later" · "don't forget"**: into the queue at once (above), one
+line of confirmation, back to the task at hand.
 
 Recognise the intent, in any language.
 
@@ -82,7 +138,8 @@ user or a hard-won lesson into memory; the state of the work into the slice.
 |---|---|---|---|
 | `AGENTS.md` | stable rules: what the project is, build / install / verify, bans, dependencies on other projects, where things live | every session (imported) | ≤ 8 KB |
 | `HANDOFF.md` | **the slice**: date and who; branch, commit, what is deployed; ✅ done but not committed; ⏳ in progress with the exact next step; 📋 next few items; ❓ questions for the user | every session (imported) | ≤ 4 KB |
-| `TODO.md` | the task queue with priorities; finished items are deleted | when picking a task | — |
+| `TODO.md` | the owner's queue: every request and idea, dated, by priority; finished items are deleted | at session start, after compaction, after each piece | — |
+| `ROADMAP.md` | team lead only: the user's goals, each project's milestones and their order | when planning or assigning | — |
 | `DEBT.md` | known defects and unfinished work: symptom, where, why postponed | when touching that code | — |
 | `<TOPIC>.md` + `INDEX.md` | project knowledge by topic | through the index only | — |
 | `DECISIONS.md` | why a rule exists, when that is worth keeping | rarely | — |
@@ -158,6 +215,8 @@ how it is known: 🔬 read in code, 📻 measured, 🧩 inferred, ❓ unverified
 - Write a non-trivial patch to a file and run it rather than inlining it in a shell command.
 - Rules agents read are best in English (other scripts cost up to twice the tokens). What only the
   user reads (the queue, the debt list, commit messages) is in the user's language.
+- Memory holds facts that outlive the task (who the user is, what was learned the hard way), never
+  the state of the work: that is the slice's job.
 
 ## Working with a helper agent
 
@@ -176,6 +235,30 @@ The user is above both; you, the lead, keep design, review, decisions and the ta
   helper you already have before starting another; the board refuses a fourth. When its task is
   merged, release it with `set_helper({ helper: "<id>", release: true })` and tell the user its
   conversation can be closed.
+- **Choose its model by the work: the ladder** (owner, 24.11.2026). Cheapest rung that fits first:
+
+  | kind | model | for |
+  |---|---|---|
+  | `ui` | Flash minimal | tapping a screen, a known command, copying files |
+  | `translate` | Flash medium (minimal if short) | translation |
+  | `routine` | Flash medium | logs, searches, renames by a known recipe; no code that ships |
+  | `code` | Hydrogen low | code by a clear spec: a known change, a pattern already in the project |
+  | `complex` | Hydrogen medium | hard code: a new mechanism, threads, native/smali patches, a bug Flash got wrong |
+  | `analysis` | Hydrogen medium | reading code or firmware, finding a cause |
+  | `deep` | Hydrogen high | a subsystem, a protocol, a long investigation |
+  | `research` | Hydrogen xhigh | very deep research, as strong as Fable and as costly |
+
+  - Flash often gets code wrong: it never writes code that ships. Code starts at Hydrogen low.
+  - One rung up only after a wrong or shallow result, and back down once the hard part is done.
+  - `research` burns the quota fastest: the task says why `deep` is not enough. The owner has several
+    accounts, so it is allowed, for the work that needs it, not as a default.
+  - Neither everything on Flash nor everything on the strongest model.
+
+  Start with `kind` or `model` + `effort`; change a helper you have with
+  `set_helper({ helper, model?, effort?, kind? })`, or one task only with `post_message` `kind` / `effort`.
+  Google's own models only, never Claude or GPT-OSS in Antigravity: their quota there is very small. The
+  pair room says which model the helper really runs on; trust that line, and change the model only through
+  set_helper.
 - **A task names** the base commit, what to change and what not to touch, the acceptance (build,
   tests, what to show on the device), and "research only" when no code is wanted.
 - **Review before merging** the helper's branch: point changes only (check `git diff --stat` for
