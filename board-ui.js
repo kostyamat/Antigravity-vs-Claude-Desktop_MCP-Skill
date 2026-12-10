@@ -1363,19 +1363,36 @@ setInterval(() => {
 // when the board starts and whenever either setting changes.
 // The page's language was chosen: make its translation if this machine does not have it yet (ui-locale.js), in the
 // background, with the person's own cheap model. The Settings tab asks /api/ui-language how it goes.
-const pageTranslation = { error: '' };
+const pageTranslation = { error: '', told: '' };
 function translatePage(lang) {
   let ui;
   try { ui = require('./ui-locale'); } catch (_) { return; }
-  pageTranslation.error = '';
-  if (lang === 'en' || !ui.valid(lang) || !ui.status(lang).missing.length) return;
+  if (lang === 'en' || !ui.valid(lang) || !ui.status(lang).missing.length) { pageTranslation.error = ''; return; }
+  const now = ui.state(lang).running;
+  if (now && !now.error) return;                       // one translation at a time
   ui.translate(lang, { log: l => console.error('[ui-locale]' + l) })
-    .then(r => tellOwner('info', `Board: the page is now in ${ui.NAMES[lang]} (${r.have} of ${r.total} texts). Reload the page.`))
+    .then(r => {
+      pageTranslation.error = ''; pageTranslation.told = '';
+      tellOwner('info', `Board: the page is now in ${ui.NAMES[lang]} (${r.have} of ${r.total} texts). Reload the page.`);
+    })
     .catch(e => {
       pageTranslation.error = e.message; console.error('[ui-locale] ' + e.message);
-      tellOwner('blocked', `Board: the page could not be translated into ${ui.NAMES[lang]}. ${e.message}`);
+      // Retried by itself (below), so the same failure is told once, not every few minutes.
+      if (pageTranslation.told !== e.message) {
+        pageTranslation.told = e.message;
+        tellOwner('blocked', `Board: the page could not be translated into ${ui.NAMES[lang]}. ${e.message}`);
+      }
     });
 }
+// The owner chooses, the board applies (owner, 10.12.2026: "the idea was that a person chooses and the board applies it"):
+// a translation that failed (Claude Code not signed in, no network) is tried again every 5 minutes while that language is
+// chosen, so once the cause is gone the page is translated with nobody choosing the language again.
+setInterval(() => {
+  try {
+    const lang = String(require('./settings').get('uiLanguage') || 'en');
+    if (lang !== 'en' && pageTranslation.error) translatePage(lang);
+  } catch (_) {}
+}, 5 * 60e3).unref();
 // The end of a job the owner started on the Settings tab and then left (a translation, the dictation install) is said on
 // the board, where he looks, not only in a note on a tab he may have closed (owner, 10.12.2026: "it never showed whether
 // it installed it or not").

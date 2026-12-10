@@ -28,7 +28,7 @@ never overwritten.
 
 **Choosing Whisper installs it.** Switching the dictation engine to "whisper" on the Settings tab now installs local dictation in the background; the page shows how the install goes, line by line, and says plainly if it fails. Until it is there, the microphone uses the browser's recogniser instead of failing at every phrase. A board where whisper was chosen earlier installs it once when it starts.
 
-**The end of a background job is said on the board.** When the page's translation or the Whisper install ends, well or not, the board writes it to the owner as a message, so it is not lost on a tab he closed. A failed translation now says why; an expired Claude Code sign-in is named, with what to do. A board that restarts finishes the chosen language's translation.
+**The end of a background job is said on the board.** When the page's translation or the Whisper install ends, well or not, the board writes it to the owner as a message, so it is not lost on a tab he closed. A failed translation now says why; an expired Claude Code sign-in is named, with what to do. A translation that failed is tried again by itself every 5 minutes while the language is chosen.
 
 ## v3.0.2 — 2026-12-08
 

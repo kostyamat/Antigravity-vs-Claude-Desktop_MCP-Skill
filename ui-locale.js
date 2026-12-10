@@ -121,8 +121,8 @@ async function askApi(text, key) {
 function cliFailure(code, err, out) {
   const why = (String(err).trim() || String(out).trim()).slice(-200);
   if (/authenticat|oauth|log ?in|sign ?in|credential|api key/i.test(why)) {
-    return 'Claude Code on this machine is not signed in (' + why + '). Open a terminal, run claude and sign in, then choose ' +
-      'the language again; or put an Anthropic API key into ' + keyFile() + '.';
+    return 'Claude Code on this machine is not signed in (' + why + '). Open a terminal, run claude and sign in; the board then ' +
+      'translates the page by itself within 5 minutes. Or put an Anthropic API key into ' + keyFile() + '.';
   }
   return 'Claude Code ended with ' + code + (why ? ': ' + why : ' and said nothing');
 }
