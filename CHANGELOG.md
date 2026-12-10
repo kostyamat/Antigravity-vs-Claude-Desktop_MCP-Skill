@@ -28,6 +28,8 @@ never overwritten.
 
 **Choosing Whisper installs it.** Switching the dictation engine to "whisper" on the Settings tab now installs local dictation in the background; the page shows how the install goes, line by line, and says plainly if it fails. Until it is there, the microphone uses the browser's recogniser instead of failing at every phrase. A board where whisper was chosen earlier installs it once when it starts.
 
+**The end of a background job is said on the board.** When the page's translation or the Whisper install ends, well or not, the board writes it to the owner as a message, so it is not lost on a tab he closed. A failed translation now says why; an expired Claude Code sign-in is named, with what to do. A board that restarts finishes the chosen language's translation.
+
 ## v3.0.2 — 2026-12-08
 
 **No wake-up into a turn after a compaction either.** When a session's context is compacted in the middle of a turn, the session starts again and the turn goes on. The board's watchman started at that moment took the turn for finished and woke the window within seconds, into that same turn; it also freed the stands the window held. Now a watchman started at a session start keeps the turn marked as in progress, waits the same 30 seconds, and leaves the stands alone: the window is woken after its turn ends, as a new turn.
