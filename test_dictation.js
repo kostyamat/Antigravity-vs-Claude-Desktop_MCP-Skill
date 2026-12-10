@@ -52,6 +52,26 @@ const ok = name => { n++; console.log('ok ' + name); };
     assert.strictEqual(await d.keepLoaded(true), false, 'keeping the model loaded does nothing where the engine is not installed');
     ok('the installer installs local dictation only when asked, and says what this machine can expect');
 
+    // The board installs it in the background when "whisper" is chosen (owner, 10.12.2026): the page is told it is being
+    // installed, with the last line of the install; a second choice while it runs starts nothing; an install whose process
+    // died is reported as failed, with how to retry.
+    const ddir = path.join(dir, 'dictation');
+    fs.mkdirSync(ddir, { recursive: true });
+    const status = s => fs.writeFileSync(path.join(ddir, 'install-status.json'), JSON.stringify(s));
+    assert.deepStrictEqual(inst.status(), {}, 'no install was ever started');
+    status({ state: 'installing', pid: process.pid, started: new Date().toISOString() });
+    fs.writeFileSync(path.join(ddir, 'install.log'), 'creating dictation/.venv\nCollecting faster-whisper\n');
+    let s2 = await d.state();
+    assert.deepStrictEqual([s2.verdict, s2.installing, s2.installed], ['installing', true, false]);
+    assert.match(s2.text, /being installed[^]*browser engine[^]*Now: Collecting faster-whisper/);
+    assert.strictEqual(inst.startBackground().pid, process.pid, 'an install that runs is not started twice');
+    status({ state: 'installing', pid: 999999999 });
+    s2 = await d.state();
+    assert.strictEqual(s2.verdict, 'missing');
+    assert.match(s2.text, /Installing local dictation failed: the install stopped before it finished[^]*"whisper" again to retry/);
+    fs.rmSync(ddir, { recursive: true, force: true });
+    ok('the board installs local dictation in the background, tells the page how it goes, and never starts it twice');
+
     // A service that answers: the recording goes to it with the language and the glossary, its text comes back.
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
     delete require.cache[require.resolve(path.join(dir, 'dictation.js'))];
@@ -66,5 +86,5 @@ const ok = name => { n++; console.log('ok ' + name); };
     srv.close();
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
   }
-  console.log(n + '/3 passed');
+  console.log(n + '/4 passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

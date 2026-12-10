@@ -131,7 +131,7 @@ const NEEDS_MB = 3000;      // the model takes about 1.2 GB; under 3 GB in all t
 function advise(installed, gpu) {
   if (!installed) {
     return { verdict: 'missing', text: 'Local dictation is NOT installed on this machine, so the microphone will not work with this engine. ' +
-      'Install it (about 4 GB with the model; see the top of dictation.js) or choose the browser engine.' };
+      'Choosing "whisper" on the Settings tab installs it (about 4 GB with the model), or choose the browser engine.' };
   }
   if (!gpu) {
     return { verdict: 'slow', text: 'No NVIDIA card was found on this machine: the model will run on the processor. It works, but expect several ' +
@@ -147,11 +147,23 @@ function advise(installed, gpu) {
     'To have it always ready, tick "Keep the dictation model loaded".' };
 }
 
-// For the page: is the local engine there, is it running now, and what to expect of it on this machine.
+// For the page: is the local engine there, is it running now, and what to expect of it on this machine. While the board
+// installs it (dictation-install.js startBackground) it says so, with the last line of the install.
 async function state() {
   const [h, gpu] = await Promise.all([health(), card()]);
-  const installed = !!python();
-  return Object.assign({ installed, running: !!h, loaded: !!(h && h.loaded), device: (h && h.device) || '', model: (h && h.model) || '', gpu }, advise(installed, gpu));
+  let install = {};
+  try { install = require('./dictation-install').status(); } catch (_) {}
+  const installing = install.state === 'installing';
+  const installed = !!python() && !installing;
+  let said = advise(installed, gpu);
+  if (installing) {
+    said = { verdict: 'installing', text: `Local dictation is being installed on this machine (about ${gpu ? '2.5' : '0.5'} GB, a few minutes; ` +
+      'the 1.6 GB model follows at the first phrase). Until it is done the microphone uses the browser engine. Now: ' + (install.last || 'starting') };
+  } else if (!installed && install.state === 'failed') {
+    said = { verdict: 'missing', text: 'Installing local dictation failed: ' + (install.message || install.last || 'no reason given') +
+      '. Switch the engine to "whisper" again to retry, or choose the browser engine.' };
+  }
+  return Object.assign({ installed, installing, install, running: !!h, loaded: !!(h && h.loaded), device: (h && h.device) || '', model: (h && h.model) || '', gpu }, said);
 }
 
 module.exports = { transcribe, state, ensure, keepLoaded, python, whisperLang, advise, card, PORT };

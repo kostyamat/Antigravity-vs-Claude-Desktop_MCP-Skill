@@ -647,7 +647,17 @@ async function renderSettings(note) {
     let note = r.error ? '✖ ' + r.error : '✔ Saved' + (r.restart ? ' — takes effect when the board restarts.' : '.');
     // The local dictation engine was switched on: say what this machine can do with it (its card, or that it is not installed).
     if (!r.error && key === 'dictationEngine' && String(value) === 'whisper') {
-      try { const d = await (await fetch('/api/dictate')).json(); if (d.text) note = (d.verdict === 'ok' ? '✔ ' : '⚠ ') + d.text; } catch (_) {}
+      try { const d = await (await fetch('/api/dictate')).json(); if (d.text) note = (d.verdict === 'ok' ? '✔ ' : d.verdict === 'installing' ? '… ' : '⚠ ') + d.text; } catch (_) {}
+      // The board installs it in the background: the note follows the install every few seconds until it ends.
+      const follow = async () => {
+        try {
+          const d = await (await fetch('/api/dictate')).json();
+          const el = box.querySelector('.setting-note');
+          if (el && d.text) el.textContent = (d.verdict === 'ok' ? '✔ ' : d.verdict === 'installing' ? '… ' : '⚠ ') + d.text;
+          if (d.verdict === 'installing') setTimeout(follow, 4000);
+        } catch (_) {}
+      };
+      setTimeout(follow, 4000);
     }
     // Another language of the page was chosen: say whether its translation is there or is being made now.
     if (!r.error && key === 'uiLanguage') {
@@ -1280,6 +1290,11 @@ $('#mic').onclick = async () => {
     if (/^[a-z]{2}-[a-z]{2}$/.test(v)) lang = v.slice(0, 3) + v.slice(3).toUpperCase();
     engine = String((all.find(s => s.key === 'dictationEngine') || {}).value || 'browser');
   } catch (_) {}
+  // Chosen but not on this machine yet (the board is still installing it, or the install failed): the browser's own
+  // recogniser meanwhile, where there is one, instead of an error at every phrase.
+  if (engine === 'whisper' && SpeechRec) {
+    try { if (!(await (await fetch('/api/dictate')).json()).installed) engine = 'browser'; } catch (_) {}
+  }
   // The local model when it is chosen, and also when this browser has no recogniser of its own to fall back on.
   if (canRecord && (engine === 'whisper' || !SpeechRec)) return dictateLocally();
   if (!SpeechRec) { alert('Dictation: this browser can neither recognise speech nor record it.'); return; }

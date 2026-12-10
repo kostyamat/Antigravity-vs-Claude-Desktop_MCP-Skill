@@ -675,6 +675,10 @@ const server = http.createServer((req, res) => {
       try { const d = JSON.parse(raw || '{}'); out = require('./settings').set(String(d.key || ''), d.value); }
       catch (e) { out = { error: e.message }; }
       if (!out.error && /^dictation(KeepLoaded|Engine)$/.test(String(out.key || ''))) applyDictationKeep();
+      // The local engine chosen on a machine without it: install it now, in the background (choosing it is the consent).
+      if (!out.error && out.key === 'dictationEngine' && String(out.value) === 'whisper' && !require('./dictation').python()) {
+        try { require('./dictation-install').startBackground(); } catch (_) {}
+      }
       if (!out.error && out.key === 'uiLanguage') translatePage(String(out.value || 'en'));
       send(res, out.error ? 400 : 200, 'application/json; charset=utf-8', JSON.stringify(out));
     });
@@ -1376,6 +1380,15 @@ function applyDictationKeep() {
   } catch (_) {}
 }
 setTimeout(applyDictationKeep, 20e3).unref();
+// The local engine was chosen before the board could install it (or before an update brought this): install it once when
+// the board starts. A failed install is not retried by itself: the owner retries by choosing "whisper" again.
+setTimeout(() => {
+  try {
+    if (require('./settings').get('dictationEngine') !== 'whisper' || require('./dictation').python()) return;
+    const inst = require('./dictation-install');
+    if (!inst.status().state) inst.startBackground();
+  } catch (_) {}
+}, 30e3).unref();
 
 // Worked-out material does not pile up (owner, 06.12.2026): received files nobody touched for fileKeepDays and room
 // archives nobody opened for archiveKeepDays are deleted. The term is counted from the day this rule first ran on

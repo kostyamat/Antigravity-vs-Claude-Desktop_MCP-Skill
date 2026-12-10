@@ -11,10 +11,15 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const DIR = path.join(__dirname, 'dictation');
 const VENV = path.join(DIR, '.venv');
+// The board installs it too, in the background, when the owner switches the engine to "whisper" on the Settings tab
+// (owner, 10.12.2026: he switched it on and nothing was installed, the page only said "not installed"). Switching it on
+// is the consent. The page follows the install through these two files: the state, and pip's own output line by line.
+const STATUS = path.join(DIR, 'install-status.json');
+const LOG = path.join(DIR, 'install.log');
 const venvPython = () => [path.join(VENV, 'Scripts', 'python.exe'), path.join(VENV, 'bin', 'python')].find(p => { try { return fs.statSync(p).isFile(); } catch (_) { return false; } }) || '';
 
 const run = (cmd, args, timeout) => spawnSync(cmd, args, { encoding: 'utf8', timeout: timeout || 60000, windowsHide: true });
@@ -68,13 +73,62 @@ function step(opts) {
   const py = venvPython();
   if (r.status !== 0 || !py) { log('  ⚠️ The Python environment could not be created: ' + String(r.stderr || r.error || '').trim().slice(0, 300)); return { state: 'failed', advice: '' }; }
   const packages = ['faster-whisper'].concat(gpu ? ['nvidia-cublas-cu12', 'nvidia-cudnn-cu12>=9,<10'] : []);
-  r = run(py, ['-m', 'pip', 'install', '--disable-pip-version-check', '-q'].concat(packages), 30 * 60000);
+  // In the background pip writes every line into install.log, which the page shows as the install goes; otherwise quiet.
+  r = o.pipFd !== undefined
+    ? spawnSync(py, ['-m', 'pip', 'install', '--disable-pip-version-check', '--progress-bar', 'off'].concat(packages),
+      { stdio: ['ignore', o.pipFd, o.pipFd], timeout: 30 * 60000, windowsHide: true })
+    : run(py, ['-m', 'pip', 'install', '--disable-pip-version-check', '-q'].concat(packages), 30 * 60000);
   if (r.status !== 0 || !installed()) { log('  ⚠️ The packages could not be installed: ' + String(r.stderr || r.error || '').trim().slice(-400)); return { state: 'failed', advice: '' }; }
   log('  ✅ Local dictation installed. ' + advise());
   log('    Choose the engine "whisper" on the board\'s Settings tab. The model (1.6 GB) is downloaded at the first phrase.');
   return { state: 'installed-now', advice: advise() };
 }
 
-module.exports = { step, installed, card, systemPython, venvPython };
+// The state of a background install: { state: 'installing' | 'installed-now' | 'installed' | 'failed' | 'skipped', started, finished,
+// pid, message, last (the last line pip or the step wrote) } or {} when none was ever started.
+function status() {
+  let s = {};
+  try { s = JSON.parse(fs.readFileSync(STATUS, 'utf8')) || {}; } catch (_) { return {}; }
+  if (s.state === 'installing' && s.pid && !alive(s.pid)) s = Object.assign(s, { state: 'failed', message: 'the install stopped before it finished' });
+  try {
+    const tail = fs.readFileSync(LOG, 'utf8').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    s.last = (tail[tail.length - 1] || '').slice(0, 200);
+  } catch (_) {}
+  return s;
+}
+function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
+function writeStatus(s) { try { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(STATUS, JSON.stringify(s)); } catch (_) {} }
 
-if (require.main === module) step({ want: process.argv.includes('--dictation'), dry: process.argv.includes('--dry'), log: console.log });
+// Called by the board when the local engine is chosen. Never blocks the board: the work runs in a separate process.
+// Returns the status as it is now; a second call while one install runs starts nothing.
+function startBackground() {
+  const now = status();
+  if (now.state === 'installing') return now;
+  if (venvPython() && (now.state === 'installed-now' || now.state === 'installed')) return now;
+  fs.mkdirSync(DIR, { recursive: true });
+  fs.writeFileSync(LOG, '');
+  const child = spawn(process.execPath, [__filename, '--dictation', '--background'], { cwd: __dirname, detached: true, stdio: 'ignore', windowsHide: true });
+  child.on('error', () => {});
+  writeStatus({ state: 'installing', started: new Date().toISOString(), pid: child.pid, message: 'installing local dictation' });
+  child.unref();
+  return status();
+}
+
+// The background run: the step's lines and pip's output go to install.log, the outcome to install-status.json.
+function background() {
+  const fd = fs.openSync(LOG, 'a');
+  const log = line => { try { fs.writeSync(fd, String(line).replace(/^\s+/, '') + '\n'); } catch (_) {} };
+  writeStatus({ state: 'installing', started: new Date().toISOString(), pid: process.pid, message: 'installing local dictation' });
+  let out;
+  try { out = step({ want: true, log, pipFd: fd }); } catch (e) { log('⚠️ ' + e.message); out = { state: 'failed' }; }
+  const lines = fs.readFileSync(LOG, 'utf8').split(/\r?\n/).filter(l => /⚠️|✅/.test(l));
+  writeStatus({ state: out.state, finished: new Date().toISOString(), message: (lines[lines.length - 1] || out.state).replace(/^\s+/, '').slice(0, 400) });
+  try { fs.closeSync(fd); } catch (_) {}
+}
+
+module.exports = { step, installed, card, systemPython, venvPython, status, startBackground };
+
+if (require.main === module) {
+  if (process.argv.includes('--background')) background();
+  else step({ want: process.argv.includes('--dictation'), dry: process.argv.includes('--dry'), log: console.log });
+}
