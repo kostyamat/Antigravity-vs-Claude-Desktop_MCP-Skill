@@ -1,6 +1,6 @@
 #!/bin/sh
 # pre-commit: keep the history clean. Everyone: no junk files. Gemini also: a reminder
-# every time, one kind of change per commit, and a repository may forbid it git entirely.
+# every time about the commit rhythm, and a repository may forbid it git entirely.
 . "$(dirname "$0")/_agent.sh"
 run_local_hook pre-commit "$@" || exit 1
 
@@ -34,9 +34,8 @@ if [ "$agent" = "gemini" ]; then
     cat >&2 <<'EOF'
 
 ┌─ Gemini: a commit is a return point and the next session's note ─┐
-│  • commit after EVERY verified step, not once an hour             │
-│  • a full message: What / Why / Touches / Verified / Related      │
-│  • code, resources and documentation in separate commits          │
+│  • commit each finished, verified piece of work                   │
+│  • subject "area: what was done"; body: what and why              │
 │  • no --amend; never commit junk (logs, dumps, build/)            │
 └───────────────────────────────────────────────────────────────────┘
 EOF

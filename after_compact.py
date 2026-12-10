@@ -72,7 +72,7 @@ def main():
         "1) If the session-start hook printed a watchman line for the board, run it again: the watchman died.",
         "2) Read the slice below — it is the current state. Details: .agents/TODO.md, .agents/DEBT.md, .agents/INDEX.md.",
         "3) Carry on from where you stopped. Do not ask the user what is already decided in the slice.",
-        "4) After every verified step: a commit, and the slice rewritten (never appended to).",
+        "4) Work in big pieces: after each finished, verified piece a commit, and the slice rewritten (never appended to).",
         "",
         "=== Project: %s ===" % root,
     ]
