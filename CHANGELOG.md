@@ -8,6 +8,18 @@ never overwritten.
 
 ---
 
+## v3.0.3 — 2026-12-10
+
+**Agents work in big pieces, not small steps.** The agent-workflow skill is rewritten around one rhythm: take the whole task, ask once and only what cannot be decided, verify at the end of the piece, commit each finished and verified piece, refresh the slice at milestones. Off-topic findings go into TODO or DEBT in one line instead of stopping the task, and a helper is offered only for work big enough to split. The skill is a third shorter.
+
+**Build and test in batches.** Write the whole feature or screen, then build once, take the emulator or stand once, list every defect, fix them together and make one more pass. No build, emulator run and screenshots per colour or button.
+
+**Nothing the owner asked for is lost.** Every request or idea, even said in passing, goes into `.agents/TODO.md` at once, in the owner's words, dated and by priority; the queue is read at session start, after a compaction and after each piece, and items leave it only when done or dropped.
+
+**A team lead leads, project sessions work.** The team lead keeps `.agents/ROADMAP.md` and the team's queue, hands out whole features with their acceptance, checks the oldest open items daily, and does not do the sessions' routine (logs, research, debugging). A project session runs its project itself, reports at milestones only and never sits idle waiting.
+
+**Shorter commit messages are accepted.** The commit-msg hook now asks for a body that says what changed and why, instead of a five-field form with at least three lines.
+
 ## v3.0.2 — 2026-12-08
 
 **No wake-up into a turn after a compaction either.** When a session's context is compacted in the middle of a turn, the session starts again and the turn goes on. The board's watchman started at that moment took the turn for finished and woke the window within seconds, into that same turn; it also freed the stands the window held. Now a watchman started at a session start keeps the turn marked as in progress, waits the same 30 seconds, and leaves the stands alone: the window is woken after its turn ends, as a new turn.
