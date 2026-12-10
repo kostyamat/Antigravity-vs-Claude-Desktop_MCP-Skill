@@ -26,6 +26,8 @@ never overwritten.
 
 **sidekick: the owner's requests stay on top.** The ledger section showed the 30 newest open items, the session's own promises mixed in, and the owner's decisions only for the current day, so older requests were pushed out and yesterday's vanished at midnight. Now the owner's queue comes first, oldest first, and only the newest step and five newest promises of the session follow. The compaction guard records every request of the owner as a to-do in his words. Update the mod from the sidekick 0.1.1 release.
 
+**Choosing Whisper installs it.** Switching the dictation engine to "whisper" on the Settings tab now installs local dictation in the background; the page shows how the install goes, line by line, and says plainly if it fails. Until it is there, the microphone uses the browser's recogniser instead of failing at every phrase. A board where whisper was chosen earlier installs it once when it starts.
+
 ## v3.0.2 — 2026-12-08
 
 **No wake-up into a turn after a compaction either.** When a session's context is compacted in the middle of a turn, the session starts again and the turn goes on. The board's watchman started at that moment took the turn for finished and woke the window within seconds, into that same turn; it also freed the stands the window held. Now a watchman started at a session start keeps the turn marked as in progress, waits the same 30 seconds, and leaves the stands alone: the window is woken after its turn ends, as a new turn.
