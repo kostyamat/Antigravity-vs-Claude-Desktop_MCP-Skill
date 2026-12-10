@@ -47,13 +47,13 @@ node --version
 Windows (PowerShell):
 
 ```
-Invoke-WebRequest https://github.com/kostyamat/Antigravity-vs-Claude-Desktop_MCP-Skill/releases/download/sidekick-v0.1.0/sidekick-v0.1.0.zip -OutFile "$HOME\sidekick.zip"; Expand-Archive "$HOME\sidekick.zip" "$HOME" -Force; node "$HOME\sidekick\install.js"
+Invoke-WebRequest https://github.com/kostyamat/Antigravity-vs-Claude-Desktop_MCP-Skill/releases/download/sidekick-v0.1.1/sidekick-v0.1.1.zip -OutFile "$HOME\sidekick.zip"; Expand-Archive "$HOME\sidekick.zip" "$HOME" -Force; node "$HOME\sidekick\install.js"
 ```
 
 macOS / Linux:
 
 ```
-curl -L https://github.com/kostyamat/Antigravity-vs-Claude-Desktop_MCP-Skill/releases/download/sidekick-v0.1.0/sidekick-v0.1.0.zip -o ~/sidekick.zip && unzip -o ~/sidekick.zip -d ~ && node ~/sidekick/install.js
+curl -L https://github.com/kostyamat/Antigravity-vs-Claude-Desktop_MCP-Skill/releases/download/sidekick-v0.1.1/sidekick-v0.1.1.zip -o ~/sidekick.zip && unzip -o ~/sidekick.zip -d ~ && node ~/sidekick/install.js
 ```
 
 Если Agent Bridge уже есть на этой машине, мод у вас есть: он находится в папке bridge по пути

@@ -1,6 +1,6 @@
 {
   "name": "sidekick",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Keeps what a long session must not lose across compactions, and does its side work (big reads, translations) on cheap models.",
   "author": { "name": "kostyamat" }
 }

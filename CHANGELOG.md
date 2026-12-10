@@ -20,6 +20,12 @@ never overwritten.
 
 **Shorter commit messages are accepted.** The commit-msg hook now asks for a body that says what changed and why, instead of a five-field form with at least three lines.
 
+**A result is reported once, by the session that did it.** One short message to the owner on the board: what is done, where, what is next. The lead no longer retells it, and a report quotes nothing; word-for-word quotes are kept for answering a question. A team lead gives a session a whole plan, which the session works through in one turn instead of ending its turn (and falling asleep) after each piece, and every working session may have a helper of its own instead of asking the lead's.
+
+**`rm -r` of build output is allowed.** The command guard lets a POSIX `rm -r` through when every target is inside the project, ignored by git, holds no tracked file and is not a link, given relative to the session folder (`rm -rf out`). Everything else stays refused, Remove-Item -Recurse included.
+
+**sidekick: the owner's requests stay on top.** The ledger section showed the 30 newest open items, the session's own promises mixed in, and the owner's decisions only for the current day, so older requests were pushed out and yesterday's vanished at midnight. Now the owner's queue comes first, oldest first, and only the newest step and five newest promises of the session follow. The compaction guard records every request of the owner as a to-do in his words. Update the mod from the sidekick 0.1.1 release.
+
 ## v3.0.2 — 2026-12-08
 
 **No wake-up into a turn after a compaction either.** When a session's context is compacted in the middle of a turn, the session starts again and the turn goes on. The board's watchman started at that moment took the turn for finished and woke the window within seconds, into that same turn; it also freed the stands the window held. Now a watchman started at a session start keeps the turn marked as in progress, waits the same 30 seconds, and leaves the stands alone: the window is woken after its turn ends, as a new turn.
