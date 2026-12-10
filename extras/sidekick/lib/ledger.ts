@@ -139,29 +139,55 @@ export const reject = (inbox: readonly Candidate[], ids: readonly number[]): { i
   return { inbox: keep, dropped: inbox.length - keep.length }
 }
 
-// What rides in the context of a lead, every request (a section of the system prompt): open next steps and to-dos, today's decisions and events,
-// what is overdue, and the inbox. Empty when there is nothing: a quiet day costs nothing.
+// The one-time backfill catalogue (ref «backfill …», tools/backfill.js) can add thousands of entries: they stay searchable, but what rides in
+// the context counts them only.
+const isBackfill = (x: Pick<Entry, 'ref'>) => /^backfill /.test(x.ref ?? '')
+
+// The owner's queue: what the owner asked for and is not done yet (open to-dos, and open decisions and ideas in his own words), OLDEST FIRST.
+// One list for both sections (focus and ledger), so they never disagree. Until 10.12.2026 the ledger section showed the 30 NEWEST open items,
+// the session's own promises and next steps mixed in, and the owner's decisions only for the current day: every compaction added a few
+// promises, the owner's older requests were pushed out of view, and yesterday's orders vanished at midnight (owner: the tasks "fell into the
+// context, turned into an echo and went out").
+export function ownerQueue(ledger: readonly Entry[]): Entry[] {
+  return ledger.filter(x => x.status === 'open' && !isBackfill(x) &&
+    (x.kind === 'todo' || ((x.kind === 'decision' || x.kind === 'idea') && !!x.quote)))
+}
+
+// The session's own open steps: only the newest `next` is current (an older one was overtaken by it), and the newest promises.
+export function ownSteps(ledger: readonly Entry[], promises = 5): { current?: Entry; promises: Entry[]; olderPromises: number } {
+  const open = ledger.filter(x => x.status === 'open' && !isBackfill(x))
+  const all = open.filter(x => x.kind === 'promise')
+
+  return { current: open.filter(x => x.kind === 'next').slice(-1)[0], promises: all.slice(-promises), olderPromises: Math.max(0, all.length - promises) }
+}
+
+// What rides in the context of a session, every request (a section of the system prompt): the owner's queue in order, the session's current
+// step and newest promises, what is overdue, today's events, and the inbox. Empty when there is nothing: a quiet day costs nothing.
 export function section(ledger: readonly Entry[], inbox: readonly Candidate[], now: string, file: string): string {
   if (ledger.length === 0 && inbox.length === 0) return ''
   const today = now.slice(0, 10)
-  // The one-time backfill catalogue (ref «backfill …», tools/backfill.js) can add thousands of entries: they stay searchable, but the every-turn
-  // list shows the lead's own open steps first, and the backfill ones only as a count.
-  const isBackfill = (x: Entry) => /^backfill /.test(x.ref ?? '')
-  const openAll = ledger.filter(x => x.status === 'open' && (x.kind === 'next' || x.kind === 'todo' || x.kind === 'promise'))
-  const open = openAll.filter(x => !isBackfill(x)).slice(-30)
-  const openBackfill = openAll.length - openAll.filter(x => !isBackfill(x)).length
+  const queue = ownerQueue(ledger)
+  const shown = queue.slice(0, 25)
+  const own = ownSteps(ledger)
+  const openBackfill = ledger.filter(x => x.status === 'open' && isBackfill(x)).length
   const events = ledger.filter(x => x.kind === 'event' && x.at.startsWith(today)).slice(-15)
-  const decisions = ledger.filter(x => x.kind === 'decision' && x.status === 'open' && x.at.startsWith(today) && !/^backfill /.test(x.ref ?? '')).slice(-20)
   const overdue = find(ledger, '', { overdueAt: now.slice(0, 16), limit: 10 })
   const parts = [
-    `# This lead's ledger (file ${file})`,
-    'Search it (ledger_find) before asking the owner or a line anything, and before saying "unknown". Record every new owner decision, to-do or next step',
-    'at once (ledger_add); close what is finished (ledger_close). Lines are cut; the full entry: ledger_find with its words.',
+    `# Ledger (file ${file})`,
+    'Search it (ledger_find) before asking the owner or a line anything, and before saying "unknown". Record every new owner request at once',
+    '(ledger_add, kind todo, his words in quote); close what is finished (ledger_close). Lines are cut; the full entry: ledger_find with its words.',
   ]
-  if (open.length) parts.push('## Open next steps, promises and to-dos', ...open.map(x => brief(x)))
+  if (shown.length) {
+    parts.push(`## The owner's queue, oldest first (${queue.length} open): work through it in this order; new work never pushes these down`,
+      ...shown.map(x => brief(x)))
+    if (queue.length > shown.length) parts.push(`… and ${queue.length - shown.length} more: ledger_find status=open kind=todo`)
+  }
+  if (own.current || own.promises.length) {
+    parts.push('## Your current step and newest promises', ...(own.current ? [brief(own.current)] : []), ...own.promises.map(x => brief(x)))
+    if (own.olderPromises) parts.push(`(+ ${own.olderPromises} older open promises: close the ones that are done or no longer apply)`)
+  }
   if (openBackfill) parts.push(`(+ ${openBackfill} open items from the backfill catalogue: ledger_find q="<topic>" status=open; BACKFILL_*.md in this ledger folder)`)
   if (overdue.length) parts.push('## OVERDUE', ...overdue.map(x => brief(x) + ` (due ${x.due})`))
-  if (decisions.length) parts.push('## Owner decisions today', ...decisions.map(x => brief(x)))
   if (events.length) parts.push('## Events today', ...events.map(x => brief(x)))
   if (inbox.length) {
     // Unclaimed results and closings first: they are what gets lost; then the rest, newest first.

@@ -25,10 +25,11 @@ const OVERLAP = 4000;
 const SYSTEM = [
   'You protect an AI coding session\'s memory. Its conversation is about to be compacted (summarised), and details get lost.',
   'From the transcript, list ONLY what must survive and is not already in the OPEN LIST given to you:',
-  '- decision: an instruction or decision of the human owner, with his exact words in "quote" (keep his language);',
-  '- promise: something the assistant promised to do or to report;',
-  '- next: the exact next step in progress;',
-  '- todo: work agreed but not started;',
+  '- todo: work the human owner asked for, or an idea he wants done later, that is not finished, even if he said it in passing in the',
+  '  middle of other work; his exact words in "quote" (keep his language). These matter most: list every one;',
+  '- decision: a standing instruction or decision of the owner (how to work, what never to do), with his exact words in "quote";',
+  '- promise: something the assistant promised the owner to do or to report (not its own plans);',
+  '- next: the exact next step in progress (one item);',
   '- defect: a bug found and not yet fixed;',
   '- ask: a question waiting for an answer (from the owner or another session), with its message id if shown;',
   '- result: a verified outcome that later work depends on (versions, checksums, what is installed where, what passed).',
@@ -60,8 +61,9 @@ function split(tx) {
 
 // An earlier part must not bring back work that a later part finished: from it only what does not expire is taken.
 const EARLIER = 'This is an EARLIER part of a long conversation; later parts exist and may have finished the work discussed here. ' +
-  'From this part record ONLY: decision (the owner\'s instructions and decisions, with his words), promise, result, and ask that is plainly ' +
-  'still unanswered. Do NOT record next, todo or defect from this part.';
+  'From this part record ONLY: todo that is the owner\'s own request in his words (quote) and is not shown finished, decision (the ' +
+  'owner\'s instructions and decisions, with his words), promise, result, and ask that is plainly still unanswered. Do NOT record next, ' +
+  'defect, or a todo without the owner\'s words from this part.';
 
 const norm = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 90);
 
@@ -123,7 +125,9 @@ async function run(transcriptFile, ledgerFile, project, model) {
     try { items = m ? JSON.parse(m[0]) : []; } catch (_) { items = []; }
     if (!items.length && process.env.GUARD_DEBUG) fs.writeFileSync(process.env.GUARD_DEBUG, `part=${i + 1} stop=${body.stop_reason}\n${out}`);
     items = items.filter(x => x && KINDS.includes(x.kind) && typeof x.text === 'string' && x.text.trim());
-    if (!last) items = items.filter(x => ['decision', 'promise', 'result', 'ask'].includes(x.kind));
+    // From an earlier part the owner's own requests (a todo with his words) are kept too: a request lost here never comes back,
+    // while one that a later part finished is closed by the session in a word.
+    if (!last) items = items.filter(x => ['decision', 'promise', 'result', 'ask'].includes(x.kind) || (x.kind === 'todo' && x.quote));
     append(items.slice(0, 25));
   };
   const done = await Promise.allSettled(parts.map(ask));

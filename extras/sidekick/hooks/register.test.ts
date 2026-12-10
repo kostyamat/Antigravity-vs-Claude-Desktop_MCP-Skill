@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { accept, brief, find, nextId, reject, section, stems } from '../lib/ledger'
+import { accept, brief, find, nextId, ownerQueue, ownSteps, reject, section, stems } from '../lib/ledger'
 import type { Candidate, Entry } from '../lib/ledger'
 import { DEFAULT_DEFER, isDeferredByList } from '../lib/hold'
 import { homeFrom } from '../lib/paths'
@@ -26,9 +26,35 @@ test('ledger: search by key words, short lines, overdue, and a quiet day says no
   expect(nextId(list)).toBe(5)
   expect(section([], [], '2026-12-04 08:00 CET', 'f')).toBe('')
   const text = section(list, [], '2026-12-04 08:10 CET', 'D:/p/.agents/ledger/LEDGER.jsonl')
-  expect(text).toContain('Open next steps, promises and to-dos')
+  expect(text).toContain("The owner's queue, oldest first (1 open)")
+  expect(text).toContain('#2 todo')
   expect(text).toContain('OVERDUE')
   expect(text).toContain('#3 promise')
+})
+
+test("ledger: the owner's older requests stay on top however many promises and steps pile up after them", () => {
+  const owner = [
+    E(1, 'todo', 'Rework the boot animation', ['boot'], { at: '2026-12-01 10:00 CET', quote: 'rework the boot animation' }),
+    E(2, 'decision', 'Ship one revision, not patches', ['revision'], { at: '2026-12-02 10:00 CET', quote: 'one revision' }),
+    E(3, 'decision', 'A choice of the session itself, no owner words', ['own'], { at: '2026-12-02 11:00 CET' }),
+  ]
+  const noise = Array.from({ length: 60 }, (_, i) =>
+    E(10 + i, i % 2 ? 'promise' : 'next', `step ${i}`, ['step'], { at: '2026-12-04 08:00 CET' }))
+  const list = [...owner, ...noise]
+  expect(ownerQueue(list).map(e => e.id)).toEqual([1, 2])
+  const own = ownSteps(list)
+  expect(own.current?.id).toBe(68)
+  expect(own.promises.length).toBe(5)
+  expect(own.olderPromises).toBe(25)
+  // days later: yesterday's orders are still there, first, and the 30 superseded next steps are not shown
+  const text = section(list, [], '2026-12-10 09:00 CET', 'f')
+  const lines = text.split('\n')
+  const head = lines.findIndex(l => l.startsWith("## The owner's queue"))
+  expect(lines[head + 1]).toContain('#1 todo')
+  expect(lines[head + 2]).toContain('#2 decision')
+  expect(text).not.toContain('#3 decision')
+  expect(text).not.toContain('#10 next')
+  expect(text).toContain('+ 25 older open promises')
 })
 
 test("ledger: the secretary's candidates become entries only when accepted; a rejection drops them", () => {
