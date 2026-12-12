@@ -5,7 +5,18 @@ import { toolFile } from './paths'
 // tools/ask.js and tools/translate.js as tools of every session, so that digests, log reads, CSV captures and translations are done by a cheap
 // model on the person's API credits instead of the session's own subscription quota.
 
-export type AskArgs = { files?: string[]; question?: string; model?: string; maxChars?: number; logcat?: boolean }
+export type AskArgs = { files?: string[]; question?: string; model?: string; maxChars?: number; logcat?: boolean; focus?: string }
+
+// What a logcat question is about: `focus` if given, else the package names and the quoted or `ticked` words in the question.
+// The digest alone names only the loudest tags, so a question about one app got nothing of it (13.12, BitPerfect over a 12 MB boot log).
+export function logFocus(question: string, focus?: string): string {
+  if (focus && focus.trim()) return focus.trim()
+  const words = new Set<string>()
+  for (const m of question.matchAll(/\b[a-z][a-z0-9_]*(?:\.[a-z0-9_]+){2,}\b/g)) words.add(m[0])
+  for (const m of question.matchAll(/[`«"]([\w.$:/-]{3,60})[`»"]/g)) words.add(m[1])
+
+  return [...words].map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+}
 export type TranslateArgs = { files?: string[]; to?: string; outDir?: string; model?: string; go?: boolean; overwrite?: boolean; android?: boolean; proof?: boolean; glossary?: string; collect?: string }
 
 export const ASK_DESCRIPTION =
@@ -13,7 +24,8 @@ export const ASK_DESCRIPTION =
   'logcat dumps, CSV captures, decompiled listings, long reports, comparing two files, and for every picture: a screenshot, a photo of a screen, an ' +
   'attached image (do not look at a picture yourself when a question about it is enough). files: absolute paths (text, or png / jpg / webp / gif up ' +
   'to 3.7 MB); question: what you need, ' +
-  'precise. logcat: true digests a logcat first (tools/logdigest.js) and asks over the digest. model: haiku (default) or sonnet for harder ' +
+  'precise. logcat: true digests a logcat first (tools/logdigest.js) and asks over the digest plus the lines it is about: focus (a regex of tags, ' +
+  'packages or words; a package also keeps every line of its pids), else the package names and `quoted` words of the question. model: haiku (default) or sonnet for harder ' +
   'reasoning. Returns only the answer with quoted lines and the cost. Nothing else leaves the machine.'
 
 export const TRANSLATE_DESCRIPTION =
@@ -39,6 +51,8 @@ export async function runAsk($: EngineInterface, a: AskArgs): Promise<{ result: 
   if (a.logcat) {
     if (files.length !== 1) return { deny: 'ask: logcat mode takes exactly one file' }
     const argv = ['node', toolFile($, 'logdigest.js'), files[0], '--ask', q]
+    const focus = logFocus(q, a.focus)
+    if (focus) argv.push('--grep', focus, '--context', '2', '--grep-cap', '800')
     if (a.model) argv.push('--ask-model', String(a.model))
 
     return node($, argv)

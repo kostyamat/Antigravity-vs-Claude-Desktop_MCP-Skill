@@ -3,12 +3,15 @@
 // A logcat of 90 megabytes into a page: what a lead (or a helper) needs to read, and where in the file the rest is. Local, no model, read-only.
 // The session is handed only what matters and does not carry megabytes in its context.
 //
-//   node tools/logdigest.js FILE [--max-bytes 9000] [--grep REGEX] [--context 3] [--out FILE]
+//   node tools/logdigest.js FILE [--max-bytes 9000] [--grep REGEX] [--context 3] [--grep-cap 120] [--out FILE]
 //   node tools/logdigest.js FILE --ask "why does the radio app restart?"      (adds one short Haiku call over the digest, on the API credits)
 //
 // The digest: span and size, lines per level, crashes / ANRs / watchdog / fatal signals / process deaths / low memory with line numbers,
 // the exception classes, SELinux denials grouped, the noisiest tags, and the messages that repeat (numbers and addresses folded). --grep adds
-// the matching lines of the file with some context, numbered, so that the lead can ask for a precise piece with `sed -n A,Bp`.
+// the matching lines of the file with some context, numbered, so that the lead can ask for a precise piece with `sed -n A,Bp`. A package
+// name in --grep also keeps every line of that package's processes: logcat lines carry tags and pids, not package names (13.12: a
+// question about com.cod.bitperfect over a 12 MB boot log got a digest without one line of it), so the pids come from
+// «Start proc <pid>:<package>» and am_proc_start.
 // The file is only read. Nothing is cleared, nothing is sent anywhere unless --ask is given, and then only the digest is sent.
 
 const fs = require('fs');
@@ -39,7 +42,7 @@ const EVENTS = [
   ['selinux', /avc:\s+denied/]
 ];
 
-const newDigest = () => ({ lines: 0, bytes: 0, first: '', last: '', levels: {}, tags: new Map(), sigs: new Map(), errs: new Map(), events: [], eventCount: {}, exc: new Map(), avc: new Map(), unparsed: 0 });
+const newDigest = () => ({ lines: 0, bytes: 0, first: '', last: '', levels: {}, tags: new Map(), sigs: new Map(), errs: new Map(), events: [], eventCount: {}, exc: new Map(), avc: new Map(), unparsed: 0, procs: new Map() });
 
 function ingest(lines) {
   const d = newDigest();
@@ -52,6 +55,8 @@ function addLine(d, raw) {
   {
     const no = ++d.lines;
     d.bytes += raw.length + 1;
+    const sp = /Start proc (\d+):([\w.]+)/.exec(raw) || /am_proc_start: \[\d+,(\d+),\d+,([\w.]+)/.exec(raw);
+    if (sp) d.procs.set(sp[1], sp[2]);
     const p = parse(raw);
     if (!p) { d.unparsed++; const exc = /\b((?:[a-z][\w]*\.)+[A-Z]\w*(?:Exception|Error))\b/.exec(raw); if (exc) d.exc.set(exc[1], (d.exc.get(exc[1]) || 0) + 1); return; }
     if (!d.first) d.first = p.ts;
@@ -102,13 +107,15 @@ function render(d, file, maxBytes) {
   return text;
 }
 
-async function grep(file, re, ctx, cap) {
+async function grep(file, re, ctx, cap, pids) {
   const rl = readline.createInterface({ input: fs.createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
   const before = [], hits = [];
   let no = 0, after = 0, lastPrinted = 0;
   for await (const line of rl) {
     no++;
-    if (re.test(line)) { for (const b of before) if (b.no > lastPrinted) { hits.push(`${b.no}: ${b.line.slice(0, 220)}`); lastPrinted = b.no; } hits.push(`${no}: ${line.slice(0, 220)}`); lastPrinted = no; after = ctx; }
+    let hit = re.test(line);
+    if (!hit && pids && pids.size) { const p = parse(line); hit = !!(p && pids.has(p.pid)); }
+    if (hit) { for (const b of before) if (b.no > lastPrinted) { hits.push(`${b.no}: ${b.line.slice(0, 220)}`); lastPrinted = b.no; } hits.push(`${no}: ${line.slice(0, 220)}`); lastPrinted = no; after = ctx; }
     else if (after > 0) { hits.push(`${no}: ${line.slice(0, 220)}`); lastPrinted = no; after--; }
     before.push({ no, line }); if (before.length > ctx) before.shift();
     if (hits.length >= cap) { hits.push('… cut: more matches in the file'); break; }
@@ -138,17 +145,30 @@ async function ask(digest, question, model) {
 async function main() {
   const a = process.argv.slice(2);
   const opt = (n, d) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : d; };
-  const valued = new Set(['--max-bytes', '--grep', '--context', '--out', '--ask', '--ask-model']);
+  const valued = new Set(['--max-bytes', '--grep', '--context', '--grep-cap', '--out', '--ask', '--ask-model']);
   const file = a.find((x, i) => !x.startsWith('--') && !valued.has(a[i - 1]));
   if (!file || !fs.existsSync(file)) { console.log('usage: node tools/logdigest.js FILE [--max-bytes 9000] [--grep REGEX] [--context 3] [--out FILE] [--ask "question"]'); return; }
   const rl = readline.createInterface({ input: fs.createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
   const d = newDigest();
   for await (const l of rl) addLine(d, l);
   let text = render(d, file, Number(opt('--max-bytes', '9000')));
-  if (opt('--grep')) { const hits = await grep(file, new RegExp(opt('--grep'), 'i'), Number(opt('--context', '3')), 120); text += `\n\n## lines matching /${opt('--grep')}/ (${hits.length})\n` + hits.join('\n'); }
-  if (opt('--ask')) { const r = await ask(text, opt('--ask'), opt('--ask-model')); text += `\n\n## answer (${r.model}, ${r.tin} in / ${r.tout} out tokens = ${r.cost.toFixed(5)} USD)\n${r.text}`; }
+  if (opt('--grep')) {
+    const re = new RegExp(opt('--grep'), 'i');
+    const pids = new Set([...d.procs.entries()].filter(([, pkg]) => re.test(pkg)).map(([pid]) => pid));
+    const hits = await grep(file, re, Number(opt('--context', '3')), Number(opt('--grep-cap', '120')), pids);
+    text += `\n\n## lines matching /${opt('--grep')}/${pids.size ? ` or from its processes (pid ${[...pids].join(', ')})` : ''} (${hits.length})\n` + hits.join('\n');
+  }
+  if (opt('--ask')) {
+    // With a question the caller gets the answer, not the digest and the cut lines it was built from: those are the log the
+    // caller must not carry in its window (--out keeps all of it in a file).
+    const r = await ask(text, opt('--ask'), opt('--ask-model'));
+    const answer = `## answer (${r.model}, ${r.tin} in / ${r.tout} out tokens = ${r.cost.toFixed(5)} USD)\n${r.text}`;
+    if (opt('--out')) fs.writeFileSync(opt('--out'), text + '\n\n' + answer + '\n');
+    console.log(text.split('\n')[0] + '\n\n' + answer);
+    return;
+  }
   if (opt('--out')) { fs.writeFileSync(opt('--out'), text + '\n'); console.log(`written ${opt('--out')} (${text.length} bytes)`); } else console.log(text);
 }
 
-module.exports = { parse, signature, ingest, render };
+module.exports = { parse, signature, ingest, render, grep };
 if (require.main === module) main().catch(e => { console.error('error: ' + e.message); process.exitCode = 1; });
