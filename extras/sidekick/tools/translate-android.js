@@ -38,6 +38,19 @@ function languageName(q) {
 }
 const validQualifier = q => /^(b\+[A-Za-z0-9+]+|[a-z]{2,3}(-r[A-Z]{2})?)$/.test(String(q));
 
+// Owner 12.12.2026 (ledger #8231): the names used in English all over the world are never translated, in every batch, whatever the
+// line's glossary says; and Serbian (values-sr) is Cyrillic, as in Android's own framework-res. Only b+sr+Latn is Latin.
+const KEEP = ['CoD OS', 'BitPerfect', 'wDSP', 'NetworkBurst', 'Bluetooth', 'BT', 'Wi-Fi', 'LTE', 'GPS', 'SUPL', 'USB', 'AUX', 'ACC', 'MCU', 'DSP', 'SIM',
+  'VoIP', 'FM', 'AM', 'RDS', 'DAB', 'CAN', 'OBD', 'TPMS', 'APN', 'IMEI', 'SMS', 'PIN', 'OK', 'dB', 'Hz', 'kHz', 'MHz', 'EQ', 'HDMI', 'DVR'];
+const cyrillicOnly = q => /^sr(-r[A-Z]{2})?$/.test(String(q)) || /^b\+sr(\+(?!Latn)[A-Za-z0-9]+)*$/.test(String(q));
+// '' or why a values-sr answer is in the wrong script: Latin words left after the keep names and the placeholders are taken out.
+function wrongScript(q, text, keep) {
+  if (!cyrillicOnly(q)) return '';
+  let t = String(text).replace(/%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?[a-zA-Z%]|\{\w+\}|<[^>]*>|\\[nt'"]|&[a-zA-Z#0-9]+;/g, ' ');
+  for (const k of keep) t = t.split(k).join(' ');
+  return /[A-Za-z]{3,}/.test(t) && !/[\u0400-\u04FF]/.test(t) ? 'Serbian must be Cyrillic, the answer is Latin' : '';
+}
+
 const attr = (attrs, name) => { const m = new RegExp('\\b' + name + '\\s*=\\s*"([^"]*)"').exec(attrs || ''); return m ? m[1] : ''; };
 const ITEM = /<item\b([^>]*)>([\s\S]*?)<\/item>/g;
 const ELEMENT = /<(string|string-array|plurals)\b([^>]*?)>([\s\S]*?)<\/\1>/g;
@@ -94,7 +107,7 @@ function refusePlural(source, translated) {
 }
 
 // A model's answer for the units it was asked: { taken: { key: text | plural }, refused: [{ key, why }] }. Prose around the JSON is fine.
-function accept(units, answer) {
+function accept(units, answer, q, keep) {
   const out = { taken: {}, refused: [] };
   let j = null;
   const s = String(answer || ''), a = s.indexOf('{'), b = s.lastIndexOf('}');
@@ -102,7 +115,8 @@ function accept(units, answer) {
   if (!j || typeof j !== 'object') { for (const u of units) out.refused.push({ key: u.key, why: 'the answer was not JSON' }); return out; }
   for (const u of units) {
     if (!(u.key in j)) { out.refused.push({ key: u.key, why: 'missing in the answer' }); continue; }
-    const why = u.plural ? refusePlural(u.plural, j[u.key]) : refuse(u.text, j[u.key]);
+    const why = (u.plural ? refusePlural(u.plural, j[u.key]) : refuse(u.text, j[u.key]))
+      || wrongScript(q, u.plural ? Object.values(j[u.key] || {}).join(' ') : j[u.key], keep || KEEP);
     if (why) { out.refused.push({ key: u.key, why }); continue; }
     out.taken[u.key] = u.plural ? Object.fromEntries(QUANTITIES.filter(q => j[u.key][q]).map(q => [q, escapeValue(j[u.key][q])])) : escapeValue(j[u.key]);
   }
@@ -153,7 +167,10 @@ const PROMPT = (lang, q, glossary) => {
     '4. One meaning, one translation: the key says what a string is for; the same English text in the same role gets the same translation.',
     `5. A value that is an object is a plural: answer with an object holding every quantity form ${lang} needs (zero, one, two, few, many, other ` +
       'as its grammar requires; "other" always), each with the count placeholder of the source.',
-    g.keep && g.keep.length ? 'Keep list: ' + g.keep.join(', ') + '.' : '',
+    'Keep list (never translated, written exactly so): ' + [...new Set(KEEP.concat(g.keep || []))].join(', ') + '.',
+    cyrillicOnly(q) ? 'Script: write Serbian in the CYRILLIC alphabet, as Android itself does in values-sr. Never Latin letters, ' +
+      'except the names in the keep list.' : '',
+    'No word-for-word machine translation: say what a native interface says in that place, understanding what the control does.',
     terms ? 'What these words mean in this app: ' + terms + '.' : '',
     fixed ? `Fixed translations for ${lang}: ${fixed}.` : '',
     'Answer with one JSON object and nothing else: the same keys, each with its translation.',
@@ -234,7 +251,7 @@ async function fetchBatch(job, call) {
 function take(job, units, answers, proof) {
   const translated = proof ? job.done : null;
   for (const r of requests(units, job.langs, job.glossary, job.model, translated)) {
-    const res = accept(r.units, answers[r.id]);
+    const res = accept(r.units, answers[r.id], r.q, KEEP.concat((job.glossary && job.glossary.keep) || []));
     if (proof) {
       // The proofreader names only what it changes; a change that breaks a placeholder is not taken, the translator's stays.
       for (const [k, v] of Object.entries(res.taken)) { job.done[r.q][k] = v; job.changed++; }

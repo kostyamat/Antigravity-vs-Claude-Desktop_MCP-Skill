@@ -83,7 +83,17 @@ const XML = `<?xml version="1.0" encoding="utf-8"?>
     assert.match(p, /shortest natural wording/);
     assert.match(p, /abbreviations that are standard among its speakers/);
     assert.match(p, /Do not translate what speakers themselves say in English/);
-    assert.match(p, /Keep list: wDSP\.\nWhat these words mean in this app: "track": a song, not a path\.\nFixed translations for German: "Save" -> "Sichern"\./);
+    assert.match(p, /Keep list \(never translated, written exactly so\): CoD OS, [^\n]*\bACC\b[^\n]*\.\n/);
+    assert.match(p, /What these words mean in this app: "track": a song, not a path\.\nFixed translations for German: "Save" -> "Sichern"\./);
+    assert.doesNotMatch(p, /CYRILLIC/);
+    assert.match(t.PROMPT('Serbian', 'sr', null), /CYRILLIC alphabet/);
+    assert.doesNotMatch(t.PROMPT('Serbian (Latin)', 'b+sr+Latn', null), /CYRILLIC/);
+    // Owner #8231: values-sr in Latin letters is refused; Cyrillic, keep names alone, and b+sr+Latn pass.
+    const su = [{ key: 'a', text: 'Bluetooth settings' }];
+    assert.equal(t.accept(su, JSON.stringify({ a: 'Bluetooth podešavanja' }), 'sr').refused.length, 1);
+    assert.equal(t.accept(su, JSON.stringify({ a: 'Bluetooth \u043f\u043e\u0434\u0435\u0448\u0430\u0432\u0430\u045a\u0430' }), 'sr').refused.length, 0);
+    assert.equal(t.accept(su, JSON.stringify({ a: 'Bluetooth podešavanja' }), 'b+sr+Latn').refused.length, 0);
+    assert.equal(t.accept([{ key: 'b', text: 'USB' }], JSON.stringify({ b: 'USB' }), 'sr').refused.length, 0);
     assert.match(t.PROOF('German', 'de'), /^You are the proofreader[\s\S]*ONLY the keys you change[^\n]*answer \{\}\.$/);
 
     // A whole job: two languages, one of them half done already; a batch, then the proofreading batch, then the files.
