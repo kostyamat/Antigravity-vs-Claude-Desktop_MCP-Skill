@@ -223,21 +223,65 @@ export async function locate($: EngineInterface): Promise<Where | undefined> {
 
 const cache = new Map<string, { mtime: number; list: unknown[] }>()
 
+// 13.12.2026: the lead's ledger passed 4 MiB, $.fs.read refused it, the old read swallowed the refusal as an EMPTY file, and
+// the next add wrote a ledger of one line (7094 entries gone from the working copy; restored from git). So: a file that exists is
+// read whole, by ranges past the engine's 4 MiB cap, and a read that fails THROWS; a write past the cap goes through node; and a
+// ledger write that would shrink the file to under half is refused.
+const CAP = 4 * 1024 * 1024 - 4096
+
+export function utf8Bytes(s: string): number {
+  let n = 0
+  for (const ch of s) { const c = ch.codePointAt(0) ?? 0; n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4 }
+
+  return n
+}
+
+async function readWhole($: EngineInterface, file: string, size: number): Promise<string> {
+  if (size <= CAP) return await $.fs.read(file) as string
+  let text = ''
+  for (let off = 0; off < size;) {
+    const part = await $.fs.read(file, { offset: off, length: Math.min(CAP, size - off) }) as string
+    if (!part) break
+    // Keep whole lines only: a range may cut a character at its far edge, which always lies after the last newline.
+    const end = off + utf8Bytes(part) >= size ? part.length : part.lastIndexOf('\n') + 1
+    if (end <= 0) throw new Error(`readList: a line longer than ${CAP} bytes in ${file}`)
+    const whole = part.slice(0, end)
+    text += whole
+    off += utf8Bytes(whole)
+  }
+
+  return text
+}
+
 // Read a JSON-lines file, served from memory until it changes on disk (another account, a hand edit, the secretary).
+// A missing file is an empty list; a file that is there but cannot be read is an error, never an empty list.
 export async function readList<T>($: EngineInterface, file: string): Promise<T[]> {
   const st = await $.fs.stat(file).catch(() => undefined)
-  const mtime = st?.mtimeMs ?? 0
+  if (!st) { cache.set(file, { mtime: 0, list: [] }); return [] }
+  const mtime = st.mtimeMs ?? 0
   const hit = cache.get(file)
   if (hit && hit.mtime === mtime) return hit.list as T[]
-  const raw = await $.fs.read(file).catch(() => '')
+  const raw = await readWhole($, file, st.size ?? 0)
   const list = parseLines<T>(raw)
   cache.set(file, { mtime, list })
 
   return list
 }
 
-export async function writeList($: EngineInterface, file: string, list: readonly unknown[]): Promise<void> {
-  await $.fs.write(file, toLines(list))
+export async function writeList($: EngineInterface, file: string, list: readonly unknown[], opts: { noShrink?: boolean } = {}): Promise<void> {
+  const text = toLines(list)
+  const bytes = utf8Bytes(text)
+  if (opts.noShrink) {
+    const st = await $.fs.stat(file).catch(() => undefined)
+    if (st && (st.size ?? 0) > 65536 && bytes < (st.size ?? 0) / 2) {
+      throw new Error(`writeList: refused, ${file} would shrink from ${st.size} to ${bytes} bytes (a failed read?)`)
+    }
+  }
+  if (bytes <= CAP) await $.fs.write(file, text)
+  else {
+    const ran = await $.process.run(['node', '-e', 'require("fs").writeFileSync(process.argv[1], require("fs").readFileSync(0))', file], { stdin: text, timeoutMs: 60000 })
+    if (ran.exitCode !== 0) throw new Error(`writeList: node write failed: ${(ran.stderr || '').slice(0, 300)}`)
+  }
   const st = await $.fs.stat(file).catch(() => undefined)
   cache.set(file, { mtime: st?.mtimeMs ?? -1, list: list.slice() })
 }

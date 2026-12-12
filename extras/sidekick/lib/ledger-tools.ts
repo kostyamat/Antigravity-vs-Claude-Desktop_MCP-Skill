@@ -48,7 +48,7 @@ export async function ledgerAdd($: EngineInterface, a: Record<string, unknown>):
     id: nextId([...list, ...inbox]), at: now(), kind: a.kind as Entry['kind'], keys: Array.isArray(a.keys) ? a.keys.map(String) : [], text: String(a.text),
     ...(a.quote ? { quote: String(a.quote) } : {}), ...(a.ref ? { ref: String(a.ref) } : {}), ...(a.due ? { due: String(a.due) } : {}), status: 'open',
   }
-  await writeList($, where.ledger, [...list, entry])
+  await writeList($, where.ledger, [...list, entry], { noShrink: true })
 
   return { result: `recorded ${line(entry)}` }
 }
@@ -71,7 +71,7 @@ export async function ledgerClose($: EngineInterface, a: Record<string, unknown>
   const upd: Entry = { ...(list[i] as Entry), status: a.status === 'superseded' ? 'superseded' : 'done', how: String(a.how), closed_at: now() }
   const copy = list.slice()
   copy[i] = upd
-  await writeList($, where.ledger, copy)
+  await writeList($, where.ledger, copy, { noShrink: true })
 
   return { result: `closed ${line(upd)}` }
 }
@@ -85,7 +85,7 @@ export async function ledgerAccept($: EngineInterface, a: Record<string, unknown
   if (!ids.length) return { deny: 'name the inbox ids' }
   const done = accept(await readList<Entry>($, where.ledger), await readList<Candidate>($, where.inbox), ids, now())
   if (done.taken.length) {
-    await writeList($, where.ledger, done.ledger)
+    await writeList($, where.ledger, done.ledger, { noShrink: true })
     await writeList($, where.inbox, done.inbox)
   }
 
