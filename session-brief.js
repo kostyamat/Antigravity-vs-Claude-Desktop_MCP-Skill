@@ -34,7 +34,8 @@ function gather([agent, run, win, cwd, title, account]) {
       return require('./mailbox').createMailbox(bridgeDb, router).briefFor(agent, win, win);
     });
   }
-  part('rooms', () => require('./window-brief').linesFor(agent, sid, win, account));
+  part('rooms', () => require('./window-brief').linesFor(agent, sid, win, account)
+    .concat(require('./tool-offers').linesFor(cwd || process.cwd())));   // a missing useful tool: offered, the owner decides
   part('previous', () => require('./handover').briefLines(cwd || process.cwd(), sid || ''));
   return out;
 }
