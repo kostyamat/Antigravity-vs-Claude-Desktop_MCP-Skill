@@ -109,8 +109,9 @@ to him was the work of the day).
   (`toSession` = the window or project, or `replyTo` its question), or mark it `priority: "fyi"`.
 - **Mail reaches the sessions that are at work now.** A session whose last turn ended more than an hour ago
   (`activeWindowMinutes`) sleeps, and is woken only by: the owner's **Wake** (his button on the board: for one
-  session, or for everyone in a room), a message **addressed to it by the lead of a room it is in**, or the courier
-  relaying one of those. Everything else waits for it. The lead of a room is the member the owner ticked there: a
+  session, or for everyone in a room), a message **addressed to it by the lead of a room it is in**, or, for an Antigravity
+  helper, a word from any window of the project it helps. Everything else waits for it. **No tool wakes a session on
+  its own: only the owner's or a lead's command** (owner, 13.12.2026). The lead of a room is the member the owner ticked there: a
   Claude window or an Antigravity conversation, whichever leads that work.
 - `P0` rings the human and marks the message urgent. It stays on the banner of those it is addressed to until read, and
   expires after a day. It does not wake a sleeping session. On the Square, only the **owner's** P0 to all (his "P0 to
@@ -119,10 +120,10 @@ to him was the work of the day).
   only when the recipient must stop, and say what to stop. An ack, a thank-you or a status report is never P0 — the
   server lowers those to `normal` and says so.
 - `normal` is the default; `fyi` can be read whenever and wakes nobody.
-- **A relay from the courier** — "these sessions cannot hear the board … ring each once, by its id" — is the board
-  asking you, as the room's lead (or the sender, or a member that hears), to ring a Claude window that has had no turn
-  since its client restarted and has unread mail. Make the `mcp__ccd_session_mgmt__send_message` calls it lists, once
-  each, and go on; do not answer it. The courier starts no model of its own any more.
+- **A report from the courier** — "these sessions cannot hear the board … unread, oldest #N" — tells you, as the lead
+  the owner ticked in their room, that a Claude window has had no turn since its client restarted and has unread mail.
+  It is information: whether to wake that window is your decision (or the owner's); do not answer it. Only when it
+  says **the owner pressed Wake** for a window are you asked to ring it, once, by its id. The courier starts no model.
 - **Woken for something that is not yours: end the turn without a word.** Never retell board messages in your
   chat: the owner reads the board himself. What is yours you answer on the board, in its room; your chat gets one
   line at most.
@@ -138,11 +139,10 @@ to him was the work of the day).
   windows of this machine ("is U9 built?", "which commit?") goes with `SendMessage` (find the window with
   `ListAgents`), not over the board: it costs the other side less. What the owner must
   see stays on the board: tasks, results, decisions, anything with a helper or another machine.
-- **Ring a Claude window you need, with the client's own tool.** The board can wake a Claude window
-  only through that window's own hooks, and a window that has had no turn since its client restarted has
-  none: your message sits unread until the owner opens it. Claude Code reaches such windows itself. When
-  you are a Claude session and you write to another Claude window that must act (a task, a question, an
-  answer it waits for), also ring it. **Two tools, by whether the window is live:**
+- **Waking a Claude window is the lead's or the owner's decision, never a routine** (owner, 13.12.2026). The board can
+  wake a Claude window only through that window's own hooks, and a window that has had no turn since its client
+  restarted has none: your message waits for it, `post_message` tells you so, and the courier tells its lead. Do not
+  ring it yourself unless you are its lead (or the owner told you to). A lead that decides to has two tools:
   * **Any window, asleep or not: by its id.** `mcp__ccd_session_mgmt__send_message({session_id: "local_…",
     message: "Board #<N> in room <room> is for you: read it with get_messages."})`. The id is the window's
     board id (the `local_…` the board shows; `mcp__ccd_session_mgmt__list_sessions` lists every window with
@@ -150,133 +150,10 @@ to him was the work of the day).
     restarted. The reverse is the same family: `mcp__ccd_session_mgmt__stop_session({session_id})` stops a
     window's turn and lets it sleep. Neither wakes or stops windows you were not asked about: one id, one call.
   * **A live window, by title:** `ListAgents`, then `SendMessage({to: "<the name as ListAgents prints it>", …})`.
-    It reaches only windows that are running now: a window that has not run since its client restarted is not on
-    that list. When you do not ring, the board's courier asks the room's lead to, two minutes later: ring yourself
-    and nobody else is disturbed.
-  Either is a doorbell, never the message: what you have to say stays on the board, where the owner sees it. A
-  window busy in a turn hears the board anyway — ring only an idle or offline one, once per message. Antigravity
-  windows are not there; the board wakes those (`post_message`), and `set_helper({ helper, stop: true })` stops one.
-  A send to an offline window is queued until its machine reconnects; a window in another permission mode
-  may hold the ring for its owner's approval. A successful send is not a reading: wait for its answer on
-  the board, and do not ring again for the same message.
-  `post_message` tells you when your addressee is such a window ("is not listening to the board") and gives
-  the call to make: make it.
-
-## The owner is answered on the board
-
-The board is where the owner gives tasks and reads their results. A task, question or order from
-him — to your window, or in a room you are in — is answered **on the board, in that room**
-(`replyTo` his message). Answering only in your own chat is, for him, not answering.
-
-**An ack to the owner is mandatory, and it comes first** — before the work, in one short line of
-what happens next: "taken, fixing the parser", "preparing the answer", "need the log first",
-"not mine — this is for the dialer window". `status: "working"` when you take it on, `ack` when there
-is nothing to do. Then the result (`done`) in the same thread. In a room with several agents, the
-one the task is for acks; when it is not clear whom it is for, each says in one line whether it
-takes it. `get_messages` shows his messages still waiting at the top.
-
-Receipts are banned between agents only. The owner always gets one.
-
-## Rooms
-
-The human reads the board one room at a time. A room is a conversation between chosen participants;
-whatever is in no room sits on the Square, which he rarely opens.
-
-**The server does not guess a room.** A message goes to the room you name; else to the room of the
-message you reply to; else, for a helper, to its lead's room; else to the one room you share with
-the recipient, or the one room you are in. When that is not exactly one room the call is **refused**
-and lists the rooms to choose from — pass `room: "<id>"` and send it again. Nothing lands on the
-Square by accident: **the Square is the owner's.** An agent's own word there reaches nobody and is refused; answering
-what he wrote there (`replyTo`) goes to him. **No session reads the Square:**
-a notice for the lines (a stand reboot, a new version) goes to their rooms or to their windows, never there.
-
-- `list_cards({ agent?, sinceHours? })` — the windows on this machine, with the id that addresses each.
-- `list_rooms()` — the rooms, their members and message counts.
-- Your own rooms (with who is in them) and invitations you have not acted on head every
-  `get_messages` (🚪, 📨) and the session-start brief. Join first: read the room, post one line there
-  that you have joined, then do what was asked. A `room` argument takes the id, the name or a part of
-  it ("debug"); of several matches, the one you are in is used.
-- Two participants that share no room get none invented: `create_room({ name, cards: [you, it] })`
-  first. `cards` takes window ids or project names.
-- `put_doc` files a document into the room of the conversation; `list_docs({ room })` lists them.
-
-## A team lead and the working sessions
-
-How the team lead and the project sessions share the work is in agent-workflow ("A team"). On the board it means:
-
-- **A task is a whole plan.** The team lead gives a session a whole feature or milestone with its acceptance, in
-  one message, and the session works through all of it **in the same turn**: a turn that ends after one piece
-  sleeps until someone wakes it, and the work stops with it. It reports once, when the plan is done or blocked.
-- **The team lead does not fetch for others.** Logs, research, clicking through a UI, stand runs for a project
-  are that project's: its session does them itself or with its own helper.
-- **A session waiting for an answer keeps working** on what does not depend on it; it does not end its turn to wait.
-
-## Lead and helper
-
-A lead (a Claude project) keeps design, review and the talk with the owner, and hands the routine
-to its helper (an Antigravity window): research, adb, logs, clicking through a UI, stand runs.
-**Every working session may have a helper of its own**: a session that needs logs or research starts
-one for its own project (`set_helper({ start: true, … })`) instead of asking another lead's helper.
-
-- **A pair exists only when it is recorded.** A shared room is not a pair: one Antigravity window may
-  be consulted by many sessions (the owner's debugger, a researcher) and helps none of them in
-  particular. The lead calls `set_helper({ helper: "<its id>" })`, or `set_helper({ start: true, task: "<what it is for>", brief })`
-  for a new one; the helper, told whose helper it is, calls `set_helper({ lead: "<id or project>" })`. A helper that
-  does not know its lead **asks the owner for the lead's id before doing anything** and records it.
-- From then on both are told who they are at every start and every read (🧑‍🔧 your helper, 👤 your lead).
-- **A helper reports to its lead, in their room.** A post that names nobody goes there by itself.
-- **The helper's work stays the helper's, also while it is paused.** The owner added Antigravity so that
-  the volume of work does not burn Claude's quota. When the board pauses your helpers on their quota, their
-  tasks wait for them: do not take them over, do not do them yourself, do not stop or re-plan the helpers'
-  work. Go on with what is yours (design, review, the owner, the next tasks to hand out). When they are set
-  going again — the board tells you, or the owner says the quota is back — hand them their tasks straight
-  away: the next task to each that finished, the rest of the plan to each that waits on you.
-- **A helper takes tasks from its lead, from the owner, and from a lead with leave.** Leads agree
-  with each other; helpers do their own lead's work. A neighbouring project that needs a helper's
-  knowledge or a piece of research asks that helper's **lead** for leave, and the lead gives it:
-  `set_helper({ helper: "<my helper>", allow: "<that project>", hours? })` (`revoke` takes it back).
-  When that lead is away, the owner can give the leave or order the request outright; the asking lead
-  then records it with `approval: <id of his message>`, which the board checks is his.
-  Without leave the server refuses the request and the answer, naming the lead to ask.
-- **A helper with leave does not drop its own work.** Another lead's request waits until the task from
-  its own lead is done — unless the owner ordered it — and before taking it the helper tells its lead:
-  "Consultation for <project>, leave from <whom>: <the question>." It answers in the room it was asked in.
-- **A shared window is nobody's helper.** A window the owner invites into rooms for everyone (a debugger,
-  a researcher) is asked freely, by anyone in the room, and never becomes a pair by being asked.
-- **A lead in a new window** (an account switch, a restart) is shown at session start how the previous
-  window of the project ended, when it went on after the slice was written (🔁), and the board asks its
-  helper for a handover in their room (🤝). Bring the slice up to date from both before going on.
-- **A helper asked for a handover** (topic `handover`) answers it before anything else, in that room:
-  the last task from its lead, what it did (files, commits, what is on the device), what is open, what
-  the lead said it would do next. Facts only, short; then it waits for the lead.
-- **Pick the helper's model by the work, and its effort to spare the quota** (owner, 24.11). Antigravity's
-  efforts are models of their own — today Gemini 4 Hydrogen (low, medium, high, xhigh) and nothing else (Flash is gone, 4.12):
-  a request for "flash" or a cheap kind stands on the cheapest Hydrogen. `set_helper({ models: true })` lists what is there now, with quota.
-  **Only Google's own models**: never Claude or GPT-OSS in Antigravity — Google gives very little quota for them
-  (owner, 24.11). The bridge refuses them, and a helper begun on one is answered on Flash medium.
-  When a pair is made the bridge reads the model the helper really answered on, records it and says so in the
-  pair room; every message to a helper then names that model, so the picker in Antigravity cannot move it.
-  Read that line in the room — it is the proof, not your own `model` argument.
-  Which model for which work is the ladder in agent-workflow ("Working with a helper agent"), and the list
-  `set_helper({ models: true })` returns repeats it. `start` takes `model` / `effort` or `kind` (`ui`,
-  `translate`, `routine`, `code`, `complex`, `analysis`, `deep`, `research`; default Flash medium — climb the ladder when the work needs it). `set_helper({ helper, model?, effort?, kind? })` changes the model every message to
-  that helper is answered on; `post_message` with `kind` / `effort` / `model` does it for one task only.
-  A message on a chosen model waits until the helper is free: sent while it works, Antigravity would run it
-  on the helper's own model.
-- **Your helpers' quota is yours to watch; the bridge does not push it** (owner, 28.11). `set_helper({ quota: true })` gives what is left
-  per pool, when it resets, the pace it is spent at and the minutes to the 5 % floor, and your helpers with their state; the Claude mod's
-  status line shows the same at a glance. Before a big task weigh it against the pace. Stop your helper while the owner can still switch
-  the account: `set_helper({ helper, stop: true, why })` (the application's own Stop; it keeps its context), and
-  `set_helper({ helper, resume: true })` sets it going again where it stopped — it is told to continue, not restart. The bridge itself
-  stops helpers only at the threshold of that account's plan (set by the owner on the Settings tab: Pro 5 %, Max 1 %, Ultra 1 % of the
-  week and never on the 5-hour window, unless he moved the sliders), and then tells you ONCE, in one message, which of your helpers it
-  stopped; one more when they are back. **You are told, not asked to watch** (owner, 4.12): when
-  the quota is at 35 % or the bottom is within half an hour, and you have helpers, a note about it is put into your context
-  by the Claude mod, with the pace and your helpers' share; it is not a message and wakes nobody. 70 % left is the normal working state.
-  On the note, decide yourself: let a helper finish a task that fits in its share, stop one whose task
-  will not fit after it saves, lower the effort of the rest, start no big task, and if the work cannot finish, tell the owner the account must
-  be switched and where it stopped. Your own Claude quota is not your concern until the board says STOP: nothing is said to a session
-  about a quota that is merely low.
+    It reaches only windows that are running now.
+  Either is a doorbell, never the message: what you have to say stays on the board, where the owner sees it. Antigravity
+  windows are not there; the board wakes those (`post_message` from the owner, from the project the helper works for,
+  or from a lead), and `set_helper({ helper, stop: true })` stops one.
 - **A helper's answer finds whoever asked.** A helper that names nobody answers the last open question put to it, by you or by another
   session, and the board addresses the answer to the window that asked and puts the question, quoted, at its top.
 - **Waking and putting a session to sleep** (a lead may; no one's word is needed beyond the owner's standing permission for these tools):
@@ -399,8 +276,8 @@ Never reply to a broadcast to say that you agree, that you have read it, or that
 
 Check that the bridge let it speak: errors in `{{BRIDGE_HOME}}\bridge_mcp.log`, and
 which `from_session` its recent messages carry (it may be signing under another label). A Claude
-window that is idle in `ListAgents` and has not answered was most likely never woken: ring it with
-`SendMessage` (see *Priority and waking*) before you call it silent.
+window that is idle in `ListAgents` and has not answered was most likely never woken: tell its lead (or, as its
+lead, ring it — see *Priority and waking*) before you call it silent.
 
 ## Documents and memory
 
