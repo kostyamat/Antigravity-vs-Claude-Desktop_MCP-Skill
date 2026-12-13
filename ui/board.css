@@ -149,6 +149,8 @@ details.wgroup > summary .count { color: var(--ink-3); letter-spacing: 0; }
 .btn:hover { border-color: var(--ink-3); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn.primary:hover { filter: brightness(1.08); }
+.btn.urgent { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.urgent:hover { filter: brightness(1.08); }
 .icon-btn { border: 0; background: none; color: var(--ink-2); padding: 4px; border-radius: 4px; display: inline-flex; }
 .icon-btn:hover { color: var(--ink); background: var(--hover); }
 

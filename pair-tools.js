@@ -12,6 +12,8 @@ const helperQuota = require('./helper-quota');
 // The model a lead asks for (helper-models.js). Nothing asked → null: the caller's default.
 async function pickModel(a) {
   if (!a.model && !a.effort && !a.kind) return null;
+  const refused = helperModels.reasonNeeded(a, a.why);
+  if (refused) throw new Error(refused);
   const list = await helperModels.catalogue();
   const r = helperModels.resolve(list, { model: a.model, effort: a.effort, kind: a.kind });
   if (r.error) throw new Error(r.error + '. ' + helperModels.describe(list));

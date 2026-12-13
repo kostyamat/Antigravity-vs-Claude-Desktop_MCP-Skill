@@ -524,7 +524,8 @@ const TOOLS = [
         progress: { type: 'string', description: 'Current progress description, e.g. "step 3 of 5" or "awaiting build".' },
         kind: { type: 'string', enum: Object.keys(require('./helper-models').KINDS), description: 'To an Antigravity helper: the kind of work this message asks for, answered on the model that suits it — ' + require('./helper-models').kindsLine() + '. For this message only. The ladder: skill agent-workflow.' },
         effort: { type: 'string', enum: require('./helper-models').EFFORTS, description: 'To an Antigravity helper: the effort for this message only (minimal = the least the model has). Alone it keeps the helper\'s model.' },
-        model: { type: 'string', description: 'To an Antigravity helper: the model for this message only — "hydrogen", "flash" or an exact id (set_helper({models: true}) lists them).' }
+        model: { type: 'string', description: 'To an Antigravity helper: the model for this message only — "hydrogen", "flash" or an exact id (set_helper({models: true}) lists them).' },
+        why: { type: 'string', description: 'To an Antigravity helper, with effort high / xhigh (kind deep or research): why the lower rung is not enough. Refused without it.' }
       },
       required: ['sender']
     }
@@ -841,6 +842,7 @@ const TOOLS = [
         model: { type: 'string', description: 'The helper\'s model: "hydrogen" (Gemini 4 Hydrogen, the stronger), "flash" (Gemini 3.8 Flash, cheaper) or an exact id. With start: the one it begins on (default Hydrogen, medium effort). With helper, by its lead: the one it answers every message on from now on.' },
         effort: { type: 'string', enum: require('./helper-models').EFFORTS, description: 'With model or alone: the effort — minimal (the least the model has) for simple actions, medium for analysis and code, high / xhigh for big analytical work. Less effort spares the quota.' },
         kind: { type: 'string', enum: Object.keys(require('./helper-models').KINDS), description: 'Instead of model and effort: the kind of work — ' + require('./helper-models').kindsLine() + '. The ladder: skill agent-workflow.' },
+        why: { type: 'string', description: 'With effort high / xhigh (kind deep or research): why the lower rung is not enough. Refused without it.' },
         models: { type: 'boolean', description: 'true = list the models a helper can run on now, their efforts and quota, and the model each of your helpers is on.' },
         another: { type: 'boolean', description: 'With start: start one more helper although one is on record.' },
         lead: { type: 'string', description: 'The lead\'s window id or project name. Given by the helper.' },
@@ -1631,6 +1633,7 @@ function doPost(id, a) {
     if (!/^[A-Za-z0-9_. -]{2,60}$/.test(String(a.model))) return fail(id, 'post_message: model is "hydrogen", "flash" or an exact model id. Message NOT recorded.');
     want.model = String(a.model).trim();
   }
+  { const refused = models.reasonNeeded(want, a.why); if (refused) return fail(id, `post_message: ${refused} Message NOT recorded.`); }
 
   const saved = bridgeDb.addMessage(rec);
   const nextId = saved.id;
@@ -1697,7 +1700,12 @@ function doPost(id, a) {
   if (!rec.fromSession) hints.push('⚠️ `sessionId` not specified — recipient will not know which session to reply to');
   if (rec.to === 'all') hints.push(rec.room
     ? `ℹ️ to everyone in room ${rec.room} — the room you are talking in; the Square is the owner's`
-    : 'ℹ️ addressed to all (`to: "all"`), on the Square');
+    // Owner 13.12.2026: lines talk on the Square and nobody reads it. Only a P0 of the owner or of the supervisor reaches the
+    // sessions from there (mailbox.js isSquareCall); everything else an agent puts there is read by nobody but the owner.
+    : (priority === 'P0' && /^supervisor\//.test(String(rec.fromSession || ''))
+      ? 'ℹ️ P0 on the Square: every session at work gets it as mail (a sleeping one is not woken)'
+      : '⚠️ on the Square, addressed to nobody: NO session gets this, only the owner may read it. To reach the lines, post ' +
+        'in their rooms or address them (toSession: a window or a project); a stand notice belongs in the rooms of the lines that use the stand'));
   if (rec.file) hints.push(`📄 long text stored completely in ${rec.file}`);
   // A Claude window that is not listening (no watchman: no turn since its client restarted) hears
   // nothing until it is rung; a Claude sender can ring it itself (listening.js).

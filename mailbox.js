@@ -14,7 +14,8 @@
 //   Only mail wakes a session, holds it at the end of a turn, is put into its
 //   prompt, or is returned by a plain get_messages. A status note, a "done" or
 //   an answer to the room, an fyi, a receipt, a reply addressed to somebody else,
-//   anything on the Square with no address: nothing. They stay on the board, are
+//   anything on the Square with no address (but a P0 of the owner or of the supervisor
+//   carrying his order: every window's mail, isSquareCall): nothing. They stay on the board, are
 //   counted, and are read on demand: get_messages({room}).
 //   Mail reaches the sessions that are AT WORK NOW. A SLEEPING session (idle
 //   longer than activeWindowMinutes) is woken only by:
@@ -107,15 +108,27 @@ function createMailbox(bridgeDb, router) {
       if (lead && lead.has(sender(m))) return m.status !== 'working';
       return m.priority === 'P0' || WAITING_STATUSES.includes(m.status);
     };
+    // A call to everyone at work: a P0 on the Square, addressed to nobody in particular, from the owner or from the supervisor
+    // carrying his order (owner, 13.12.2026: "I looked for how to send a P0 to the Square so that everyone at work hears it: the
+    // button is gone, and nobody reads the Square"). Every window gets it as mail; it interrupts a session at work and never
+    // wakes a sleeping one (only the owner's Wake does that).
+    const isSquareCall = m => {
+      const to = named(m);
+      if (!sid || m.room || (to && to !== 'all') || m.priority !== 'P0') return false;
+      if (m.to && m.to !== 'all' && m.to !== reader) return false;
+      return isHuman(m.fromSession) || /^supervisor\//.test(String(m.fromSession || ''));
+    };
     // This window's mail: what a plain get_messages returns and what the brief counts.
-    const isMail = m => isDirect(m) || isRoomMail(m);
+    const isMail = m => isDirect(m) || isRoomMail(m) || isSquareCall(m);
 
     // Worth interrupting a session AT WORK for: its mail, and of that never a receipt, an fyi, an agent's
     // "working" ("I took the task" needs no reaction: owner, 11.11.2026) or mail older than a day.
     const isUrgent = m => {
       if (isMyOwn(m) || m.status === 'ack' || m.priority === 'fyi') return false;
       if (Date.now() - new Date(m.ts).getTime() > URGENT_HOURS * 3600e3) return false;
-      // The supervisor never pokes a session: of all it writes, only the quota stop to the lead of a line interrupts.
+      if (isSquareCall(m)) return true;
+      // The supervisor never pokes a session: of all it writes, only the quota stop to the lead of a line interrupts
+      // (and the owner's call to everyone, above, when he has it sent).
       if (/^supervisor\//.test(String(m.fromSession || '')) && m.topic !== 'quota') return false;
       if (isDirect(m)) return m.priority === 'P0' || isHuman(m.fromSession) || m.status !== 'working';
       return isRoomMail(m);
@@ -128,7 +141,7 @@ function createMailbox(bridgeDb, router) {
       return isDirect(m) && leadsNow().any.has(sender(m));
     };
 
-    return { myLine, myWindow, cards, cursor, isForMe, isMyOwn, isDirect, isExact, isRoomMail, isMail, isUrgent, wakesDormant };
+    return { myLine, myWindow, cards, cursor, isForMe, isMyOwn, isDirect, isExact, isRoomMail, isSquareCall, isMail, isUrgent, wakesDormant };
   }
 
   // Unread and urgent for this window, oldest first. `after` overrides the read

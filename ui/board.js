@@ -1041,11 +1041,15 @@ function sendButtons() {
   $('#wake').textContent = one ? 'Wake' : (roomById(ROOM) ? 'Wake everyone' : 'Wake');
   $('#wake').hidden = !one && !roomById(ROOM);
   $('#send').textContent = one ? 'Deliver' : 'Deliver to those at work';
+  // On the Square, to everyone: the owner's call to every session at work (owner, 13.12.2026: the P0 button was lost in the
+  // page's rewrite of 30.09, and a plain word on the Square reaches no session). mailbox.js isSquareCall delivers it.
+  $('#p0all').hidden = !(ROOM === SQUARE && $('#to').value === '');
   $('#sendHint').textContent = 'Enter ' + (one ? 'wakes and delivers' : 'delivers') + ' · Shift+Enter for a new line';
 }
 $('#to').addEventListener('change', sendButtons);
 $('#wake').addEventListener('click', () => { $('#urgent').checked = true; $('#compose').requestSubmit(); });
 $('#send').addEventListener('click', () => { $('#urgent').dataset.asked = 'deliver'; });
+$('#p0all').addEventListener('click', () => { $('#urgent').dataset.asked = 'p0'; $('#compose').requestSubmit(); });
 
 function target() {
   const v = $('#to').value;
@@ -1365,6 +1369,7 @@ $('#compose').addEventListener('submit', async e => {
     const many = quotedAuthors(text);
     // Enter with one session chosen wakes it; the Deliver button, or the room chosen, does not.
     const asked = $('#urgent').dataset.asked; delete $('#urgent').dataset.asked;
+    const p0 = asked === 'p0' && ROOM === SQUARE && $('#to').value === '';
     if (!$('#urgent').checked && asked !== 'deliver' && $('#to').value.startsWith('card:')) $('#urgent').checked = true;
     // Several agents quoted: each of them gets it by name, in a room as outside one. A word to the
     // room at large reaches nobody's session, so it must not be what a reply to three agents becomes.
@@ -1372,7 +1377,7 @@ $('#compose').addEventListener('submit', async e => {
     for (const t of targets) j = await post('/api/post', {
       toRoom: many.length > 1,
       from: ME, room: ROOM || '', to: t.to, toSession: t.toSession,
-      priority: $('#urgent').checked ? 'wake' : 'normal',
+      priority: p0 ? 'P0' : $('#urgent').checked ? 'wake' : 'normal',
       status: REPLY ? 'answer' : (text.includes('?') ? 'question' : 'info'),
       replyTo: REPLY ? REPLY.id : '',
       text: FILE ? (text ? text + '\n\n' : '') + (FILE.line || '[Attached: ' + FILE.stored + ']') : text,

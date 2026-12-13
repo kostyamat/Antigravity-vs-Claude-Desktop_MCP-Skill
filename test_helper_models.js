@@ -162,5 +162,13 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
     assert.strictEqual(r({ kind: 'code' }).note, undefined, 'a Hydrogen kind has nothing to explain');
     assert.strictEqual(models.resolve(models.fromConfigs([]), { model: 'flash' }).error.slice(0, 20), 'no usable model "fla', 'no list at all: still an error');
   });
-  console.log(n + '/10 passed');
+  await t('high effort takes a reason (owner 13.12: a translation on maximum emptied the pool)', () => {
+    assert.match(models.reasonNeeded({ effort: 'xhigh' }, ''), /takes a reason/);
+    assert.match(models.reasonNeeded({ kind: 'research' }), /takes a reason/);
+    assert.match(models.reasonNeeded({ kind: 'deep' }, 'hard'), /takes a reason/, 'a word is not a reason');
+    assert.match(models.reasonNeeded({ model: 'gemini-4-hydrogen-xhigh' }), /takes a reason/, 'nor an exact id of the top');
+    assert.strictEqual(models.reasonNeeded({ kind: 'deep' }, 'medium analysis missed the second writer of the volume key twice'), '');
+    for (const w of [{ kind: 'translate' }, { kind: 'routine' }, { kind: 'code' }, { effort: 'medium' }, { model: 'hydrogen' }, {}]) assert.strictEqual(models.reasonNeeded(w), '', JSON.stringify(w));
+  });
+  console.log(n + '/11 passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

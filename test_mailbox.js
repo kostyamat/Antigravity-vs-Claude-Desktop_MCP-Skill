@@ -63,7 +63,13 @@ assert.ok(!urgent(msg({ status: 'answer' })), 'an answer to the room');
 assert.ok(!urgent(msg({ to: 'Claude', status: 'done' })), '"done" naming the agent but no window');
 assert.ok(!urgent(msg({ priority: 'fyi', status: 'question' })), 'an fyi');
 assert.ok(!urgent(msg(Object.assign({ room: '' }, OWNER))), 'the owner on the Square, to nobody');
-assert.ok(!urgent(msg({ priority: 'P0', room: '', toSession: 'all' })), 'a P0 to all on the Square');
+assert.ok(!urgent(msg({ priority: 'P0', room: '', toSession: 'all' })), 'an agent\'s P0 to all on the Square');
+// The owner's call to everyone at work (13.12.2026): his P0 on the Square, or the supervisor's carrying it, is every window's mail.
+assert.ok(urgent(msg(Object.assign({ priority: 'P0', room: '' }, OWNER))), 'the owner\'s P0 on the Square reaches every window at work');
+assert.ok(urgent(msg({ from: 'Supervisor', fromSession: 'supervisor/board', priority: 'P0', room: '', topic: 'supervisor' })), 'and the supervisor\'s, carrying his order');
+assert.ok(!urgent(msg(Object.assign({ priority: 'P0', room: '', to: 'Gemini' }, OWNER))), 'not when he called only the other agent');
+assert.ok(!urgent(msg(Object.assign({ priority: 'P0', room: '', toSession: 'local_somebody-else' }, OWNER))), 'nor when he named another window');
+assert.ok(!board([msg(Object.assign({ priority: 'P0', room: '' }, OWNER))]).open('Claude', WIN, WIN).wakesDormant(msg(Object.assign({ priority: 'P0', room: '' }, OWNER))), 'it never wakes a sleeping one: only his Wake does');
 assert.ok(!urgent(msg(Object.assign({ room: 'foreign-room' }, OWNER))), 'the owner in a room it is not in');
 assert.ok(!urgent(msg({ priority: 'P0', room: 'foreign-room' })), 'a P0 in a room it is not in');
 

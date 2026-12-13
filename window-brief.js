@@ -73,12 +73,13 @@ function createBrief(bridgeDb, cardsLib, router, rules, stands) {
     }
 
     out.push(...people);
-    // A Claude project with no helper asks the owner for one when real work starts
-    // (agent-workflow, "Working with a helper agent"); the board only reminds it how.
+    // A Claude project with no helper starts one itself when real work starts (owner, 13.12.2026: "sessions forgot they have
+    // Antigravity… Antigravity stands idle"); the board reminds it how, and on the lowest rung.
     if (full && me && router.agentOf(me) === 'Claude' && !router.leadOf(me) && !people.length) {
-      out.push('🧑‍🔧 This project has no helper. When real work starts, ask the owner whether to start one. ' +
-        'Yes: set_helper({start: true, task: "<two to five words: what it is for>", brief: "<the project, its state, the first task, what not to touch>"}) — ' +
-        'you start it, brief it and pair it yourself. No: work alone. A window he names: set_helper({helper: "<its id>"}).');
+      out.push('🧑‍🔧 This project has no helper. Antigravity\'s quota is spare, yours is not: when real work starts (code search or reading, logs, ' +
+        'research, ports, tests, translation), start one yourself — set_helper({start: true, kind: "<the lowest that fits: ui, translate, routine, code, analysis>", ' +
+        'task: "<two to five words>", brief: "<the project, its state, the first task, what not to touch>"}) — and give each message the kind it needs ' +
+        '(post_message kind): down again when the task gets simpler. High effort needs a reason. A window the owner names: set_helper({helper: "<its id>"}).');
     }
     out.push(...stands.describe(me));
     return out;

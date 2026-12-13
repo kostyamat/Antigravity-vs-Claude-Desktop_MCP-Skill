@@ -166,4 +166,20 @@ async function allLabels() {
 // "ui = flash minimal, …": the kinds in one line, for the tool schema.
 function kindsLine() { return Object.entries(KINDS).map(([k, v]) => `${k} = ${v.family} ${v.effort}`).join(', '); }
 
-module.exports = { EFFORTS, KINDS, LADDER, kindsLine, isGoogle, parseLabel, fromConfigs, resolve, families, describe, catalogue, check };
+// The top of the ladder costs like Fable and empties the pool (owner, 13.12.2026: "when I say take a helper, the session turns it
+// on at maximum, to do a translation … one session knocks out the whole Antigravity quota, for what an almost headless Hydrogen on
+// the weakest effort could do"). High or xhigh effort — asked as effort, as kind deep / research, or as an exact model id — is
+// taken only with a written reason. -> '' when allowed, else the refusal.
+const COSTLY = ['high', 'xhigh'];
+function reasonNeeded(want, why) {
+  const w = want || {};
+  const kind = w.kind ? KINDS[String(w.kind).toLowerCase()] : null;
+  const effort = String(w.effort || (kind && kind.effort) || '').toLowerCase();
+  const id = String(w.model || '').toLowerCase();
+  const costly = COSTLY.includes(effort) || /-(x?high)$/.test(id);
+  if (!costly || String(why || '').trim().length >= 20) return '';
+  return 'effort high / xhigh (kind deep or research) takes a reason: add why: "<what the lower rung got wrong, or why this needs it>". ' +
+    'A translation, a search, a log read, a known change do not: kind translate, routine, ui or code. ' + LADDER;
+}
+
+module.exports = { EFFORTS, KINDS, LADDER, kindsLine, isGoogle, parseLabel, fromConfigs, resolve, families, describe, catalogue, check, reasonNeeded };
