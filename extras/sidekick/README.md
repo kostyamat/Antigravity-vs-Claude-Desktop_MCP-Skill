@@ -122,6 +122,8 @@ node "$HOME\agent-bridge\extras\sidekick\tools\spend.js"
 The count is of what these tools asked for; the true balance is in the Claude Console. The prices are in
 `tools/prices.js`: check them against the current pricing page before you rely on an estimate.
 
+What keeps the bill down: `ask` runs on Haiku; another model needs a `why` of at least 20 characters saying why Haiku will not do, or the call is refused. The files of an `ask` are sent as a cached block, so a second question over the same files within five minutes pays a tenth for them. `tools/ledger-triage.js` sends all its requests as one Message Batch on Haiku (half price; `--direct` asks one by one at full price).
+
 ## Where things are kept
 
 | What | Where |
