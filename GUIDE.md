@@ -59,9 +59,10 @@ line does not come, something is wrong. Ask again in the same room rather than s
 
 ## Helpers and the supervisor
 
-* **A helper per Claude project, if you want one.** Claude's quota is the scarce one. When real work starts, a
-  Claude lead asks whether to start a helper. Say no and it works alone; say yes and it starts an Antigravity
-  window itself, hands it the context and the first task, and works with it in their room.
+* **A helper per Claude project.** Claude's quota is the scarce one. When real work starts, a Claude lead starts an
+  Antigravity helper itself, hands it the context and the first task, and works with it in their room. It picks the
+  lowest effort that fits each task and lowers it again when the task gets simpler; high effort is refused without a
+  written reason.
 * **Shared windows and other projects' helpers.** A window you invite into several rooms (a debugger) is asked by
   anyone there. Another project's helper is asked only with leave: its lead gives it, or you press *Allow … to
   ask …* in the room header (*take back* ends it). The helper finishes its own lead's task first.
