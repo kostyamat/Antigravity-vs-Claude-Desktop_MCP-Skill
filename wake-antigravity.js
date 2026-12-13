@@ -80,6 +80,8 @@ function roomTargets(rec, deps) {
     const m = Object.assign({ ts: new Date().toISOString(), to: 'all', toSession: '' }, rec);
     const since = new Date(Date.now() - activeMs).toISOString();
     const db = bridgeDb.getDb();
+    // A helper waits for its lead's work, so its long silence is not sleep: in its own room it is woken whatever its last activity.
+    const ownHelper = new Set((bridgeDb.readHelpers ? bridgeDb.readHelpers() : []).filter(h => String(h.room || '') === String(rec.room).trim()).map(h => h.helper));
     for (const mem of (room && room.members) || []) {
       if (!isUuid(mem.card) || mem.card === String(rec.fromSession || '').trim()) continue;
       const box = mailbox.open('Gemini', mem.card, mem.card);
@@ -89,7 +91,7 @@ function roomTargets(rec, deps) {
         active = !!db.prepare('SELECT 1 x FROM messages WHERE from_session = ? AND ts > ? LIMIT 1').get(mem.card, since) ||
           !!db.prepare('SELECT 1 x FROM sessions WHERE (session_id = ?1 OR canonical_id = ?1) AND last_seen > ?2 LIMIT 1').get(mem.card, since);
       } catch (_) {}
-      if (active || box.wakesDormant(m)) out.push(mem.card);
+      if (active || ownHelper.has(mem.card) || box.wakesDormant(m)) out.push(mem.card);
     }
   } catch (_) {}
   return out;

@@ -106,12 +106,17 @@ function createMailbox(bridgeDb, router) {
       return leadSets;
     };
     const sender = m => String(m.fromSession || '').trim().toLowerCase();
+    let helperRoomSet = null;
+    const helperRooms = () => helperRoomSet || (helperRoomSet = new Set((bridgeDb.readHelpers ? bridgeDb.readHelpers() : []).map(h => String(h.room || '')).filter(Boolean)));
 
     // Room mail: said to a room this window is a member of, to nobody in particular, by somebody whose word counts.
     const isRoomMail = m => {
       const to = named(m);
       if (!sid || !m.room || (to && to !== 'all') || !addressed(m)) return false;
       if (isHuman(m.fromSession)) return true;
+      // A helper's own room (set_helper): only the lead's windows and its helper are in it, so every word of the other side is
+      // mail (13.12.2026: a lead's task said there to "all" never reached its helper, as nobody was ticked lead of that room).
+      if (helperRooms().has(String(m.room))) return m.status !== 'working';
       const lead = leadsNow().byRoom.get(String(m.room));
       if (lead && lead.has(sender(m))) return m.status !== 'working';
       return m.priority === 'P0' || WAITING_STATUSES.includes(m.status);

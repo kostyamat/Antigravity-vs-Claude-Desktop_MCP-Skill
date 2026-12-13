@@ -131,4 +131,23 @@ assert.deepStrictEqual([b.fresh, b.unread, b.urgent], [false, 0, 0], 'nothing pa
 b = board([...noise, mine, note], { Claude: 5 }).briefFor('Claude', WIN, WIN);
 assert.deepStrictEqual([b.fresh, b.unread, b.urgent], [true, 0, 1], 'a new window');
 
+// A helper's own room (set_helper): a word of the other side to "all" is mail, though nobody is ticked lead there (13.12.2026: a lead's
+// task said there never reached its helper).
+{
+  const helperBoard = msgs => { const b = board(msgs, {}, []); return b; };
+  const m = msg({ room: 'helper-room', from: 'Claude', fromSession: 'local_lead-of-helper', status: 'info' });
+  const plain = helperBoard([m]).urgentFor('Claude', WIN, WIN, 0).length;
+  assert.strictEqual(plain, 0, 'without a helper row the status note to a room is nobody\'s mail');
+  const withHelper = (msgs) => {
+    const db = { resolveSessionAliases: sid => new Set([sid]), getCursor: () => 0, leadsOver: () => [],
+      readHelpers: () => [{ helper: 'gem-helper', lead: 'c:/lead', room: 'helper-room' }],
+      readAllMessages: () => msgs, getMessageById: n => msgs.find(x => x.id === n) || null,
+      getDb: () => ({ prepare: () => ({ get: () => ({ n: null }), all: () => [] }) }) };
+    return createMailbox(db, { roomAdmits: () => true });
+  };
+  assert.strictEqual(withHelper([m]).urgentFor('Gemini', 'gem-helper', 'gem-helper', 0).length, 1, 'the helper gets its lead\'s word');
+  const back = msg({ room: 'helper-room', from: 'Gemini', fromSession: 'gem-helper', status: 'info' });
+  assert.strictEqual(withHelper([back]).urgentFor('Claude', 'local_lead-of-helper', 'local_lead-of-helper', 0).length, 1, 'and the lead gets its helper\'s');
+  assert.strictEqual(withHelper([msg({ room: 'helper-room', fromSession: 'local_lead-of-helper', status: 'working' })]).urgentFor('Gemini', 'gem-helper', 'gem-helper', 0).length, 0, 'a "working" note wakes nobody');
+}
 console.log('mailbox: all checks passed');
