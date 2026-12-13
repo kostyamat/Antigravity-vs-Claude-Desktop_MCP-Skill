@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import { ownerQueue, ownSteps, readList } from './ledger'
 import type { Entry } from './ledger'
 import { ledgerFile } from './guard'
+import { waitsBlock, waitsOn } from './waits'
 
 // The focus reminder, a system-prompt section (rendered when a conversation starts and after each compaction; never piled up in the conversation).
 // A person thinks aloud: new ideas arrive in the middle of a task, the session jumps to the new one and forgets the old. The section names the
@@ -15,9 +16,11 @@ export async function focusSection($: EngineInterface): Promise<string> {
   const list = await readList<Entry>($, file).catch(() => [] as Entry[])
   const queue = ownerQueue(list)
   const { current } = ownSteps(list)
-  if (!queue.length && !current) return ''
+  // Lines waiting on this session (lib/waits.ts), only where the project turned it on: on top, they block other people's work.
+  const waits = (await waitsOn($).catch(() => false)) ? waitsBlock(list, Date.now()) : ''
+  if (!queue.length && !current && !waits) return ''
   const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
-  const lines = ['# Focus']
+  const lines = ['# Focus', ...(waits ? [waits] : [])]
   if (current) lines.push(`Your current step: #${current.id} ${cut(current.text, 220)}`)
   if (queue.length) {
     lines.push(`The owner's queue, oldest first (${queue.length} open). When the current step is done or blocked, take the oldest; new requests go`,
@@ -25,5 +28,5 @@ export async function focusSection($: EngineInterface): Promise<string> {
   }
   lines.push(`Ledger: ${file}`)
 
-  return lines.join('\n').slice(0, 1800)
+  return lines.join('\n').slice(0, waits ? 3200 : 1800)
 }

@@ -7,6 +7,7 @@ import { afterCompactBlock, beforeCompact } from '../lib/guard'
 import { deferList, heldBy, holdList, isDeferredByList, noteHead, noteSeen } from '../lib/hold'
 import { focusSection } from '../lib/focus'
 import { toolName } from '../lib/paths'
+import { noteBoard, noteBoardReply, noteIncoming, noteReply, waitsOn } from '../lib/waits'
 
 // sidekick: what a long Claude Code session loses or wastes, kept or saved by a mod instead of by the session's own quota.
 //   - a compaction guard: before the conversation is summarised, a cheap model writes the person's decisions, the session's promises and
@@ -88,11 +89,50 @@ export const register: Register = on => {
   // What an incoming message touches in the ledger rides beside it; after a compaction, the open items in full, once.
   on('prompt.submit', async ($, e, next) => {
     if ((e as { command?: unknown }).command) return next(e)
+    // Another session's message as a turn of its own: the same wait judgement as at session.receive (one entry per message: lib/waits.ts).
+    const kind = String((e as { origin?: { kind?: string } }).origin?.kind ?? '')
+    if ((kind === 'peer' || kind === 'peer-send-message') && (await waitsOn($).catch(() => false))) await noteIncoming($, String((e as { text?: string }).text ?? '')).catch(() => undefined)
     const after = await afterCompactBlock($).catch(() => undefined)
     const block = await ledgerMatches($, String((e as { text?: string }).text ?? ''))
     const add = [after, block].filter(Boolean) as string[]
 
     return add.length ? next({ ...e, context: [...((e as { context?: string[] }).context ?? []), ...add] } as typeof e) : next(e)
+  }).catch(($, e, next) => next(e))
+
+  // Lines waiting on the lead (lib/waits.ts), only where the project's ledger folder holds WAITS. The delivery and the send go on first;
+  // a failure of the judgement never stops a message.
+  on('session.receive', async ($, e, next) => {
+    const out = await next(e)
+    if (!e.agentId && (await waitsOn($).catch(() => false))) await noteIncoming($, e.text).catch(() => undefined)
+
+    return out
+  }).catch(($, e, next) => next(e))
+
+  on('session.send', async ($, e, next) => {
+    const out = await next(e)
+    if (!e.agentId && (await waitsOn($).catch(() => false))) await noteReply($, String(e.to), e.text).catch(() => [])
+
+    return out
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'mcp__agent-bridge__get_messages' }, async ($, e, next) => {
+    const out = await next(e)
+    if (!e.agentId && 'result' in out && (await waitsOn($).catch(() => false))) {
+      const text = typeof out.result === 'string' ? out.result : JSON.stringify(out.result)
+      await noteBoard($, text).catch(() => 0)
+    }
+
+    return out
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'mcp__agent-bridge__post_message' }, async ($, e, next) => {
+    const out = await next(e)
+    const a = e as unknown as { replyTo?: number; message?: string }
+    if (!e.agentId && a.replyTo && !('deny' in out && out.deny) && (await waitsOn($).catch(() => false))) {
+      await noteBoardReply($, Number(a.replyTo), String(a.message ?? '').slice(0, 80)).catch(() => 0)
+    }
+
+    return out
   }).catch(($, e, next) => next(e))
 
   // MCP on demand (lib/hold.ts): a server the engine starts by itself and the hold list names is refused at connect; `use` loads it.

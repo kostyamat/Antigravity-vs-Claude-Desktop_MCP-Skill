@@ -4,6 +4,7 @@ import { accept, brief, find, months, nextId, ownerQueue, ownSteps, reject, sect
 import type { Candidate, Entry } from '../lib/ledger'
 import { DEFAULT_DEFER, isDeferredByList } from '../lib/hold'
 import { homeFrom } from '../lib/paths'
+import { atMs, boardNotes, isEcho, msgKey, parseSender, waitEntry, waitsBlock, waitsOf } from '../lib/waits'
 
 // A refusal served at tool.run reaches the caller as the tool's error; an answer, as its result.
 const said = (r: { deny?: string; text?: string; result?: unknown }) =>
@@ -179,4 +180,56 @@ test('ask and translate run the plugin\'s own tools, wherever the plugin is inst
   expect(ran[2]?.slice(2, 4)).toEqual(['--to', 'uk'])
   expect(said(await $.tool.call({ tool: 'mcp__sidekick__ask', files: [], question: '' }))).toContain('give files')
   expect(ran.length).toBe(3)
+})
+
+test('waits: the sender from the envelope, echoes skipped, one key per message, the entry, and the block with overdue first', () => {
+  const msg = '<cross-session-message from="local_abc" from-name="wDSP">\nBuild ready, please install on 198.\n</cross-session-message>'
+  expect(parseSender(msg)).toEqual({ id: 'local_abc', name: 'wDSP' })
+  expect(parseSender('no envelope')).toBe(undefined)
+  expect(isEcho('<x>Done: pushed e68a257.</x>')).toBe(true)
+  expect(isEcho('ack')).toBe(true)
+  expect(isEcho('Done. Can I take the stand now?')).toBe(false)
+  expect(isEcho(msg)).toBe(false)
+  // the same body inside another frame is the same message
+  expect(msgKey(msg)).toBe(msgKey('Build ready, please install on 198.'))
+  expect(msgKey(msg)).not.toBe(msgKey('Build ready, please install on 199.'))
+  const w = waitEntry({ id: 'local_abc', name: 'wDSP' }, { waits: true, what: 'install on 198' }, 'session:local_abc', 'msg:x')
+  expect(w).toEqual({ kind: 'ask', keys: ['wait', 'from:local_abc', 'wDSP', 'msg:x'], text: 'wDSP waits: install on 198', ref: 'session:local_abc' })
+  expect(atMs('2026-12-13 16:40 CET')).toBe(Date.parse('2026-12-13T15:40:00Z'))
+  const list = [
+    E(1, 'ask', 'wDSP waits: install on 198', ['wait', 'from:a'], { at: '2026-12-13 16:30 CET' }),
+    E(2, 'ask', 'Player waits: owner decision', ['wait', 'from:b'], { at: '2026-12-13 15:00 CET' }),
+    E(3, 'ask', 'closed one', ['wait', 'from:a'], { at: '2026-12-13 14:00 CET', status: 'done' }),
+    E(4, 'ask', 'a plain ask, not a wait', [], { at: '2026-12-13 14:00 CET' }),
+  ]
+  expect(waitsOf(list).map(e => e.id)).toEqual([1, 2])
+  expect(waitsOf(list, 'a').map(e => e.id)).toEqual([1])
+  const block = waitsBlock(list, Date.parse('2026-12-13T15:40:00Z'))
+  expect(block).toContain('LINES WAITING ON YOU (2)')
+  const rows = block.split('\n').slice(1)
+  expect(rows[0]).toContain('OVERDUE #2 Player waits')
+  expect(rows[0]).toContain('100 min')
+  expect(rows[1]).toContain('#1 wDSP waits')
+  expect(rows[1]).not.toContain('OVERDUE')
+  expect(waitsBlock([], Date.now())).toBe('')
+})
+
+test('waits: board question and blocked notes are found, info notes are not', () => {
+  const board = [
+    '❓ #17125 🆕  wDSP (session local_x)  → Claude (session d:/p)   5m ago',
+    '   [question · topic: stand]',
+    'May I take 198 for the install?',
+    '',
+    '───',
+    '',
+    'ℹ️ #17126  QFPlayer (session local_y)  → Claude (session d:/p)   2m ago',
+    '   [info · topic: x]',
+    'Pushed.',
+    '⛔ #17127 Translator (session local_z)  → Claude (session d:/p)   1m ago',
+    '   [blocked · topic: strings]',
+    'Waiting for the glossary file.',
+  ].join('\n')
+  const notes = boardNotes(board)
+  expect(notes.map(n => [n.n, n.status, n.from])).toEqual([[17125, 'question', 'wDSP'], [17127, 'blocked', 'Translator']])
+  expect(notes[0]!.body).toContain('May I take 198')
 })
