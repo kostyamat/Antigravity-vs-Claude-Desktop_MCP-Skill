@@ -87,14 +87,15 @@ function send(conversationId, text, where, onFail) {
 }
 
 // One call to the application's local service (the one its own window uses).
-function rpc(at, method, body, timeoutMs) {
+function rpc(at, method, body, timeoutMs, service) {
   return new Promise((resolve, reject) => {
     const [host, port] = String(at.env.ANTIGRAVITY_LS_ADDRESS).split(':');
     const data = Buffer.from(JSON.stringify(body || {}));
     const req = require('http').request({ host, port, method: 'POST', timeout: timeoutMs || 15000,
-      path: '/exa.language_server_pb.LanguageServerService/' + method,
+      path: '/' + (service || 'exa.language_server_pb.LanguageServerService') + '/' + method,
       headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1',
-                 'x-codeium-csrf-token': at.env.ANTIGRAVITY_CSRF_TOKEN, 'Content-Length': data.length } }, res => {
+                 'x-codeium-csrf-token': at.env.ANTIGRAVITY_CSRF_TOKEN, 'x-antigravity-csrf-token': at.env.ANTIGRAVITY_CSRF_TOKEN,
+                 'Content-Length': data.length } }, res => {
       let s = '';
       res.on('data', c => { s += c; });
       res.on('end', () => {
@@ -183,8 +184,28 @@ async function cancel(conversationId, where) {
   return was === 'running';
 }
 
-// Start a conversation and return its id.
-function create({ model, title, prompt }) {
+// Start a conversation and return its id. Through the application's ConversationService, which takes a project, a title and tags
+// (owner, 13.12.2026: helpers were loose conversations titled "conversation", impossible to tell apart; new ones go into the project
+// set on the Settings tab, helperProjectId, and carry the tag "claude-helper"). Antigravity has no call that creates a project:
+// the owner makes it once in the application. If the service refuses, the old command line starts it (no project, the title kept).
+async function create({ model, title, prompt, projectId, tags }) {
+  try {
+    const at = locate();
+    const body = { title: title || '', prompt: [{ text: prompt }] };
+    if (model) body.model = model;
+    if (projectId) body.projectId = projectId;
+    if (tags && tags.length) body.tags = tags;
+    const j = await rpc(at, 'CreateConversation', body, 30000, 'product.v1.ConversationService');
+    const id = ((j.conversation || {}).conversationId) || ((j.conversation || {}).id) || '';
+    if (id) return id;
+    throw new Error('no conversation id in: ' + JSON.stringify(j).slice(0, 200));
+  } catch (e) {
+    try { require('fs').appendFileSync(require('path').join(__dirname, 'bridge_mcp.log'), new Date().toISOString() + ' create: ConversationService refused (' + e.message + '); agentapi instead' + String.fromCharCode(10)); } catch (_) {}
+    return createByCli({ model, title, prompt });
+  }
+}
+
+function createByCli({ model, title, prompt }) {
   return new Promise((resolve, reject) => {
     let at;
     try { at = locate(); } catch (e) { return reject(e); }
@@ -224,7 +245,8 @@ function remove(conversationId) {
     const req = require('http').request({ host, port, method: 'POST', timeout: 15000,
       path: '/exa.language_server_pb.LanguageServerService/DeleteCascadeTrajectory',
       headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1',
-                 'x-codeium-csrf-token': at.env.ANTIGRAVITY_CSRF_TOKEN, 'Content-Length': data.length } }, res => {
+                 'x-codeium-csrf-token': at.env.ANTIGRAVITY_CSRF_TOKEN, 'x-antigravity-csrf-token': at.env.ANTIGRAVITY_CSRF_TOKEN,
+                 'Content-Length': data.length } }, res => {
       let body = '';
       res.on('data', c => { body += c; });
       res.on('end', () => res.statusCode === 200 ? resolve(true) : reject(new Error('Antigravity answered ' + res.statusCode + ': ' + body.slice(0, 200))));

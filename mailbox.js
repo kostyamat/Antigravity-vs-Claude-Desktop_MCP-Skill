@@ -4,25 +4,11 @@
 // let a Claude session go idle over unread mail, by the background watcher
 // that wakes an idle one, by the courier and by the session-start brief.
 //
-// The rule (owner, 06.12.2026: "every session re-reads every message that was not
-// addressed to it" - the board burned quota for nothing):
-//   MAIL of a window is
-//     - direct mail: toSession names this window, or its project;
-//     - room mail: a word to a room it is a member of, addressed to nobody in
-//       particular - from the owner or the room's lead always, from any other
-//       member only a question or a "blocked" (somebody waits) or a P0.
-//   Only mail wakes a session, holds it at the end of a turn, is put into its
-//   prompt, or is returned by a plain get_messages. A status note, a "done" or
-//   an answer to the room, an fyi, a receipt, a reply addressed to somebody else,
-//   anything on the Square with no address (but a P0 of the owner or of the supervisor
-//   carrying his order: every window's mail, isSquareCall): nothing. They stay on the board, are
-//   counted, and are read on demand: get_messages({room}).
-//   Mail reaches the sessions that are AT WORK NOW. A SLEEPING session (idle
-//   longer than activeWindowMinutes) is woken only by:
-//     - the owner's "Wake" (his message with priority 'wake'), to it or to its room;
-//     - direct mail from the lead of a room it is in (the member he ticked);
-//     - the courier's relay of one of those.
-//   bridge-hook.js, courier.js and wake-antigravity.js apply the sleeping part.
+// WHO receives a message is decided once, when it is posted, by delivery.js (owner, 13.12.2026: one source of truth); this
+// file only asks it. Mail of a window = it is a recipient, it did not write it, and it is not a quiet note (fyi, ack,
+// working; a P0 is never quiet). Mail reaches sessions AT WORK; a SLEEPING one (idle longer than activeWindowMinutes)
+// is woken only by the owner's Wake, a lead's direct word, or the courier's relay of one (wakesDormant): bridge-hook.js,
+// courier.js and wake-antigravity.js apply that part.
 //
 // Two sets, because they answer different questions. Whether a message is for a
 // window follows its line of work - the project: sent to the line, it is the
@@ -31,6 +17,7 @@
 // is somebody else talking, and what that window read this one has not seen.
 
 const { isHuman } = require('./room-routing');
+const delivery = require('./delivery');
 
 const URGENT_STATUSES = ['question', 'blocked', 'done', 'answer'];
 // Of those, the two that mean the sender cannot go on until somebody reacts.
@@ -70,109 +57,51 @@ function createMailbox(bridgeDb, router) {
     };
 
     const named = m => String(m.toSession || '').trim().toLowerCase();
-    // Direct mail: toSession names this window or its project (never empty, never 'all').
-    const isDirect = m => {
-      const to = named(m);
-      if (!sid || !to || to === 'all') return false;
-      return lowerLine.has(to) && addressed(m);
-    };
     // Named by this window's own id (or a label tied to it), not by its project.
     const isExact = m => { const to = named(m); return !!to && lowerWindow.has(to); };
 
-    // The leads of the rooms this window is in (bridge-db.js setRoomLead), by room and all together, under every
-    // name each answers to. A lead is whoever the owner ticked: a Claude window or an Antigravity conversation.
-    let leadSets = null;
-    const leadsNow = () => {
-      if (leadSets) return leadSets;
-      // byRoom / any: every name the lead answers to, its project included (whose word counts); exactByRoom / exactAny: the lead's
-      // own window only, never its siblings in the same folder (which window answers shared mail: owners below).
-      leadSets = { any: new Set(), byRoom: new Map(), exactAny: new Set(), exactByRoom: new Map() };
+    // The leads of the rooms this window is in (bridge-db.js setRoomLead), under every name each answers to: whose direct
+    // word may wake this window when it sleeps (wakesDormant).
+    let leadAny = null;
+    const leadsAny = () => {
+      if (leadAny) return leadAny;
+      leadAny = new Set();
       try {
-        for (const l of bridgeDb.leadsOver([...myLine, ...cards])) {
-          const set = leadSets.byRoom.get(l.room) || new Set();
-          for (const a of bridgeDb.resolveSessionAliases(l.card, { agent: l.agent || '' })) {
-            const k = String(a).trim().toLowerCase();
-            set.add(k); leadSets.any.add(k);
-          }
-          leadSets.byRoom.set(l.room, set);
-          const exact = leadSets.exactByRoom.get(l.room) || new Set();
-          for (const a of [l.card, ...bridgeDb.resolveSessionAliases(l.card, { agent: l.agent || '', lines: false })]) {
-            const k = String(a).trim().toLowerCase();
-            exact.add(k); leadSets.exactAny.add(k);
-          }
-          leadSets.exactByRoom.set(l.room, exact);
-        }
+        for (const l of bridgeDb.leadsOver([...myLine, ...cards]))
+          for (const a of bridgeDb.resolveSessionAliases(l.card, { agent: l.agent || '' })) leadAny.add(String(a).trim().toLowerCase());
       } catch (_) {}
-      return leadSets;
+      return leadAny;
     };
     const sender = m => String(m.fromSession || '').trim().toLowerCase();
-    let helperRoomSet = null;
-    const helperRooms = () => helperRoomSet || (helperRoomSet = new Set((bridgeDb.readHelpers ? bridgeDb.readHelpers() : []).map(h => String(h.room || '')).filter(Boolean)));
 
-    // Room mail: said to a room this window is a member of, to nobody in particular, by somebody whose word counts.
-    const isRoomMail = m => {
-      const to = named(m);
-      if (!sid || !m.room || (to && to !== 'all') || !addressed(m)) return false;
-      if (isHuman(m.fromSession)) return true;
-      // A helper's own room (set_helper): only the lead's windows and its helper are in it, so every word of the other side is
-      // mail (13.12.2026: a lead's task said there to "all" never reached its helper, as nobody was ticked lead of that room).
-      if (helperRooms().has(String(m.room))) return m.status !== 'working';
-      const lead = leadsNow().byRoom.get(String(m.room));
-      if (lead && lead.has(sender(m))) return m.status !== 'working';
-      return m.priority === 'P0' || WAITING_STATUSES.includes(m.status);
-    };
-    // A call to everyone at work: a P0 on the Square, addressed to nobody in particular, from the owner or from the supervisor
-    // carrying his order (owner, 13.12.2026: "I looked for how to send a P0 to the Square so that everyone at work hears it: the
-    // button is gone, and nobody reads the Square"). Every window gets it as mail; it interrupts a session at work and never
-    // wakes a sleeping one (only the owner's Wake does that).
-    const isSquareCall = m => {
-      const to = named(m);
-      if (!sid || m.room || (to && to !== 'all') || m.priority !== 'P0') return false;
-      if (m.to && m.to !== 'all' && m.to !== reader) return false;
-      return isHuman(m.fromSession) || /^supervisor\//.test(String(m.fromSession || ''));
-    };
-    // Mail said to the project or to a room is ONE window's to answer, not every window's of that folder (CoD StatusBar, 13.12.2026:
-    // eight lines share D:\HeadUnitRomBuilder, and every one of them was held at Stop and prompted for the lead's mail, for
-    // qf001's room notices and for stand answers meant for others). The window that answers: of this project's windows, the one
-    // the owner ticked as lead of the message's room, else one that leads any room. When none of them leads, null: the hook's
-    // old rule decides (the window of the line that signed last), and the count stays as it was.
-    const lineWindows = [...myLine].map(x => String(x).trim().toLowerCase()).filter(x => /^local_|^[0-9a-f]{8}-[0-9a-f]{4}-/.test(x));
-    const owners = m => {
-      if (lineWindows.length < 2) return null;
-      const leads = leadsNow();
-      const pick = set => set ? lineWindows.filter(w => set.has(w)) : [];
-      const inRoom = m.room ? pick(leads.exactByRoom.get(String(m.room))) : [];
-      const any = inRoom.length ? inRoom : pick(leads.exactAny);
-      return any.length ? any : null;
-    };
-    // Is this shared mail (to the project or to a room) this window's to answer.
-    const ownedHere = m => {
-      if (isExact(m)) return true;
-      const who = owners(m);
-      return !who || [...lowerWindow].some(w => who.includes(w));
-    };
-    // This window's mail: what a plain get_messages returns and what the brief counts.
-    const isMail = m => ((isDirect(m) || isRoomMail(m)) && ownedHere(m)) || isSquareCall(m);
+    // Is this window a recipient (delivery.js: decided once, when the message was posted). Nothing below decides it again.
+    const names = [...lowerWindow, ...[...cards].map(c => String(c).trim().toLowerCase())];
+    const mine = m => !!sid && delivery.receives(m, names, { bridgeDb });
 
-    // Worth interrupting a session AT WORK for: its mail, and of that never a receipt, an fyi, an agent's
-    // "working" ("I took the task" needs no reaction: owner, 11.11.2026) or mail older than a day.
+    // The shapes of a recipient's mail, for the callers that word their answer by it.
+    const isDirect = m => mine(m) && !!named(m) && named(m) !== 'all';
+    const isRoomMail = m => mine(m) && !!m.room && (!named(m) || named(m) === 'all');
+    const isSquareCall = m => mine(m) && !m.room && (!named(m) || named(m) === 'all');
+    // Kept for callers of the old rule: a recipient is the one window that answers.
+    const owners = () => null;
+    const ownedHere = m => mine(m);
+    // This window's mail: it is a recipient, it did not write it, and it is not a quiet note (fyi, ack, working).
+    const isMail = m => !isMyOwn(m) && mine(m) && !delivery.quiet(m);
+
+    // Worth interrupting a session AT WORK for: its mail of the last day. The supervisor's notes never poke a session (only its
+    // quota stop to the lead of a line does).
     const isUrgent = m => {
-      if (isMyOwn(m) || m.status === 'ack' || m.priority === 'fyi') return false;
+      if (!isMail(m)) return false;
       if (Date.now() - new Date(m.ts).getTime() > URGENT_HOURS * 3600e3) return false;
-      if (isSquareCall(m)) return true;
-      if (!ownedHere(m)) return false;
-      // The supervisor never pokes a session: of all it writes, only the quota stop to the lead of a line interrupts
-      // (and the owner's call to everyone, above, when he has it sent).
-      if (/^supervisor\//.test(String(m.fromSession || '')) && m.topic !== 'quota') return false;
-      if (isDirect(m)) return m.priority === 'P0' || isHuman(m.fromSession) || m.status !== 'working';
-      return isRoomMail(m);
+      if (/^supervisor\//.test(String(m.fromSession || '')) && m.topic !== 'quota' && !isSquareCall(m)) return false;
+      return true;
     };
 
     // May this message wake a SLEEPING session.
     const wakesDormant = m => {
       if (sender(m) === 'board/courier') return true;
       if (isHuman(m.fromSession)) return m.priority === 'wake';        // the owner pressed Wake (board page)
-      return isDirect(m) && leadsNow().any.has(sender(m));
+      return isDirect(m) && leadsAny().has(sender(m));
     };
 
     return { myLine, myWindow, cards, cursor, isForMe, isMyOwn, isDirect, isExact, isRoomMail, isSquareCall, isMail, isUrgent, wakesDormant, owners, ownedHere };

@@ -72,7 +72,9 @@ function createPairTools({ bridgeDb, cardsLib, router, rules, stands, ok, fail, 
     try {
       helper = await antigravity.create({
         model: chosen ? chosen.id : 'flash',
-        title: name + ': ' + task,
+        title: 'Claude helper \u00b7 ' + name + ': ' + task,
+        projectId: String(require('./settings').get('helperProjectId') || '').trim(),
+        tags: ['claude-helper'],
         prompt: `You are the helper of the project "${name}" for one task — "${task}" —, started through the agent-bridge board by its lead, a Claude session. ` +
           'Read your skills agent-bridge (PROTOCOL) and agent-workflow (section "Working with a helper agent") now, completely. ' +
           'The board is about to post your own id and your room to you; sign every bridge call with that id. ' +

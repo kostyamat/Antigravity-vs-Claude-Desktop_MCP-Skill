@@ -106,6 +106,20 @@ def is_wake(row, me):
     return not (who or "").lower().startswith("gemini")
 
 
+def urgent_for(me, after):
+    """With the window known, the one rule (delivery.js through mailbox.js) decides: the same recipients the board, the
+    hooks and the Antigravity waker use. This file kept its own copy, which ignored rooms, fyi, receipts and who the
+    message was for (13.12.2026)."""
+    import json
+    import subprocess
+    out = subprocess.run(["node", os.path.join(_bridge_home(), "mailbox.js"), "urgent", "Gemini", me, str(after)],
+                         capture_output=True, timeout=30)
+    data = json.loads(out.stdout.decode("utf-8", "replace") or "{}")
+    if "list" not in data:
+        raise RuntimeError(data.get("error") or "mailbox.js gave no list")
+    return data["list"]
+
+
 def main():
     me = ""
     for k, a in enumerate(sys.argv[1:]):
@@ -128,6 +142,14 @@ def main():
             if top > last and board_paused(DB_PATH):
                 last = top          # the owner stopped the work: wake nobody, now or after
             elif top > last:
+                if me:
+                    found = urgent_for(me, last)
+                    if found:
+                        m = found[0]
+                        print(f"🔔 [BRIDGE_WAKEUP] #{m['id']} -> Gemini: {m['message'][:200]}", flush=True)
+                        return 0
+                    last = top
+                    continue
                 rows = get_messages_since(last)
                 for r in rows:
                     i, who, _fs, to_agent, _ts, pri, body = r

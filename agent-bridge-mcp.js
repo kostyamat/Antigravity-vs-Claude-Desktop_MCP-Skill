@@ -1635,6 +1635,11 @@ function doPost(id, a) {
   }
   { const refused = models.reasonNeeded(want, a.why); if (refused) return fail(id, `post_message: ${refused} Message NOT recorded.`); }
 
+  // Nothing is posted where nobody reads it (owner, 13.12.2026): the one rule of who receives it (delivery.js) is asked first.
+  if (!/^human/i.test(rec.fromSession)) {
+    const why = require('./delivery').nobody(rec);
+    if (why) return fail(id, `post_message: this would reach nobody - ${why}. Message NOT recorded.`);
+  }
   const saved = bridgeDb.addMessage(rec);
   const nextId = saved.id;
   rec.id = nextId;

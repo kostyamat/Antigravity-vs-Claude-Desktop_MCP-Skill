@@ -64,38 +64,32 @@ function deliver(convId, prompt, where, rec) {
   });
 }
 
-// A word to a room, addressed to nobody in particular: which Antigravity conversations of the room it is given to.
-// The one rule of mailbox.js, the same as for a Claude window: it must be room mail for that member (the owner, the
-// room's lead, or a member who is waiting), and the member must be at work now - it spoke on the board or read it
-// within activeWindowMinutes - unless the message may wake a sleeper (the owner's Wake).
-function roomTargets(rec, deps) {
+// The Antigravity conversations a message wakes: its Gemini recipients (delivery.js, the one rule of who receives it), when it
+// is mail at all (not fyi / ack / working), and of those the ones that may be woken now: one named by its own id, the helper of a lead (it waits for
+// work, so its silence is not sleep), one active within activeWindowMinutes, or any for the owner's Wake or a lead's word
+// (mailbox wakesDormant). A stale member of an old room is not woken for nothing.
+function targets(rec, deps) {
   const out = [];
   try {
+    const delivery = require('./delivery');
+    if (delivery.quiet(rec)) return out;
     const bridgeDb = (deps && deps.bridgeDb) || require('./bridge-db');
     const router = (deps && deps.router) || require('./room-routing').createRouter(bridgeDb, require('./cards'));
     const mailbox = require('./mailbox').createMailbox(bridgeDb, router);
-    const activeMs = require('./settings').get('activeWindowMinutes') * 60e3;
-    const isUuid = s => /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s || '');
-    const room = bridgeDb.getRoom(String(rec.room).trim());
-    const m = Object.assign({ ts: new Date().toISOString(), to: 'all', toSession: '' }, rec);
-    const since = new Date(Date.now() - activeMs).toISOString();
+    const helpers = new Set((bridgeDb.readHelpers ? bridgeDb.readHelpers() : []).map(h => String(h.helper)));
     const db = bridgeDb.getDb();
-    // A helper waits for its lead's work, so its long silence is not sleep: in its own room it is woken whatever its last activity.
-    const ownHelper = new Set((bridgeDb.readHelpers ? bridgeDb.readHelpers() : []).filter(h => String(h.room || '') === String(rec.room).trim()).map(h => h.helper));
-    for (const mem of (room && room.members) || []) {
-      if (!isUuid(mem.card) || mem.card === String(rec.fromSession || '').trim()) continue;
-      const box = mailbox.open('Gemini', mem.card, mem.card);
-      if (!box.isUrgent(m) || !box.isRoomMail(m)) continue;
-      let active = false;
-      try {
-        active = !!db.prepare('SELECT 1 x FROM messages WHERE from_session = ? AND ts > ? LIMIT 1').get(mem.card, since) ||
-          !!db.prepare('SELECT 1 x FROM sessions WHERE (session_id = ?1 OR canonical_id = ?1) AND last_seen > ?2 LIMIT 1').get(mem.card, since);
-      } catch (_) {}
-      if (active || ownHelper.has(mem.card) || box.wakesDormant(m)) out.push(mem.card);
+    const now = Date.now(), activeMs = delivery.activeMs();
+    for (const r of delivery.of(rec, { bridgeDb })) {
+      if (!delivery.isUuid(r.card)) continue;
+      const m = Object.assign({ ts: new Date().toISOString() }, rec);
+      const named = String(rec.toSession || '').trim().toLowerCase() === r.card.toLowerCase();   // chosen by its own id: always
+      if (named || helpers.has(r.card) || now - delivery.lastActive(db, r.card) < activeMs || mailbox.open('Gemini', r.card, r.card).wakesDormant(m)) out.push(r.card);
     }
   } catch (_) {}
   return out;
 }
+const roomTargets = targets;   // the old name, for callers and tests
+
 function wakeAntigravity(rec) {
   // A test run posts to windows that do not exist; it must not reach into the real client.
   if (process.env.AGENT_BRIDGE_NO_WAKE) return;
@@ -103,59 +97,8 @@ function wakeAntigravity(rec) {
   try {
     const id = Number(rec.id || 0);
     if (id && id <= lastWokenId) return;
-    const to = (rec.to || 'all').toLowerCase();
-    const from = (rec.from || '').toLowerCase();
-    if (to !== 'gemini' && to !== 'all') return;
-    if (String(rec.priority || '').toLowerCase() === 'fyi' || rec.status === 'ack') return;   // read whenever, never injected
-
-
-    // Resolve target conversation IDs
-    const targetConvIds = new Set();
-    const isUuid = s => /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s || '');
-
-    const toSess = (rec.toSession || '').trim();
-
-    if (toSess && toSess !== 'all') {
-      // Direct addressing to a specific session or alias
-      if (isUuid(toSess)) {
-        targetConvIds.add(toSess);
-      }
-      try {
-        const bridgeDb = require('./bridge-db');
-        const aliases = bridgeDb.resolveSessionAliases(toSess);
-        for (const a of aliases) {
-          if (isUuid(a)) targetConvIds.add(a);
-        }
-      } catch (_) {}
-
-      const convsFile = path.join(SCRIPTS_DIR, 'gemini_convs.json');
-      if (fs.existsSync(convsFile)) {
-        try {
-          const convs = JSON.parse(fs.readFileSync(convsFile, 'utf8'));
-          if (convs[toSess] && isUuid(convs[toSess])) {
-            targetConvIds.add(convs[toSess]);
-          }
-        } catch (_) {}
-      }
-    }
-    else if ((rec.room || '').trim()) {
-      for (const c of roomTargets(rec)) targetConvIds.add(c);
-    }
-    // Nothing else reaches a conversation (owner, 06.12.2026): a P0 to everyone on the Square used to be injected
-    // into every conversation there is, each of which then read the board to find it was not for it.
-
-    // Do not wake sender session if sender is Gemini
-    if (from.startsWith('gemini')) {
-      const fromSess = (rec.fromSession || '').trim();
-      if (isUuid(fromSess)) targetConvIds.delete(fromSess);
-      try {
-        const bridgeDb = require('./bridge-db');
-        const aliases = bridgeDb.resolveSessionAliases(fromSess);
-        for (const a of aliases) {
-          if (isUuid(a)) targetConvIds.delete(a);
-        }
-      } catch (_) {}
-    }
+    // Who: the one rule (delivery.js) - the same recipients every other reader sees.
+    const targetConvIds = new Set(targets(rec));
 
     // The owner's word in the supervisor's room, while Haiku reads for the supervisor: its Antigravity conversation stays
     // asleep, whoever asked for the wake (the board, the MCP server, a hook): one answer, not two (owner, 06.12.2026).
@@ -220,4 +163,4 @@ function deliverTo(convId, text) {
   deliver(convId, text, where, { id: 0 });
 }
 
-module.exports = { wakeAntigravity, roomTargets, setWaitLimit, modelFor, deliverTo };
+module.exports = { targets, wakeAntigravity, roomTargets, setWaitLimit, modelFor, deliverTo };

@@ -74,32 +74,12 @@ function lastSign(id) {
   return t;
 }
 
-// Which of the direct mail of this window (mailbox.js isUrgent: nothing else is ever in `list`) is to wake it:
-//   addressed to this very window: yes;
-//   addressed to its project: only the project's ONE window that was at work last;
-//   and a sleeping window (idleMs past activeMs) only for the owner's or the head lead's.
+// Which of this window's urgent mail (mailbox.js isUrgent: it is a recipient by delivery.js, which already chose ONE window of a
+// project) is to wake it: all of it while it is at work; a sleeping window (idleMs past activeMs) only for the owner's Wake, a
+// lead's direct word or the courier (wakesDormant).
 function toWake(list, box, win, idleMs) {
   const dormant = idleMs >= activeMs();
-  let newest = null;
-  const newestOfLine = () => {
-    if (newest !== null) return newest;
-    newest = win;
-    let best = lastSign(win);
-    for (const id of [...box.myLine].filter(x => /^local_/.test(x) && x !== win)) {
-      const t = lastSign(id);
-      if (t > best) { best = t; newest = id; }
-    }
-    return newest;
-  };
-  return list.filter(m => {
-    if (dormant && !box.wakesDormant(m)) return false;
-    if (box.isExact(m)) return true;
-    // Another window of the project, named by its id: that one is woken, not this.
-    if (/^local_|^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(m.toSession || ''))) return false;
-    // Said to the project or a room: the window that leads it answers (mailbox.js owners); only when none leads, the newest.
-    if (box.owners && box.owners(m)) return box.ownedHere(m);
-    return newestOfLine() === win;
-  });
+  return list.filter(m => !dormant || box.wakesDormant(m));
 }
 
 // The payload the client writes to stdin. Bounded: a pipe that is never closed

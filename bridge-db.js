@@ -235,6 +235,10 @@ function initSchema(db) {
   try {
     db.exec("ALTER TABLE messages ADD COLUMN room TEXT DEFAULT ''");
   } catch (_) {}
+  // Who receives the message (delivery.js), decided once when it is posted; NULL for a message older than the rule.
+  try {
+    db.exec("ALTER TABLE messages ADD COLUMN recipients TEXT DEFAULT NULL");
+  } catch (_) {}
   // The owner pins a room to the top of the list; the value is when he did it.
   try {
     db.exec("ALTER TABLE rooms ADD COLUMN pinned_at TEXT DEFAULT ''");
@@ -400,6 +404,7 @@ function rowToMessage(r) {
     to: r.to_agent,
     toSession: r.to_session || '',
     room: r.room || '',
+    recipients: (() => { try { return r.recipients ? JSON.parse(r.recipients) : null; } catch (_) { return null; } })(),
     replyTo: r.reply_to || null,
     topic: r.topic || '',
     priority: r.priority || 'normal',
@@ -743,9 +748,12 @@ function addMessage(msg) {
     INSERT INTO messages (
       ts, from_agent, from_session, to_agent, to_session,
       reply_to, topic, priority, status, progress, message,
-      file, read_by, room
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      file, read_by, room, recipients
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
+  // The one rule of who receives it (delivery.js), applied here so that no way of posting can skip it.
+  let recipients = Array.isArray(msg.recipients) ? msg.recipients : null;
+  if (!recipients) { try { recipients = require('./delivery').recipients(msg, { bridgeDb: module.exports }); } catch (_) { recipients = null; } }
 
   const res = retryBusy(() => stmt.run(
     ts,
@@ -761,7 +769,8 @@ function addMessage(msg) {
     msg.message || '',
     msg.file || null,
     readByStr,
-    msg.room || ''
+    msg.room || '',
+    recipients ? JSON.stringify(recipients) : null
   ));
 
   const newId = Number(res.lastInsertRowid);

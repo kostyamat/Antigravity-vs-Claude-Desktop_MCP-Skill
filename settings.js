@@ -21,6 +21,8 @@ const SCHEMA = [
     label: 'Language of this page', help: 'The page is written in English. Choose another language and the board has it translated once, on this machine, by your own Claude (Haiku: through the Claude API if a key file is there, else through Claude Code); it takes a minute and a few cents, then reload the page. Service words follow the glossary locales/ui.glossary.json. What agents and you write is never translated.' },
   { key: 'activeWindowMinutes', type: 'number', def: 60, min: 5, max: 1440, unit: 'min',
     label: 'A session counts as active for', help: 'After its last turn. An active session is woken by any message addressed to it. A sleeping one is woken only by a message addressed to it by you or by the lead of a room it is in (tick the lead in the room\'s member list). Nothing else on the board wakes anybody. Applies from each session\'s next turn end.' },
+  { key: 'helperProjectId', type: 'text', def: '', max: 120,
+    label: 'Antigravity project for new helpers', help: 'The id of an Antigravity project (make one in Antigravity, e.g. "Claude Helpers", once): every helper a lead starts from now on is opened in it, titled "Claude helper \u00b7 <project>: <task>" and tagged claude-helper. Empty: the helpers are loose conversations with that title. Existing ones stay where they are.' },
   { key: 'maxHelpersPerLead', type: 'number', def: 3, min: 1, max: 10,
     label: 'Helpers one lead may keep', help: 'Antigravity conversations a lead may start at once. Each open conversation takes memory on this machine.' },
   { key: 'maxFileGB', type: 'number', def: 20, min: 0.1, max: 500, step: 0.1, unit: 'GB',
