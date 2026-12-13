@@ -40,7 +40,7 @@ const SCHEMA = [
   { key: 'archiveKeepDays', type: 'number', def: 14, min: 0, max: 365, unit: 'days', slider: true,
     label: 'An archived room is kept for', help: 'The zip of an archived room is deleted when nobody has opened it for this many days. 0: archives are kept for ever. A temporary room is never archived: it is deleted when its members close it.' },
   { key: 'courier', type: 'bool', def: true,
-    label: 'Courier: a session that cannot hear is rung', help: 'After Claude Desktop restarts, a session hears nothing until it has a turn, and its mail lies unread. The board then asks one participant that can ring it, in one short message, to ring that session by its id: the lead of the room (the member you ticked), else the sender, else another member of the room that hears. Nobody can ring: the board tries again later and marks the session as not listening.' },
+    label: 'Courier: unread mail of a session that cannot hear is reported', help: 'After Claude Desktop restarts, a session hears nothing until it has a turn, and its mail lies unread. The board tells the lead you ticked in a room of that session, in one line (how many, the oldest number), and marks the session as not listening. Nobody wakes it on their own: only you (Wake) or the lead decide. For your Wake the lead is asked to ring it once.' },
   { key: 'supervisorEffort', type: 'choice', def: 'low', options: ['minimal', 'low', 'medium', 'high'],
     label: 'Supervisor effort (Gemini)', help: 'The board supervisor in Antigravity runs on the cheapest Gemini model offered (Flash while it is offered, else Hydrogen) at this effort: describing pictures, answering you in its room.' },
   { key: 'contextSaveAt', type: 'number', def: 90, min: 0, max: 96, unit: '%',

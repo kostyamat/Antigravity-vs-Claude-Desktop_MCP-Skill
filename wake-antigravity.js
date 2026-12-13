@@ -65,9 +65,11 @@ function deliver(convId, prompt, where, rec) {
 }
 
 // The Antigravity conversations a message wakes: its Gemini recipients (delivery.js, the one rule of who receives it), when it
-// is mail at all (not fyi / ack / working), and of those the ones that may be woken now: one named by its own id, the helper of a lead (it waits for
-// work, so its silence is not sleep), one active within activeWindowMinutes, or any for the owner's Wake or a lead's word
-// (mailbox wakesDormant). A stale member of an old room is not woken for nothing.
+// is mail at all (not fyi / ack / working), and of those the ones that may be woken now: one active within activeWindowMinutes
+// (at work: any mail of its own reaches it), or a sleeping one on a COMMAND - the owner's word to it by its id, the word of
+// the lead it helps (a helper waits for its lead's work, so its silence is not sleep), or the owner's Wake or a room lead's
+// direct word (mailbox wakesDormant). Owner 13.12.2026: no tool wakes a session on its own, only the lead's or the owner's
+// command; until then any sender naming a conversation by its id, or writing to any helper, woke it.
 function targets(rec, deps) {
   const out = [];
   try {
@@ -76,14 +78,27 @@ function targets(rec, deps) {
     const bridgeDb = (deps && deps.bridgeDb) || require('./bridge-db');
     const router = (deps && deps.router) || require('./room-routing').createRouter(bridgeDb, require('./cards'));
     const mailbox = require('./mailbox').createMailbox(bridgeDb, router);
-    const helpers = new Set((bridgeDb.readHelpers ? bridgeDb.readHelpers() : []).map(h => String(h.helper)));
+    // helper conversation -> every name of the lead it helps
+    const leadOfHelper = new Map();
+    for (const h of (bridgeDb.readHelpers ? bridgeDb.readHelpers() : [])) {
+      if (h.stopped) continue;
+      let names = [String(h.lead || '')];
+      // The lead is a project (its folder) or a window: every window of that project is its own session and wakes it (owner 13.12).
+      try { names = [...bridgeDb.resolveSessionAliases(String(h.lead || ''), {})].concat(names); } catch (_) {}
+      try { names = names.concat(bridgeDb.lineMembers(String(h.lead || '')).map(x => String(x.member))); } catch (_) {}
+      leadOfHelper.set(String(h.helper).toLowerCase(), new Set(names.map(x => String(x).trim().toLowerCase()).filter(Boolean)));
+    }
+    const from = String(rec.fromSession || '').trim().toLowerCase();
+    const fromOwner = /^human/.test(from);
     const db = bridgeDb.getDb();
     const now = Date.now(), activeMs = delivery.activeMs();
     for (const r of delivery.of(rec, { bridgeDb })) {
       if (!delivery.isUuid(r.card)) continue;
       const m = Object.assign({ ts: new Date().toISOString() }, rec);
-      const named = String(rec.toSession || '').trim().toLowerCase() === r.card.toLowerCase();   // chosen by its own id: always
-      if (named || helpers.has(r.card) || now - delivery.lastActive(db, r.card) < activeMs || mailbox.open('Gemini', r.card, r.card).wakesDormant(m)) out.push(r.card);
+      const named = String(rec.toSession || '').trim().toLowerCase() === r.card.toLowerCase();
+      const myLead = leadOfHelper.get(r.card.toLowerCase());
+      const command = (named && fromOwner) || (myLead && myLead.has(from)) || mailbox.open('Gemini', r.card, r.card).wakesDormant(m);
+      if (command || now - delivery.lastActive(db, r.card) < activeMs) out.push(r.card);
     }
   } catch (_) {}
   return out;

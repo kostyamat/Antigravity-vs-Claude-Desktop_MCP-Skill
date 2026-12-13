@@ -1,34 +1,28 @@
 'use strict';
-// The courier: gets direct mail to a Claude window that cannot hear the board.
+// The courier: tells the lead about mail lying unread in a Claude window that cannot hear the board.
 //
 // A Claude window hears the board through its watchman, which its own hooks start when a turn ends.
 // When Claude Desktop restarts, every watchman is gone, and a window hears nothing until it has a
 // turn. The board cannot write into a Claude session; only a live Claude Desktop session can, with
-// mcp__ccd_session_mgmt__send_message by the window's id, which also starts a session that has not
-// run since the restart.
+// mcp__ccd_session_mgmt__send_message by the window's id.
 //
-// Until 06.12.2026 the courier was a one-off `claude -p` on Haiku told to ring the window with
-// SendMessage. Measured on the owner's board over seven days: nine rings, nine "not found" - a
-// window that has not run since the restart is not among the sessions such a process sees. It spent
-// quota and delivered nothing, while the owner walked from window to window saying "read the board".
+// Owner, 13.12.2026 (through the head lead: "pass it to the bridge and let it fix it"): no tool wakes a
+// session on its own; only the lead's or the owner's command does. Until then the courier asked a
+// lead (or the sender, or any member) to ring every deaf window, with ready calls, as a routine. Now:
+//   - unread mail of a deaf window is only REPORTED: one line per window (name, id, how many, the
+//     oldest number) to the lead the owner ticked in a room that window is in, and on the board page
+//     (it marks the window as not listening). Nobody is asked to ring it.
+//   - the owner's Wake (the button on the board page, priority 'wake') is a command: for that, and
+//     only that, the lead is asked to ring the window once by its id (topic 'courier-wake', which may
+//     wake a sleeping lead: mailbox.js wakesDormant).
+// With no ticked lead the report stays on the board page. The other direction needs no courier: an
+// Antigravity conversation is given its mail by the board itself (wake-antigravity.js), by the same rule.
 //
-// Now the courier asks a participant that can ring: the LEAD of the room first (the member the owner
-// ticked there, bridge-db.js setRoomLead); in a room of peers with no lead, the sender itself if it is
-// a listening Claude window, else another listening Claude member of that room. One short message
-// addressed to that window, naming each deaf window's id, the message numbers and the room they came
-// from; it rings and goes on. No model is started by the board, and nobody else is touched.
-// The other direction needs no courier: an Antigravity conversation is given its mail by the board
-// itself (wake-antigravity.js), by the same rule.
-//
-// What is relayed, and nothing else (the one rule of mailbox.js):
-//   mail addressed to the window by its own id, or to its project (the window that worked last);
-//   room mail (the owner, the room's lead, a member who is waiting) for the room's Claude members;
-//   to a window at work now; to a sleeping one only what may wake a sleeper (the owner's Wake, a
-//   lead's direct mail); never the board's own notes, never fyi, ack or "working".
-// Only when the window does not listen (no watchman, not in a turn: listening.js), has not read it,
-// and two minutes have passed. Once per message and window, at most RATE_PER_HOUR windows an hour.
-// With nobody able to ring, nothing is sent and the next round tries again; the board page marks
-// the window as not listening.
+// What counts (the one rule of mailbox.js): mail the window has not read, addressed to it by its own id,
+// or to its project (the window that worked last), or room mail for the room's Claude members; never the
+// board's own notes, never fyi, ack or "working". Only when the window does not listen (no watchman, not
+// in a turn: listening.js) and two minutes have passed. Once per message and window, at most
+// RATE_PER_HOUR windows an hour.
 
 const fs = require('fs');
 const path = require('path');
@@ -44,9 +38,10 @@ function ensureTable(bridgeDb) {
 }
 
 const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
+const isOwnerWake = m => /^human/i.test(String(m.fromSession || '')) && m.priority === 'wake';
 const lastPostOf = (db, w) => { try { const r = db.prepare('SELECT ts FROM messages WHERE from_session = ? ORDER BY ts DESC LIMIT 1').get(w); return r ? Date.parse(r.ts) : 0; } catch (_) { return 0; } };
 
-// Who is to be rung now: [{ msg, win, name }]. deps: { bridgeDb, router, mailbox, listening, settings }.
+// Unread mail of deaf windows, to report now: [{ msg, win, name, wake }] (wake: the owner pressed Wake for it). deps: { bridgeDb, router, mailbox, listening, settings }.
 function due(deps, now) {
   const { bridgeDb, router, mailbox, listening, settings } = deps;
   ensureTable(bridgeDb);
@@ -56,7 +51,6 @@ function due(deps, now) {
   const rows = db.prepare(`SELECT id FROM messages WHERE ts > ? AND to_session NOT LIKE 'human%' AND to_session NOT LIKE '%@%'
     AND (to_session NOT IN ('', 'all') OR room != '')
     AND from_session NOT LIKE 'board/%' AND from_session NOT LIKE 'supervisor/%' ORDER BY id`).all(since);
-  const activeMs = settings.get('activeWindowMinutes') * 60e3;
   const lastPost = w => lastPostOf(db, w);
   // A project, or a room member that is a project: its window that worked last.
   const windowOf = card => {
@@ -86,83 +80,71 @@ function due(deps, now) {
       try {
         const box = mailbox.open('Claude', win, win);
         if (!box.isUrgent(m)) continue;
-        if (t - lastPost(win) >= activeMs && !box.wakesDormant(m)) continue;      // asleep: only what may wake a sleeper
       } catch (_) { continue; }
       let read = null;
       try { read = mailbox.ownCursor('Claude', win); } catch (_) {}
       if (read !== null && Number(read) >= id) continue;
-      out.push({ msg: m, win, name: norm(router.nameOf ? router.nameOf(win) : win) || win });
+      out.push({ msg: m, win, name: norm(router.nameOf ? router.nameOf(win) : win) || win, wake: isOwnerWake(m) });
     }
   }
   return out;
 }
 
-// The lead that can ring `win` for message `m`: a Claude window that listens, is neither the deaf window nor the
-// sender, and leads a room the deaf window is in - the room of the message first. '' when there is none.
-function ringer(deps, m, win) {
+// The lead to tell about `win` (message `m`): a Claude window of the lead the owner ticked in a room the deaf window
+// is in, the message's room first; one that listens before one that does not. Never the sender or a peer as such.
+// '' when no room of it has a lead.
+function leadOf(deps, m, win) {
   const { bridgeDb, listening } = deps;
-  const db = bridgeDb.getDb();
   let own = [win];
   try { own = [...bridgeDb.resolveSessionAliases(win, { agent: 'Claude' })]; } catch (_) {}
-  const can = w => /^local_/.test(w) && w !== win && !own.includes(w) && listening(w) === true;
   const windowsOf = card => { try { return [...bridgeDb.resolveSessionAliases(card, { agent: 'Claude' })]; } catch (_) { return [card]; } };
-  // The lead of the message's room first, then a lead of any other room the deaf window is in.
   let leads = [];
   try { leads = bridgeDb.leadsOver(own); } catch (_) {}
   leads.sort((a, b) => (b.room === m.room) - (a.room === m.room));
-  for (const l of leads) for (const w of windowsOf(l.card)) if (can(w)) return w;
-  // A room of peers: the sender, if it is a Claude window that listens; else the member that spoke last.
-  if (can(String(m.fromSession || ''))) return String(m.fromSession);
-  let room = null;
-  try { room = m.room ? bridgeDb.getRoom(m.room) : null; } catch (_) {}
-  const peers = [];
-  for (const mem of (room && room.members) || []) for (const w of windowsOf(String(mem.card))) if (can(w)) peers.push(w);
-  peers.sort((a, b) => lastPostOf(db, b) - lastPostOf(db, a));
-  return peers[0] || '';
+  const wins = [];
+  for (const l of leads) for (const w of windowsOf(l.card)) if (/^local_/.test(w) && w !== win && !own.includes(w)) wins.push(w);
+  return wins.find(w => listening(w) === true) || wins[0] || '';
 }
 
-// One round: who is due, one relay per deaf window (its newest message), recorded once per message.
-// deps also: { say(rec) }.
+// One round: per deaf window one report line to its lead (or the board page only), recorded once per message.
+// The owner's Wake is the one case the lead is asked to ring. deps also: { say(rec) }.
 function tick(deps) {
   const { bridgeDb, settings } = deps;
   if (!settings.get('courier')) return Promise.resolve(null);
   ensureTable(bridgeDb);
   const db = bridgeDb.getDb();
-  let left = RATE_PER_HOUR - db.prepare("SELECT COUNT(DISTINCT window) n FROM courier_rings WHERE at > ? AND result LIKE 'relayed%'").get(new Date(Date.now() - 3600e3).toISOString()).n;
-  const rings = due(deps);
-  if (!rings.length) return Promise.resolve(null);
+  let left = RATE_PER_HOUR - db.prepare("SELECT COUNT(DISTINCT window) n FROM courier_rings WHERE at > ? AND result LIKE 'reported%'").get(new Date(Date.now() - 3600e3).toISOString()).n;
+  const items = due(deps);
+  if (!items.length) return Promise.resolve(null);
   const byWin = new Map();
-  for (const r of rings) byWin.set(r.win, (byWin.get(r.win) || []).concat(r));
+  for (const r of items) byWin.set(r.win, (byWin.get(r.win) || []).concat(r));
   const results = [];
   const mark = db.prepare('INSERT OR REPLACE INTO courier_rings (msg_id, window, at, result) VALUES (?, ?, ?, ?)');
-  const byRinger = new Map();           // the window asked to ring -> [{ win, name, list }]
+  const byLead = new Map();             // lead window -> [{ win, name, list }]
   for (const [win, list] of byWin) {
-    const last = list[list.length - 1];
-    const who = left > 0 ? ringer(deps, last.msg, win) : '';
-    const result = who ? 'relayed to ' + who : (left > 0 ? 'nobody listening can ring' : 'rate limit');
-    // Nobody can ring now: nothing is recorded, so the next round tries again when somebody listens.
-    for (const r of list) { if (who) mark.run(r.msg.id, win, new Date().toISOString(), result); results.push({ id: r.msg.id, win, result }); }
-    if (!who) continue;
+    if (left <= 0) { for (const r of list) results.push({ id: r.msg.id, win, result: 'rate limit' }); continue; }
     left--;
-    byRinger.set(who, (byRinger.get(who) || []).concat({ win, name: last.name, list }));
+    const last = list[list.length - 1];
+    const lead = leadOf(deps, last.msg, win);
+    const result = lead ? 'reported to ' + lead : 'reported on the board page';
+    for (const r of list) { mark.run(r.msg.id, win, new Date().toISOString(), result); results.push({ id: r.msg.id, win, result }); }
+    if (lead) byLead.set(lead, (byLead.get(lead) || []).concat({ win, name: last.name, list }));
   }
-  for (const [who, deaf] of byRinger) {
+  for (const [lead, deaf] of byLead) {
     const lastMsg = deaf[deaf.length - 1].list[deaf[deaf.length - 1].list.length - 1].msg;
-    const lines = deaf.map(d => {
-      const ids = d.list.map(r => '#' + r.msg.id).join(', ');
-      const rooms = [...new Set(d.list.map(r => r.msg.room).filter(Boolean))];
-      const where = rooms.length ? ` in room ${rooms.join(', ')}` : '';
-      return `- "${d.name}": mcp__ccd_session_mgmt__send_message({session_id: "${d.win}", message: "Board ${ids}${where} for you: read with get_messages."})`;
-    });
+    const wakes = deaf.filter(d => d.list.some(r => r.wake));
+    const lines = deaf.map(d => `- "${d.name}" (${d.win}): ${d.list.length} unread, oldest #${d.list[0].msg.id}`);
+    let text = 'Board courier, for your information: these sessions cannot hear the board (no turn since their client restarted) ' +
+      'and have unread mail. Nobody wakes them unless you or the owner decide to.\n' + lines.join('\n');
+    if (wakes.length) text += '\nThe owner pressed Wake for: ' + wakes.map(d => `"${d.name}"`).join(', ') + '. Ring each once by its id: ' +
+      wakes.map(d => `mcp__ccd_session_mgmt__send_message({session_id: "${d.win}", message: "Board: the owner woke you; read with get_messages."})`).join('; ');
     try {
-      deps.say({ from: 'Board', fromSession: 'board/courier', to: 'Claude', toSession: who, room: lastMsg.room || '', replyTo: lastMsg.id,
-        topic: 'courier', priority: 'normal', status: 'question',
-        message: 'Board courier: these sessions cannot hear the board (no turn since their client restarted) and have unread mail. ' +
-          'Ring each once, by its id, then go on with your work; do not answer this.\n' + lines.join('\n') });
+      deps.say({ from: 'Board', fromSession: 'board/courier', to: 'Claude', toSession: lead, room: lastMsg.room || '', replyTo: lastMsg.id,
+        topic: wakes.length ? 'courier-wake' : 'courier', priority: 'normal', status: 'info', message: text });
     } catch (_) {}
   }
-  if (byRinger.size) { try { fs.appendFileSync(path.join(__dirname, 'bridge_mcp.log'), `${new Date().toISOString()} courier: ${JSON.stringify(results)}\n`); } catch (_) {} }
+  try { fs.appendFileSync(path.join(__dirname, 'bridge_mcp.log'), `${new Date().toISOString()} courier: ${JSON.stringify(results)}\n`); } catch (_) {}
   return Promise.resolve(results);
 }
 
-module.exports = { due, tick, ringer, ensureTable, WAIT_MS, RATE_PER_HOUR };
+module.exports = { due, tick, leadOf, ensureTable, WAIT_MS, RATE_PER_HOUR };

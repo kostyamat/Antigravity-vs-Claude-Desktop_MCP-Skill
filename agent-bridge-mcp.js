@@ -1712,8 +1712,9 @@ function doPost(id, a) {
       : '⚠️ on the Square, addressed to nobody: NO session gets this, only the owner may read it. To reach the lines, post ' +
         'in their rooms or address them (toSession: a window or a project); a stand notice belongs in the rooms of the lines that use the stand'));
   if (rec.file) hints.push(`📄 long text stored completely in ${rec.file}`);
-  // A Claude window that is not listening (no watchman: no turn since its client restarted) hears
-  // nothing until it is rung; a Claude sender can ring it itself (listening.js).
+  // A Claude window that is not listening (no watchman: no turn since its client restarted) hears nothing until it is
+  // woken. Owner 13.12.2026: no tool wakes a session on its own, only the lead's or the owner's command - so the sender
+  // is told, not asked to ring; the courier reports it to the room's lead and the board page marks it (courier.js).
   try {
     const t = String(rec.toSession || '').trim();
     if (from === 'Claude' && t && !isHuman(t) && !peerLink.parseAddress(t)) {
@@ -1722,10 +1723,8 @@ function doPost(id, a) {
       if (wins.length && !wins.some(w => listening(w))) {
         const w = wins[wins.length - 1];
         const title = String(((router.cardOf(w) || {}).name) || router.nameOf(w) || w);
-        hints.push(`🔔 "${title}" is not listening to the board (no turn since its client restarted): ring it now — by its id, which also reaches a ` +
-          `window that has not run since the restart: mcp__ccd_session_mgmt__send_message({session_id: "${w}", message: "Board #${nextId}` +
-          `${rec.room ? ' in room ' + rec.room : ''} is for you: read it with get_messages."}). (SendMessage by title reaches only live sessions.) ` +
-          'Once is enough. The same tool family puts a session to sleep: mcp__ccd_session_mgmt__stop_session stops its turn.');
+        hints.push(`ℹ️ "${title}" is not listening to the board (no turn since its client restarted): it reads this when it is woken. ` +
+          'Its lead is told; waking it is the lead\'s or the owner\'s decision, not yours. Go on with your work.');
       }
     }
   } catch (_) {}

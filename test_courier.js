@@ -1,7 +1,7 @@
 'use strict';
-// node test_courier.js - the courier (courier.js) gets mail to a Claude window that cannot hear the board by asking
-// a participant that can ring it: the lead of the room, else the sender, else another listening member. It names
-// the room the mail came from. No model is started.
+// node test_courier.js - the courier (courier.js) only REPORTS unread mail of a Claude window that cannot hear the
+// board: one line per window to the lead ticked in its room, or the board page alone. Nobody is asked to ring it,
+// except for the owner's Wake (owner 13.12.2026: no tool wakes a session on its own). No model is started.
 const assert = require('assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 
@@ -45,72 +45,62 @@ const ok = name => { n++; console.log('ok ' + name); };
     assert.deepStrictEqual(courier.due(deps).map(d => [d.msg.id, d.win]), [[mine, DEAF]], 'only the deaf window, only its mail, after two minutes');
     ok('due: a deaf window, for its mail - never a listening one, a notice, the Square, a note, fyi, or fresh mail');
 
-    // A room of peers, no lead: the sender, a Claude window that listens, is asked to ring.
+    // A room of peers, no lead: nobody is told or asked anything; the board page shows it (recorded once).
     let results = await tick();
-    assert.deepStrictEqual(results.map(r => [r.id, r.result]), [[mine, 'relayed to ' + OTHER]]);
-    assert.strictEqual(said.length, 1);
-    assert.strictEqual(said[0].toSession, OTHER, 'addressed to the one that rings, and to nobody else');
-    assert.match(said[0].message, new RegExp('session_id: "' + DEAF + '"'));
-    assert.match(said[0].message, new RegExp('#' + mine + ' in room ' + room.id), 'the room the mail came from is named');
-    assert.doesNotMatch(said[0].message, /task for the deaf window/, 'no text of the message is repeated');
+    assert.deepStrictEqual(results.map(r => [r.id, r.result]), [[mine, 'reported on the board page']]);
+    assert.strictEqual(said.length, 0, 'with no lead, no session is written to - not the sender, not a peer');
     assert.strictEqual(await tick(), null, 'not twice for the same message');
-    ok('peers with no lead: the sender is asked, once, to ring the deaf window by its id, with the room named');
+    ok('no lead: the report stays on the board page, nobody is asked to ring');
 
-    // Mail from an Antigravity conversation (it cannot ring anybody): the member that spoke last is asked.
-    const fromHelper = post({ toSession: DEAF, from: 'Gemini', fromSession: HELPER, status: 'answer', message: 'an answer from a helper' });
-    results = await tick();
-    assert.strictEqual(results[0].id, fromHelper);
-    assert.match(results[0].result, /^relayed to local_/, 'Antigravity -> Claude is delivered too');
-    ok('mail from an Antigravity conversation to a deaf Claude window is relayed by a listening member');
-
-    // The owner ticks the lead: from then on the lead rings.
+    // The owner ticks the lead: the lead is told, in one line, and not asked to ring.
     db.setRoomLead(room.id, LEAD);
-    assert.strictEqual(db.getRoom(room.id).members.filter(m => m.lead).map(m => m.card).join(), LEAD, 'one lead per room');
     const second = post({ toSession: DEAF, message: 'another task' });
+    const third = post({ toSession: DEAF, from: 'Gemini', fromSession: HELPER, status: 'answer', message: 'an answer from a helper' });
     results = await tick();
-    assert.deepStrictEqual(results.map(r => [r.id, r.result]), [[second, 'relayed to ' + LEAD]]);
-    assert.strictEqual(said[said.length - 1].toSession, LEAD);
-    ok('a lead is ticked: the lead is the one asked to ring');
+    assert.deepStrictEqual(results.map(r => [r.id, r.result]), [[second, 'reported to ' + LEAD], [third, 'reported to ' + LEAD]]);
+    assert.strictEqual(said.length, 1, 'one message for the round');
+    assert.strictEqual(said[0].toSession, LEAD);
+    assert.strictEqual(said[0].status, 'info');
+    assert.strictEqual(said[0].topic, 'courier');
+    assert.match(said[0].message, new RegExp('"Repair of apps" \\(' + DEAF + '\\): 2 unread, oldest #' + second));
+    assert.doesNotMatch(said[0].message, /send_message|[Rr]ing each/, 'no call to ring, no request to ring');
+    assert.doesNotMatch(said[0].message, /another task/, 'no text of the message is repeated');
+    ok('a lead is ticked: it gets one line per deaf window (how many, the oldest), and no request to ring');
 
-    // Room mail (the owner's word to the room) for a deaf member that is at work.
-    const toRoom = post({ from: 'Owner', fromSession: 'human/web', to: 'all', status: 'info', message: 'the owner to the room' });
-    results = await tick();
-    assert.deepStrictEqual(results.map(r => [r.id, r.win]), [[toRoom, DEAF]], 'the deaf member gets the room\'s mail; those who hear need no courier');
-    ok('the owner\'s word to the room is relayed to a deaf member that is at work');
+    // The report never wakes a sleeping lead; the owner's Wake relayed does.
+    const leadBox = createMailbox(db, router).open('Claude', LEAD, LEAD);
+    assert.strictEqual(leadBox.wakesDormant(said[0]), false, 'a report wakes nobody');
+    ok('the courier\'s report does not wake a sleeping lead');
 
-    // Nobody can ring: nothing is sent or recorded, and the next round tries again.
-    hearing = new Set();
-    const third = post({ toSession: DEAF, message: 'a third' });
-    const before = said.length;
-    results = await tick();
-    assert.deepStrictEqual(results.filter(r => r.win === DEAF).map(r => [r.id, r.result]), [[third, 'nobody listening can ring']]);
-    assert.strictEqual(said.length, before);
-    hearing = new Set([HEARS, LEAD, OTHER]);
-    results = await tick();
-    assert.deepStrictEqual(results.map(r => [r.id, r.result]), [[third, 'relayed to ' + LEAD]], 'tried again once somebody listens');
-    ok('nobody can ring: nothing is sent, and it is tried again when somebody listens');
-
-    // A sleeping window: only what may wake a sleeper is relayed.
-    readAll();
+    // A sleeping deaf window: its unread mail is reported too (it waits; nobody rings it).
     db.getDb().prepare('UPDATE messages SET ts = ? WHERE from_session = ? AND message = ?').run(new Date(Date.now() - 5 * 3600e3).toISOString(), DEAF, 'at work');
-    post({ toSession: DEAF, message: 'from an ordinary session to a sleeper' });
-    post({ from: 'Owner', fromSession: 'human/web', to: 'all', message: 'the owner to the room, Deliver' });
-    post({ toSession: DEAF, from: 'Owner', fromSession: 'human/web', message: 'the owner to it, Deliver' });
-    assert.strictEqual(courier.due(deps).length, 0, 'asleep: neither an ordinary session nor the owner\'s Deliver gets it rung');
-    const fromLead = post({ toSession: DEAF, fromSession: LEAD, message: 'from the lead' });
+    const plain = post({ toSession: DEAF, message: 'from an ordinary session to a sleeper' });
+    results = await tick();
+    assert.deepStrictEqual(results.map(r => [r.id, r.result]), [[plain, 'reported to ' + LEAD]]);
+    assert.doesNotMatch(said[said.length - 1].message, /send_message/);
+    ok('a sleeping deaf window: reported, not rung');
+
+    // The owner's Wake is a command: the lead is asked to ring, once, by the window's id.
     const wake = post({ toSession: DEAF, from: 'Owner', fromSession: 'human/web', priority: 'wake', message: 'the owner, Wake' });
-    const wakeAll = post({ from: 'Owner', fromSession: 'human/web', to: 'all', priority: 'wake', message: 'Wake everyone' });
-    assert.deepStrictEqual(courier.due(deps).map(d => d.msg.id), [fromLead, wake, wakeAll]);
-    ok('a sleeping window is rung only for its lead\'s direct mail and the owner\'s Wake');
+    results = await tick();
+    assert.deepStrictEqual(results.map(r => r.id), [wake]);
+    const w = said[said.length - 1];
+    assert.strictEqual(w.topic, 'courier-wake');
+    assert.match(w.message, new RegExp('session_id: "' + DEAF + '"'));
+    assert.strictEqual(leadBox.wakesDormant(w), true, 'the owner\'s Wake relayed may wake a sleeping lead');
+    ok('the owner\'s Wake: the lead is asked to ring the window by its id');
 
     readAll();
-    assert.strictEqual(courier.due(deps).length, 0, 'mail it has read is not rung');
+    post({ toSession: DEAF, ts: old, message: 'read already' });
+    readAll();
+    assert.strictEqual(courier.due(deps).length, 0, 'mail it has read is not reported');
     settings.set('courier', false);
+    post({ toSession: DEAF, message: 'after the switch' });
     assert.strictEqual(await courier.tick(Object.assign({}, deps, { say: () => { throw new Error('said'); } })), null);
     ok('never for mail already read; switched off on the Settings tab: nothing');
   } finally {
     try { db.getDb().close(); } catch (_) {}
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
   }
-  console.log(n + '/8 passed');
+  console.log(n + '/7 passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

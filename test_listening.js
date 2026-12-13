@@ -39,10 +39,11 @@ const t = async (name, fn) => { await fn(); n++; console.log('ok ' + name); };
   try {
     await call('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } });
     await call('tools/call', { name: 'create_room', arguments: { sender: 'Claude', sessionId: 'local_sender-x', name: 'pair', cards: ['local_sender-x', 'local_sleeper-y'] } });
-    await t('a Claude sender writing to a window that is not listening is told to ring it', async () => {
+    await t('a Claude sender writing to a window that is not listening is told so, and not asked to ring it', async () => {
       const text = await post({ sender: 'Claude', sessionId: 'local_sender-x', to: 'Claude', toSession: 'local_sleeper-y', message: 'please look' });
       assert.match(text, /Recorded as #/);
-      assert.match(text, /is not listening to the board[\s\S]*SendMessage/);
+      assert.match(text, /is not listening to the board[\s\S]*lead's or the owner's decision/);
+      assert.doesNotMatch(text, /send_message|SendMessage|ring it now/);
     });
     await t('…and not when that window is listening', async () => {
       fs.mkdirSync(path.join(home, 'run'), { recursive: true });

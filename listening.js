@@ -7,8 +7,8 @@
 // reaches it until the owner opens it (18.11: an invitation sat unread in a window on artempc). The
 // watchman keeps a lock with its pid in run/; a live pid is a window that hears the board.
 //
-// What follows from "not listening": the agent that wrote to it rings it with Claude Code's own
-// SendMessage (post_message says so), and the board page marks it, so the owner opens it.
+// What follows from "not listening": nobody rings it on their own (owner, 13.12.2026). The courier reports its
+// unread mail to the room's lead, the board page marks it, and the lead or the owner decides (courier.js).
 
 const fs = require('fs');
 const path = require('path');

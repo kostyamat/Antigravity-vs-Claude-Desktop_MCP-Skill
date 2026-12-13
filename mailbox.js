@@ -99,7 +99,7 @@ function createMailbox(bridgeDb, router) {
 
     // May this message wake a SLEEPING session.
     const wakesDormant = m => {
-      if (sender(m) === 'board/courier') return true;
+      if (sender(m) === 'board/courier') return m.topic === 'courier-wake';   // the owner's Wake, relayed; a report wakes nobody
       if (isHuman(m.fromSession)) return m.priority === 'wake';        // the owner pressed Wake (board page)
       return isDirect(m) && leadsAny().has(sender(m));
     };
