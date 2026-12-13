@@ -65,8 +65,9 @@ async function ask(files, question, model, maxChars, fetchImpl) {
   const res = await (fetchImpl || fetch)('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
+    // 13.12: default 12000 (was 4000): a Sonnet log question spent all 4000 thinking (0.31 USD, no text) and Haiku cut its answer.
     // ASK_MAX_TOKENS raises the answer limit; ASK_THINKING=off stops the model thinking first (a long merge spent the whole limit thinking and returned no text).
-    body: JSON.stringify({ model, max_tokens: Number(process.env.ASK_MAX_TOKENS) || 4000, system: SYSTEM, messages: [{ role: 'user', content }],
+    body: JSON.stringify({ model, max_tokens: Number(process.env.ASK_MAX_TOKENS) || 12000, system: SYSTEM, messages: [{ role: 'user', content }],
       ...(process.env.ASK_THINKING === 'off' ? { thinking: { type: 'between_tools' } } : {}) }),
   });
   const out = await res.json();
