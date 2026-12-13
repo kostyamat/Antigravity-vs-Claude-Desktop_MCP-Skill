@@ -151,6 +151,16 @@ const XML = `<?xml version="1.0" encoding="utf-8"?>
     assert.match(out, /used 400 in \/ 200 out tokens: [\d.]+ USD at the batch price; the proofreader changed 1 string\(s\)/);
     assert.strictEqual(await t.advance(later(), deps), true, 'collecting a finished job again writes nothing new');
     assert.strictEqual(sent.length, 2);
+
+    // A source other than strings.xml goes to the file of the same name and never touches values-<q>/strings.xml (#8701).
+    const voice = path.join(res, 'values', 'strings_voice.xml');
+    fs.writeFileSync(voice, '<resources>\n    <string name="yes">Yes</string>\n</resources>\n');
+    const ukBefore = fs.readFileSync(path.join(res, 'values-uk', 'strings.xml'), 'utf8');
+    const vjob = t.plan({ source: voice, langs: ['uk'] }).job;
+    vjob.done = { uk: { yes: 'uk-Yes' } };
+    t.write(vjob, () => {});
+    assert.match(fs.readFileSync(path.join(res, 'values-uk', 'strings_voice.xml'), 'utf8'), /<string name="yes">uk-Yes<\/string>/);
+    assert.strictEqual(fs.readFileSync(path.join(res, 'values-uk', 'strings.xml'), 'utf8'), ukBefore, 'strings.xml is left alone');
     console.log('ok translate-android');
   } finally {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}

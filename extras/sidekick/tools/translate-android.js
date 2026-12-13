@@ -265,7 +265,9 @@ function take(job, units, answers, proof) {
 function write(job, log) {
   const xml = fs.readFileSync(job.source, 'utf8');
   for (const q of job.langs) {
-    const file = path.join(job.res, 'values-' + q, 'strings.xml');
+    // The same file name as the source (strings_voice.xml -> values-<q>/strings_voice.xml): writing strings.xml here wiped an
+    // app's whole UI translation when the source was another file (CoD AI 13.12, lead ledger #8701).
+    const file = path.join(job.res, 'values-' + q, path.basename(job.source));
     const map = Object.assign({}, job.kept[q] || {}, job.done[q] || {});
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, build(xml, map), 'utf8');
@@ -372,5 +374,5 @@ async function main() {
   await advance(job, { wait });
 }
 
-module.exports = { parse, build, tokens, refuse, refusePlural, accept, escapeValue, existing, languageName, validQualifier, requests, plan, advance, PROMPT, PROOF, PER_REQUEST };
+module.exports = { parse, build, tokens, refuse, refusePlural, accept, escapeValue, existing, languageName, validQualifier, requests, plan, advance, write, PROMPT, PROOF, PER_REQUEST };
 if (require.main === module) main().catch(e => { console.error('error: ' + e.message); process.exitCode = 1; });
