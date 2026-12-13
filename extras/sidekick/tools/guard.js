@@ -91,6 +91,9 @@ async function run(transcriptFile, ledgerFile, project, model) {
   const at = stamp(new Date());
   let written = 0;
   const append = items => {
+    // the highest id on disk NOW, not at the start: the model call takes minutes and the secretary or the session may have written meanwhile
+    // (13.12.2026: the guard and the secretary both wrote #8413-#8420 into the head lead's ledger in the same minute)
+    id = Math.max(id, readLedger(ledgerFile).reduce((mx, e) => Math.max(mx, Number(e.id) || 0), 0));
     const lines = [];
     for (const x of items) {
       const k = norm(x.text);
