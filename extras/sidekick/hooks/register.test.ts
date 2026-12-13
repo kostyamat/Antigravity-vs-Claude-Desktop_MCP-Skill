@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { accept, brief, find, nextId, ownerQueue, ownSteps, reject, section, stems } from '../lib/ledger'
+import { accept, brief, find, months, nextId, ownerQueue, ownSteps, reject, section, split, statusFor, stems } from '../lib/ledger'
 import type { Candidate, Entry } from '../lib/ledger'
 import { DEFAULT_DEFER, isDeferredByList } from '../lib/hold'
 import { homeFrom } from '../lib/paths'
@@ -9,6 +9,33 @@ import { homeFrom } from '../lib/paths'
 const said = (r: { deny?: string; text?: string; result?: unknown }) =>
   String(r.deny ?? r.text ?? (typeof r.result === 'string' ? r.result : JSON.stringify(r.result)))
 const E = (id: number, kind: Entry['kind'], text: string, keys: string[], extra: Partial<Entry> = {}): Entry => ({ id, at: '2026-12-04 08:00 CET', kind, keys, text, status: 'open', ...extra })
+
+test('ledger: records are kept, work is open; the archive takes closed and kept entries older than the cutoff, never open work', () => {
+  expect(statusFor('decision')).toBe('kept')
+  expect(statusFor('result')).toBe('kept')
+  expect(statusFor('todo')).toBe('open')
+  expect(statusFor('defect')).toBe('open')
+  const list = [
+    E(1, 'todo', 'old open work', [], { at: '2026-12-01 08:00 CET' }),
+    E(2, 'decision', 'old decision', [], { at: '2026-12-01 09:00 CET', status: 'kept' }),
+    E(3, 'todo', 'old closed work', [], { at: '2026-11-30 09:00 CET', status: 'done' }),
+    E(4, 'result', 'new result', [], { at: '2026-12-12 09:00 CET', status: 'kept' }),
+  ]
+  const s = split(list, '2026-12-10')
+  expect(s.live.map(e => e.id)).toEqual([1, 4])
+  expect([...s.archived.keys()].sort()).toEqual(['2026-11', '2026-12'])
+  expect(s.archived.get('2026-12')!.map(e => e.id)).toEqual([2])
+  expect(months('2026-11', '2027-02')).toEqual(['2026-11', '2026-12', '2027-01', '2027-02'])
+  // a kept decision is not in the owner's queue, and its brief carries no status tag
+  expect(ownerQueue([E(5, 'decision', 'd', [], { quote: 'q', status: 'kept' }), E(6, 'todo', 't', [])]).map(e => e.id)).toEqual([6])
+  expect(brief(list[1] as Entry)).toBe('#2 decision — old decision')
+  // an accepted record is kept; a closing may close a kept entry
+  const a = accept([E(7, 'decision', 'x', [], { status: 'kept' })], [
+    { id: 8, at: 'a', kind: 'result', keys: [], text: 'built' },
+    { id: 9, at: 'a', kind: 'close', keys: [], text: 'replaced by #12', closes: 7 },
+  ], [8, 9], 'now')
+  expect(a.taken.map(e => `${e.id} ${e.status}`)).toEqual(['10 kept', '7 done'])
+})
 
 test('ledger: search by key words, short lines, overdue, and a quiet day says nothing', () => {
   const list = [
@@ -63,7 +90,7 @@ test("ledger: the secretary's candidates become entries only when accepted; a re
   const a = accept(ledger, inbox, [101, 103, 999], '2026-12-04 09:00 CET')
   // one numbering for the ledger and the inbox: new entries come after the highest id of either file
   expect(a.taken.map(e => e.id)).toEqual([107, 108])
-  expect(a.taken[0]).toMatchObject({ kind: 'result', ref: 'board #14001', status: 'open' })
+  expect(a.taken[0]).toMatchObject({ kind: 'result', ref: 'board #14001', status: 'kept' })
   expect(a.inbox.length).toBe(5)
   expect(a.missing).toEqual([999])
   expect(reject(inbox, [100, 102]).dropped).toBe(2)

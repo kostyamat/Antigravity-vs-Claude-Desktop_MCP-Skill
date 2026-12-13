@@ -8,6 +8,12 @@ import type { EngineInterface } from 'claude-code'
 
 export const KINDS = ['decision', 'todo', 'next', 'event', 'fact', 'result', 'promise', 'ask', 'device', 'defect', 'idea', 'reminder'] as const
 export type Kind = (typeof KINDS)[number]
+// 'open' is WORK still to do; 'kept' is a RECORD in force (a decision, fact, result, event, device or idea): it is searched and matched, never
+// counted as work. Until 13.12.2026 every record was 'open', and the head lead's ledger showed 4182 «open» items, 1519 of them plain records
+// (owner: «the number of open questions frightens me»). 'done' and 'superseded' close either.
+export type Status = 'open' | 'kept' | 'done' | 'superseded'
+export const RECORD_KINDS: readonly Kind[] = ['decision', 'fact', 'result', 'event', 'device', 'idea']
+export const statusFor = (kind: string): Status => ((RECORD_KINDS as readonly string[]).includes(kind) ? 'kept' : 'open')
 export type Entry = {
   id: number
   at: string
@@ -17,7 +23,7 @@ export type Entry = {
   quote?: string
   ref?: string
   due?: string
-  status: 'open' | 'done' | 'superseded'
+  status: Status
   closed_at?: string
   how?: string
 }
@@ -77,7 +83,7 @@ export function score(e: Pick<Entry, 'text' | 'quote' | 'keys' | 'ref'>, qs: rea
 }
 
 export function line(e: Entry): string {
-  const st = e.status === 'open' ? '' : ` [${e.status}${e.how ? ': ' + e.how : ''}]`
+  const st = e.status === 'open' || e.status === 'kept' ? '' : ` [${e.status}${e.how ? ': ' + e.how : ''}]`
   const due = e.due ? ` (due ${e.due})` : ''
 
   return `#${e.id} ${e.kind} ${e.at}${st}${due} — ${e.text}${e.quote ? ` (owner: «${e.quote}»)` : ''}${e.ref ? ` -> ${e.ref}` : ''}`
@@ -85,7 +91,7 @@ export function line(e: Entry): string {
 
 // The short form that rides in the context on its own; the full entry is one ledger_find away.
 export function brief(e: Pick<Entry, 'id' | 'kind' | 'text' | 'status'>, max = 170): string {
-  const st = e.status === 'open' ? '' : ` [${e.status}]`
+  const st = e.status === 'open' || e.status === 'kept' ? '' : ` [${e.status}]`
   const t = e.text.length > max ? e.text.slice(0, max - 1) + '…' : e.text
 
   return `#${e.id} ${e.kind}${st} — ${t}`
@@ -116,14 +122,14 @@ export function accept(ledger: readonly Entry[], inbox: readonly Candidate[], id
   for (const c of inbox) {
     if (!want.has(c.id)) continue
     if (c.kind === 'close') {
-      const i = out.findIndex(e => e.id === c.closes && e.status === 'open')
+      const i = out.findIndex(e => e.id === c.closes && (e.status === 'open' || e.status === 'kept'))
       if (i < 0) continue
       const upd: Entry = { ...(out[i] as Entry), status: 'done', how: `${c.text}${c.ref ? ` (${c.ref})` : ''}`, closed_at: at }
       out[i] = upd
       taken.push(upd)
       continue
     }
-    const e: Entry = { id: id++, at, kind: c.kind, keys: c.keys, text: c.text, ...(c.quote ? { quote: c.quote } : {}), ...(c.ref ? { ref: c.ref } : {}), ...(c.due ? { due: c.due } : {}), status: 'open' }
+    const e: Entry = { id: id++, at, kind: c.kind, keys: c.keys, text: c.text, ...(c.quote ? { quote: c.quote } : {}), ...(c.ref ? { ref: c.ref } : {}), ...(c.due ? { due: c.due } : {}), status: statusFor(c.kind) }
     out.push(e)
     taken.push(e)
   }
@@ -203,7 +209,35 @@ export function section(ledger: readonly Entry[], inbox: readonly Candidate[], n
 
 // ── files ───────────────────────────────────────────────────────────────────────────────────
 
-export type Where = { dir: string; ledger: string; inbox: string }
+export type Where = { dir: string; ledger: string; inbox: string; archive: string }
+
+// The archive (13.12.2026, owner: «4 MB does not fit in the context… turn this file into a catalogue»): LEDGER.jsonl keeps the open work and
+// the last days; closed entries and older records move to archive/LEDGER_YYYY-MM.jsonl (by the month of `at`, tools/ledger-tidy.js). Search,
+// matching and closing read both; the context section reads the live file only. Months are probed from FIRST_MONTH, so no directory listing.
+export const FIRST_MONTH = '2026-11'
+export function months(from: string, to: string): string[] {
+  const out: string[] = []
+  let [y, m] = from.split('-').map(Number) as [number, number]
+  const [ty, tm] = to.split('-').map(Number) as [number, number]
+  while (y < ty || (y === ty && m <= tm)) { out.push(`${y}-${String(m).padStart(2, '0')}`); m++; if (m > 12) { m = 1; y++ } }
+
+  return out
+}
+export const archiveFile = (where: Pick<Where, 'archive'>, month: string): string => `${where.archive}/LEDGER_${month}.jsonl`
+
+// Which entries leave the live file: everything closed or kept that was written before `cutoff` ("YYYY-MM-DD"); open work always stays.
+export function split(list: readonly Entry[], cutoff: string): { live: Entry[]; archived: Map<string, Entry[]> } {
+  const live: Entry[] = []
+  const archived = new Map<string, Entry[]>()
+  for (const e of list) {
+    if (e.status === 'open' || (e.at ?? '') >= cutoff) { live.push(e); continue }
+    const m = (e.at ?? '').slice(0, 7) || FIRST_MONTH
+    if (!archived.has(m)) archived.set(m, [])
+    archived.get(m)!.push(e)
+  }
+
+  return { live, archived }
+}
 
 // The project's ledger folder, if it has one: the session's folder or up to three parents. A project starts a ledger by creating the folder.
 export async function locate($: EngineInterface): Promise<Where | undefined> {
@@ -212,7 +246,7 @@ export async function locate($: EngineInterface): Promise<Where | undefined> {
   let at = cwd
   for (let i = 0; i < 4 && at; i++) {
     const dir = `${at}/${DIR}`
-    if (await $.fs.exists(dir)) return { dir, ledger: `${dir}/LEDGER.jsonl`, inbox: `${dir}/INBOX.jsonl` }
+    if (await $.fs.exists(dir)) return { dir, ledger: `${dir}/LEDGER.jsonl`, inbox: `${dir}/INBOX.jsonl`, archive: `${dir}/archive` }
     const up = at.replace(/\/[^/]*$/, '')
     if (up === at || !up.includes('/')) break
     at = up
@@ -266,6 +300,18 @@ export async function readList<T>($: EngineInterface, file: string): Promise<T[]
   cache.set(file, { mtime, list })
 
   return list
+}
+
+// The archive files that exist, oldest month first (a missing month is skipped; a file that is there and fails to read throws).
+export async function readArchive($: EngineInterface, where: Pick<Where, 'archive'>, nowMonth: string): Promise<{ file: string; list: Entry[] }[]> {
+  const out: { file: string; list: Entry[] }[] = []
+  for (const m of months(FIRST_MONTH, nowMonth)) {
+    const file = archiveFile(where, m)
+    if (!(await $.fs.stat(file).catch(() => undefined))) continue
+    out.push({ file, list: await readList<Entry>($, file) })
+  }
+
+  return out
 }
 
 export async function writeList($: EngineInterface, file: string, list: readonly unknown[], opts: { noShrink?: boolean } = {}): Promise<void> {

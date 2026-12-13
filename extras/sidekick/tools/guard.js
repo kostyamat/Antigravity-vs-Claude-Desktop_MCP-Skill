@@ -17,6 +17,9 @@ const path = require('path');
 const prices = require('./prices');
 const spend = require('./spend');
 
+// The kinds that are records in force, not work (lib/ledger.ts RECORD_KINDS): they are written 'kept', never 'open'.
+const RECORD_KINDS = new Set(['decision', 'fact', 'result', 'event', 'device', 'idea']);
+
 const KINDS = ['decision', 'todo', 'next', 'event', 'fact', 'result', 'promise', 'ask', 'device', 'defect', 'idea', 'reminder'];
 const MAX_TRANSCRIPT = 300000;      // characters of transcript one request reads
 const MAX_PARTS = 8;                // a longer conversation keeps its newest parts
@@ -71,7 +74,9 @@ async function run(transcriptFile, ledgerFile, project, model) {
   model = prices.resolve(model || 'haiku');
   const parts = split(fs.readFileSync(transcriptFile, 'utf8'));
   const ledger = readLedger(ledgerFile);
-  const open = ledger.filter(e => e.status === 'open' && !/^backfill /.test(e.ref || '')).slice(-80).map(e => `#${e.id} ${e.kind}: ${String(e.text).slice(0, 200)}`);
+  // What is already recorded: open work AND kept records (decisions, results…), the newest 150. Until 13.12.2026 only open items were shown,
+  // so the guard wrote again what the session had already recorded in other words (#8395 = #8361, #8396 = #8379 in the head lead's ledger).
+  const open = ledger.filter(e => (e.status === 'open' || e.status === 'kept') && !/^backfill /.test(e.ref || '')).slice(-150).map(e => `#${e.id} ${e.kind}: ${String(e.text).slice(0, 200)}`);
   const head = `PROJECT: ${project || '?'}\n\nOPEN LIST (already recorded, do not repeat):\n${open.join('\n') || '(none)'}\n\n`;
   spend.guard(parts.reduce((sum, p) => sum + prices.cost(model, Math.ceil((head.length + p.length) / 3.5), 4000, false), 0));
   const keyFile = process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt');
@@ -82,7 +87,7 @@ async function run(transcriptFile, ledgerFile, project, model) {
   // Each part is asked on its own, all at once, and what a part returns is written at once: a run cut short by its
   // time limit keeps what the finished parts found.
   let id = ledger.reduce((mx, e) => Math.max(mx, Number(e.id) || 0), 0);
-  const seen = new Set(ledger.filter(e => e.status === 'open').map(e => norm(e.text)));
+  const seen = new Set(ledger.filter(e => e.status !== 'superseded').map(e => norm(e.text)));
   const at = stamp(new Date());
   let written = 0;
   const append = items => {
@@ -98,7 +103,7 @@ async function run(transcriptFile, ledgerFile, project, model) {
         ...(x.quote ? { quote: String(x.quote).slice(0, 600) } : {}),
         ref: `guard: compaction ${at}`,
         ...(x.due && /^\d{4}-\d\d-\d\d/.test(x.due) ? { due: String(x.due).slice(0, 16) } : {}),
-        status: 'open',
+        status: RECORD_KINDS.has(x.kind) ? 'kept' : 'open',
       }));
     }
     if (!lines.length) return;
