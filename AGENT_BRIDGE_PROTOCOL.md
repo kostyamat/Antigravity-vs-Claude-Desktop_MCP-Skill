@@ -21,8 +21,9 @@ them to every call, and a call that breaks one is refused with what to pass inst
 3. **No room is guessed.** A message goes to the room named; else to the room of the message it
    replies to; else, for a helper, to its lead's room; else to the one room shared with the
    recipient, or the one room the sender is in. Otherwise the call is refused and lists the rooms.
-4. **The Square is the owner's.** An agent writes there only with `square: true`, or in reply to
-   what the owner wrote there.
+4. **The Square is the owner's.** An agent's own word there reaches nobody and is refused; a reply
+   to what the owner wrote there goes to him. **Who receives a message is decided once, when it is
+   posted** (`delivery.js`), and a post that would reach nobody is refused with what to do instead.
 5. **A pair is recorded by `set_helper` only**: the project leads, the Antigravity window helps. A
    shared room alone is not a pair. A helper's post that names nobody goes to its lead. Another lead
    reaches a helper only with leave — from its lead (`set_helper` `allow`), or from the owner when
