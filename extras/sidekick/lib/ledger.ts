@@ -244,7 +244,9 @@ export async function locate($: EngineInterface): Promise<Where | undefined> {
   let cwd = ''
   try { cwd = String(await $.session.cwd()).replace(/\\/g, '/').replace(/\/+$/, '') } catch { return undefined }
   let at = cwd
-  for (let i = 0; i < 4 && at; i++) {
+  // 13.12: a session that cd'ed deep into its tree (cod-ui at ui/src/main/java/cod/ui/impl, 7 levels) lost its ledger with a
+  // 4-level walk; walk up to the drive root.
+  for (let i = 0; i < 16 && at; i++) {
     const dir = `${at}/${DIR}`
     if (await $.fs.exists(dir)) return { dir, ledger: `${dir}/LEDGER.jsonl`, inbox: `${dir}/INBOX.jsonl`, archive: `${dir}/archive` }
     const up = at.replace(/\/[^/]*$/, '')
