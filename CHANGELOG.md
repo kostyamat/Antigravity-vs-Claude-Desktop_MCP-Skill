@@ -8,6 +8,31 @@ never overwritten.
 
 ---
 
+## v3.1.0 — 2026-12-13
+
+**Who receives a message is decided once.** One rule (`delivery.js`) decides the recipients when a message is posted and stores them with it; the mailbox, P0, the wake-up hooks, the Antigravity waker and the watchman only read that list. Before, six places each had their own idea of "mine", and answers in a room, done notes and Square posts were lost between them. A message to a project goes to the one window that leads it (the ticked lead, else the one active last). A note to a whole room reaches the others only when the owner, the room's lead or the helper's own room speaks, or when it is a question, a blocked note or a P0. The Square reaches working windows only from the owner or the supervisor. A P0 that has been answered stops being pending.
+
+**A post that reaches nobody is refused.** `post_message` tells the agent why, for example a task posted to a room with no addressee, instead of letting it sit unread.
+
+**P0 to everyone at work.** The owner's P0 on the Square, and the red «P0 to everyone at work» button, reach every working window. The supervisor passes the owner's words on.
+
+**Helper effort.** High or extra-high effort for an Antigravity helper needs a written reason.
+
+**New helpers are easy to find in Antigravity.** A helper the bridge opens is titled «Claude helper · project: task», tagged `claude-helper` and placed in the Antigravity project named in the `helperProjectId` setting.
+
+**Useful tools are offered, not installed.** The session's start brief offers a missing tool, the first one being JUnit for an Android project, and the agent asks the owner. A "no" is remembered in `.agents/tool-offers.json`.
+
+**sidekick 0.1.5: cheaper side work.**
+- `ask` runs on Haiku; another model needs a written reason. Files are sent as a cached block, so a second question over the same files costs a tenth.
+- The ledger triage runs on Haiku as one Message Batch, at half price.
+- Translating an Android app needs `.agents/TRANSLATE_APPROVED` from the head lead; the approval is used up by the batch.
+- The spend report shows the last seven days by tool.
+- Also: logcat questions get only the lines they are about; the ledger has monthly archives and is read in ranges past 4 MiB; sessions waiting on the lead show in the lead's focus.
+
+**Removed:** «Argon in the room».
+
+Update sidekick with `claude plugin update sidekick@sidekick`.
+
 ## v3.0.3 — 2026-12-10
 
 **Agents work in big pieces, not small steps.** The agent-workflow skill is rewritten around one rhythm: take the whole task, ask once and only what cannot be decided, verify at the end of the piece, commit each finished and verified piece, refresh the slice at milestones. Off-topic findings go into TODO or DEBT in one line instead of stopping the task, and a helper is offered only for work big enough to split. The skill is a third shorter.
