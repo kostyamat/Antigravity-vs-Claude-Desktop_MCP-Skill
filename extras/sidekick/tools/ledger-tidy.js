@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ledger-tidy.js — put a project's ledger in order (owner, 13.12.2026, head lead's ledger #8386: «put that file in order, it is a fright»).
 //
-//   node tools/ledger-tidy.js --ledger <project>/.agents/ledger/LEDGER.jsonl [--verdicts VERDICTS.jsonl] [--days 3] [--go]
+//   node tools/ledger-tidy.js --ledger <project>/.agents/ledger/LEDGER.jsonl [--verdicts V.jsonl ...] [--context PLAN.md ...] [--days 3] [--go]
 //
 // 1. Records in force (decision, fact, result, event, device, idea) that are 'open' become 'kept': 'open' means work only (lib/ledger.ts).
 // 2. A duplicated id: the later entry gets a new id (closing by id must hit one entry).
@@ -20,8 +20,12 @@ const read = file => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split(
 const write = (file, list) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, list.map(x => JSON.stringify(x)).join('\n') + (list.length ? '\n' : '')); };
 const stamp = d => new Date(d.getTime() + 3600e3).toISOString().slice(0, 16).replace('T', ' ') + ' CET';
 
-function tidy(list, verdicts, cutoff, at) {
-  const report = { kept: 0, renumbered: [], done: 0, superseded: 0, dup: 0, unproven: 0, open: 0 };
+// Words of a quote as they must stand in the context (case, spaces, quotes and dashes of either kind do not matter).
+const norm = s => String(s || '').toLowerCase().replace(/[«»"'‘’“”`*_]/g, '').replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
+
+function tidy(list, verdicts, cutoff, at, context = '') {
+  const report = { kept: 0, renumbered: [], done: 0, superseded: 0, dup: 0, unproven: 0, open: 0, stale: 0, needed: 0 };
+  const ctx = norm(context);
   // 1
   for (const e of list) if (e.status === 'open' && RECORD_KINDS.has(e.kind)) { e.status = 'kept'; report.kept++; }
   // 2
@@ -37,6 +41,15 @@ function tidy(list, verdicts, cutoff, at) {
     const e = byId.get(v.id);
     if (!e || e.status !== 'open' || RECORD_KINDS.has(e.kind)) continue;
     if (v.v === 'OPEN') { report.open++; continue; }
+    // the second pass (--mode stale): STALE only with a quote that really stands in the context; NEEDED keeps it open and notes its owner
+    if (v.v === 'NEEDED') { if (v.line) e.line = v.line; report.needed++; continue; }
+    if (v.v === 'STALE') {
+      const q = norm(v.quote);
+      if (q.split(' ').length < 4 || !ctx.includes(q)) { report.unproven++; continue; }
+      Object.assign(e, { status: 'superseded', how: `triage 13.12 (Sonnet), stale against the plan/slice: «${String(v.quote).slice(0, 200)}» — ${String(v.why || '').slice(0, 100)}`, closed_at: at });
+      report.stale++;
+      continue;
+    }
     const proof = byId.get(v.by);
     if (!proof || v.by === v.id || !(v.cands || []).includes(v.by) || (v.v === 'DUP' && !(v.by < v.id))) { report.unproven++; continue; }
     const why = String(v.why || '').slice(0, 140);
@@ -63,10 +76,11 @@ function main() {
   const at = stamp(new Date());
   const cutoff = stamp(new Date(Date.now() - days * 86400e3)).slice(0, 10);
   const list = read(file);
-  const verdicts = opt('--verdicts') ? read(opt('--verdicts')) : [];
+  const verdicts = process.argv.flatMap((a, i) => (a === '--verdicts' ? read(process.argv[i + 1]) : []));
+  const context = process.argv.flatMap((a, i) => (a === '--context' ? [fs.readFileSync(process.argv[i + 1], 'utf8')] : [])).join('\n');
   const archDir = path.join(path.dirname(file), 'archive');
   const before = list.length;
-  const { report, live, archived } = tidy(list, verdicts, cutoff, at);
+  const { report, live, archived } = tidy(list, verdicts, cutoff, at, context);
   const merged = new Map();
   let archBefore = 0;
   for (const [m, add] of archived) {

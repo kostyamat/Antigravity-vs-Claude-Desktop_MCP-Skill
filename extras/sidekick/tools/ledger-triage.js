@@ -5,6 +5,11 @@
 // shown for that item counts (ledger-tidy.js --verdicts checks that before it closes anything).
 //
 //   node tools/ledger-triage.js --ledger FILE --out VERDICTS.jsonl [--model sonnet] [--batch 60] [--go]
+//   node tools/ledger-triage.js --ledger FILE --out STALE.jsonl --mode stale --context PLAN.md [--context SLICE.md] [--go]
+//
+// --mode stale (second pass, for what the first left open): each open item is judged against the project's CURRENT state, the files given
+// with --context (the plan, the slice): NEEDED (still to do; "line" names who owns it) or STALE (the state shows it done, dropped, frozen or
+// overtaken; "quote" copies the words of the context that show it, which ledger-tidy.js checks are really in a context file).
 //
 // Without --go it only counts the items and the cost. Items already judged in --out are skipped, so a broken run resumes.
 // Work kinds: todo, defect, promise, ask, next, reminder. Candidates of an item: the 6 entries most alike it (shared word stems of text and
@@ -65,11 +70,22 @@ const SYSTEM = [
   'Answer JSON lines only, one per item, nothing else: {"id":N,"v":"DONE|SUPERSEDED|DUP|OPEN","by":N|null,"why":"at most 15 words"}',
 ].join('\n');
 
-async function ask(key, model, user) {
+const SYSTEM_STALE = [
+  'You check the old open work items of a software project (an Android 14 car head-unit firmware, CoD OS) against its CURRENT STATE, given',
+  'below as context documents (the plan with stage states, the lead\'s slice). For each ITEM give exactly one verdict:',
+  'STALE — the context shows it is no longer work: done, dropped, frozen, replaced by another approach, or about a build/version/test round',
+  'long overtaken. "quote" MUST copy 5 to 25 words VERBATIM from a context document that show it (no quote, no STALE).',
+  'NEEDED — it is still work, or the context does not settle it (when unsure: NEEDED).',
+  '"line" = who owns the work, one of: lead, repair, BitPerfect, CoD Settings, QFPlayer, qf001, CoD Store, wDSP, CoD AI, CoD Phone,',
+  'StatusBar, cod-ui, NB, MCU, canon, bridge, owner, other.',
+  'Answer JSON lines only, one per item: {"id":N,"v":"STALE|NEEDED","line":"...","quote":"..."|null,"why":"at most 15 words"}',
+].join('\n');
+
+async function ask(key, model, user, system = SYSTEM) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens: 8000, system: SYSTEM, messages: [{ role: 'user', content: user }] }),
+    body: JSON.stringify({ model, max_tokens: 8000, system, messages: [{ role: 'user', content: user }] }),
   });
   const body = await res.json();
   if (!res.ok) throw new Error(`API ${res.status}: ${JSON.stringify(body).slice(0, 300)}`);
@@ -84,7 +100,13 @@ function parse(text, batch) {
   for (const m of String(text).matchAll(/\{[^{}]*"id"\s*:\s*\d+[^{}]*\}/g)) {
     let v; try { v = JSON.parse(m[0]); } catch (_) { continue; }
     const b = want.get(Number(v.id));
-    if (!b || !/^(DONE|SUPERSEDED|DUP|OPEN)$/.test(v.v)) continue;
+    if (!b) continue;
+    if (/^(STALE|NEEDED)$/.test(v.v)) {
+      out.push({ id: b.item.id, v: v.v, line: cut(v.line, 30), quote: v.quote ? String(v.quote).slice(0, 300) : null, why: cut(v.why, 140) });
+      want.delete(b.item.id);
+      continue;
+    }
+    if (!/^(DONE|SUPERSEDED|DUP|OPEN)$/.test(v.v)) continue;
     out.push({ id: b.item.id, v: v.v, by: v.by == null ? null : Number(v.by), why: cut(v.why, 140), cands: b.cands.map(c => c.id) });
     want.delete(b.item.id);
   }
@@ -96,15 +118,20 @@ async function main() {
   const file = opt('--ledger'), outFile = opt('--out');
   if (!file || !outFile) { console.log('usage: node tools/ledger-triage.js --ledger FILE --out VERDICTS.jsonl [--model sonnet] [--batch 60] [--go]'); process.exit(2); }
   const model = prices.resolve(opt('--model') || 'sonnet');
-  const size = Number(opt('--batch')) || 60;
+  const stale = opt('--mode') === 'stale';
+  const ctxFiles = process.argv.flatMap((a, i) => (a === '--context' ? [process.argv[i + 1]] : []));
+  if (stale && !ctxFiles.length) throw new Error('--mode stale needs --context FILE (the plan, the slice)');
+  const context = ctxFiles.map(f => `=== CONTEXT ${path.basename(f)} ===\n${fs.readFileSync(f, 'utf8')}`).join('\n\n');
+  const system = stale ? `${SYSTEM_STALE}\n\n${context}` : SYSTEM;
+  const size = Number(opt('--batch')) || (stale ? 80 : 60);
   const done = new Set(fs.existsSync(outFile) ? readLedger(outFile).map(v => v.id) : []);
-  const all = candidates(readLedger(file)).filter(x => !done.has(x.item.id));
+  const all = candidates(readLedger(file)).filter(x => !done.has(x.item.id)).map(x => (stale ? { item: x.item, cands: [] } : x));
   const batches = [];
   for (let i = 0; i < all.length; i += size) batches.push(all.slice(i, i + size));
-  const users = batches.map(b => b.map(({ item, cands }) =>
+  const users = batches.map(b => b.map(({ item, cands }) => stale ? `ITEM ${show(item, 420)}` :
     `ITEM ${show(item, 420)}${item.quote ? ` (owner: «${cut(item.quote, 160)}»)` : ''}\n` +
     (cands.length ? cands.map(c => `  - ${show(c, 300)}`).join('\n') : '  (no candidates)')).join('\n\n'));
-  const est = users.reduce((s, u) => s + prices.cost(model, Math.ceil((SYSTEM.length + u.length) / 3.5), 3000, false), 0);
+  const est = users.reduce((s, u) => s + prices.cost(model, Math.ceil((system.length + u.length) / 3.5), 3000, false), 0);
   console.log(`${all.length} open work items to judge (${done.size} already in ${outFile}), ${batches.length} requests to ${model}, about $${est.toFixed(2)}`);
   if (!process.argv.includes('--go')) return;
   spend.guard(est);
@@ -118,7 +145,7 @@ async function main() {
     while (next < batches.length) {
       const i = next++;
       try {
-        const got = parse(await ask(key, model, users[i]), batches[i]);
+        const got = parse(await ask(key, model, users[i], system), batches[i]);
         fs.appendFileSync(outFile, got.map(v => JSON.stringify(v)).join('\n') + (got.length ? '\n' : ''));
         for (const v of got) tally[v.v] = (tally[v.v] || 0) + 1;
         if (got.length < batches[i].length) failed += batches[i].length - got.length;
