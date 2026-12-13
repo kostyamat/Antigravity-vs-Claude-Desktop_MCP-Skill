@@ -348,6 +348,29 @@ function plan({ source, langs, glossaryFile, overwrite, proof, model, direct }) 
   return { job, report };
 }
 
+// An app is translated only when its lead approved it, in one batch (owner via the head lead, 13.12.2026: about 50 USD went in a
+// day, much of it on repeated batches of apps that were still changing). The approval is a file in the app's repository,
+// .agents/TRANSLATE_APPROVED (the versionName and the lead's ledger id; only the lead writes it); a batch that was sent uses it up.
+const APPROVAL = path.join('.agents', 'TRANSLATE_APPROVED');
+const REFUSED = 'refused: an app is translated only after its lead approves it, in one batch (the owner\'s rule, 13.12.2026). ' +
+  'Translations: write en/uk/ru only; ask the head lead for approval. He writes ' + APPROVAL + ' in the app\'s repository (versionName and his ledger id).';
+function repoOf(source) {
+  let d = path.dirname(path.resolve(source));
+  for (let i = 0; i < 12; i++) {
+    if (fs.existsSync(path.join(d, '.git')) || fs.existsSync(path.join(d, '.agents'))) return d;
+    const up = path.dirname(d);
+    if (up === d) break;
+    d = up;
+  }
+  return null;
+}
+function approval(source) {
+  const root = repoOf(source);
+  const file = root ? path.join(root, APPROVAL) : null;
+  if (!file || !fs.existsSync(file)) return null;
+  return { file, text: fs.readFileSync(file, 'utf8').trim() };
+}
+
 async function main() {
   const a = process.argv.slice(2);
   const opt = (n, d) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : d; };
@@ -368,11 +391,16 @@ async function main() {
   console.log(`estimated cost: ${report.batchUsd.toFixed(4)} USD as a batch, ${report.directUsd.toFixed(4)} USD direct (${job.model})`);
   if (!report.strings) { console.log('nothing is missing: every language has every string. --overwrite translates them again.'); return; }
   if (!flag('--go')) { console.log(`dry run: nothing was sent. Add --go to start it (${job.direct ? 'direct' : 'a batch'}).`); return; }
+  const ok = approval(files[0]);
+  if (!ok) throw new Error(REFUSED);
   spend.guard(job.direct ? report.directUsd : report.batchUsd);
+  job.approval = ok.text.slice(0, 200);
   save(job);
-  console.log(`job ${job.id} started.`);
+  console.log(`job ${job.id} started (approval: ${job.approval.replace(/\s+/g, ' ')}).`);
   await advance(job, { wait });
+  fs.rmSync(ok.file, { force: true });            // used up: the next batch needs a new approval
+  console.log('the approval is used up: ' + ok.file + ' deleted.');
 }
 
-module.exports = { parse, build, tokens, refuse, refusePlural, accept, escapeValue, existing, languageName, validQualifier, requests, plan, advance, write, PROMPT, PROOF, PER_REQUEST };
+module.exports = { approval, repoOf, REFUSED, parse, build, tokens, refuse, refusePlural, accept, escapeValue, existing, languageName, validQualifier, requests, plan, advance, write, PROMPT, PROOF, PER_REQUEST };
 if (require.main === module) main().catch(e => { console.error('error: ' + e.message); process.exitCode = 1; });

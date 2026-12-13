@@ -161,6 +161,19 @@ const XML = `<?xml version="1.0" encoding="utf-8"?>
     t.write(vjob, () => {});
     assert.match(fs.readFileSync(path.join(res, 'values-uk', 'strings_voice.xml'), 'utf8'), /<string name="yes">uk-Yes<\/string>/);
     assert.strictEqual(fs.readFileSync(path.join(res, 'values-uk', 'strings.xml'), 'utf8'), ukBefore, 'strings.xml is left alone');
+    // Translated only with the lead's approval (owner via the head lead, 13.12.2026): none in the repository -> refused at --go;
+    // the dry run still answers; the file is found from any depth of the app's tree.
+    fs.mkdirSync(path.join(dir, '.agents'), { recursive: true });
+    assert.strictEqual(t.approval(voice), null, 'no approval file: refused');
+    assert.match(t.REFUSED, /write en\/uk\/ru only; ask the head lead for approval/);
+    fs.writeFileSync(path.join(dir, '.agents', 'TRANSLATE_APPROVED'), 'versionName 1.2.3, lead ledger #8853\n');
+    assert.strictEqual(t.repoOf(voice), dir);
+    assert.match(t.approval(voice).text, /1\.2\.3/);
+    const cli = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'translate-android.js'), '--to', 'de', voice], { encoding: 'utf8' });
+    assert.match(cli.stdout, /dry run/, 'the dry run needs no approval');
+    fs.rmSync(path.join(dir, '.agents', 'TRANSLATE_APPROVED'));
+    const go = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'translate-android.js'), '--to', 'de', '--go', voice], { encoding: 'utf8' });
+    assert.match(go.stdout + go.stderr, /only after its lead approves it/, '--go without approval is refused');
     console.log('ok translate-android');
   } finally {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
