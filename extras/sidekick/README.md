@@ -170,6 +170,11 @@ node tools/test_waits.js
 
 ## Translating an Android app
 
+**Only with the lead's approval, in one batch.** `--go` (and the `translate` tool with `android: true`) refuses unless the
+app's repository holds `.agents/TRANSLATE_APPROVED` (the versionName and the lead's ledger id; only the lead writes it).
+A batch that was sent deletes the file, so the next one needs a new approval. A dry run needs none. Until then a session
+writes en / uk / ru itself. `node tools/spend.js` shows what each tool spent, day by day.
+
 `tools/translate-android.js` translates `res/values/strings.xml` into as many languages as you name, and writes
 `res/values-<qualifier>/strings.xml` for each. Ask the session ("translate this app's strings into uk, de, pl with a
 proofreading pass"), or run it yourself in an ordinary terminal from the mod's folder:
