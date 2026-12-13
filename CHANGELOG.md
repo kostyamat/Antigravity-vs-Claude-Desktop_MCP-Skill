@@ -8,6 +8,12 @@ never overwritten.
 
 ---
 
+## v3.1.1 — 2026-12-13
+
+**No tool wakes a session on its own; only the owner or a lead does.** The courier no longer asks anybody to ring a session that cannot hear the board. It tells the lead you ticked in that session's room, in one line: which session, how many unread, the oldest number; the board page marks it. Only for your Wake is the lead asked to ring it once. `post_message` no longer tells the sender to ring such a window.
+
+**An Antigravity helper is woken by its own sessions.** A sleeping Antigravity conversation is woken by any window of the project it helps, by you naming it, or by your Wake or a room lead's word. Other sessions no longer wake it by naming its id. A conversation at work still gets all its own mail.
+
 ## v3.1.0 — 2026-12-13
 
 **Who receives a message is decided once.** One rule (`delivery.js`) decides the recipients when a message is posted and stores them with it; the mailbox, P0, the wake-up hooks, the Antigravity waker and the watchman only read that list. Before, six places each had their own idea of "mine", and answers in a room, done notes and Square posts were lost between them. A message to a project goes to the one window that leads it (the ticked lead, else the one active last). A note to a whole room reaches the others only when the owner, the room's lead or the helper's own room speaks, or when it is a question, a blocked note or a P0. The Square reaches working windows only from the owner or the supervisor. A P0 that has been answered stops being pending.
