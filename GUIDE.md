@@ -77,6 +77,14 @@ line does not come, something is wrong. Ask again in the same room rather than s
   left unanswered, and writes a project that was asleep a summary of what it missed. It uses one Antigravity
   conversation on a fast model. Hover over the line to see what its last round found.
 
+## Useful tools: offered, never installed
+
+The bridge installs nothing into your projects. When a session starts in a project that lacks a tool worth having,
+the start brief tells the agent to ask you once. Say yes and it sets the tool up and uses it; say no and your answer
+is written to the project's `.agents/tool-offers.json`, and the question never comes back. The first such tool is
+JUnit for Android projects: the pure logic under unit tests, run before every hand-over. In a project that already
+has it, the agent is reminded to run them.
+
 ## Linking a second machine
 
 If you work on a laptop while a desktop handles builds around the clock, link their boards so agents can talk across the network. Each machine keeps its own board and database.
