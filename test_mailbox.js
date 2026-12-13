@@ -12,12 +12,12 @@ const SIBLING = 'local_win-b';          // another window of the same project
 const LINE = 'c:/proj';
 const LEAD = 'local_lead-x';            // the member the owner ticked in a room WIN is in
 
-function board(messages, cursors) {
+function board(messages, cursors, leads) {
   const db = {
     resolveSessionAliases: (sid, opts) => sid !== WIN ? new Set([sid])
       : (opts && opts.lines === false) ? new Set([sid]) : new Set([sid, SIBLING, LINE]),
     getCursor: () => 0,
-    leadsOver: () => [{ room: 'pair-room', card: LEAD, agent: 'Claude' }],
+    leadsOver: () => leads || [{ room: 'pair-room', card: LEAD, agent: 'Claude' }],
     readAllMessages: ({ since } = {}) => messages.filter(m => m.id > (since || 0)),
     getMessageById: n => messages.find(m => m.id === n) || null,
     getDb: () => ({ prepare: () => ({ get: (...keys) => {
@@ -72,6 +72,17 @@ assert.ok(!urgent(msg(Object.assign({ priority: 'P0', room: '', toSession: 'loca
 assert.ok(!board([msg(Object.assign({ priority: 'P0', room: '' }, OWNER))]).open('Claude', WIN, WIN).wakesDormant(msg(Object.assign({ priority: 'P0', room: '' }, OWNER))), 'it never wakes a sleeping one: only his Wake does');
 assert.ok(!urgent(msg(Object.assign({ room: 'foreign-room' }, OWNER))), 'the owner in a room it is not in');
 assert.ok(!urgent(msg({ priority: 'P0', room: 'foreign-room' })), 'a P0 in a room it is not in');
+
+// Eight lines in one folder (CoD StatusBar, 13.12.2026): mail said to the project or to a room is the window's that leads, not every
+// window's. Here SIBLING leads a room: what is said to the project, or to a room, is its mail; this window keeps only what names it.
+{
+  const sib = [{ room: 'pair-room', card: SIBLING, agent: 'Claude' }];
+  const mine = m => board([m], {}, sib).urgentFor('Claude', WIN, WIN, 0).length === 1;
+  assert.ok(!mine(msg({ to: 'Claude', toSession: LINE })), 'sent to the project: the leading window answers, not this one');
+  assert.ok(!mine(msg({ status: 'question' })), 'a question to the room: the same');
+  assert.ok(mine(msg({ to: 'Claude', toSession: WIN })), 'named by its own id: still this window');
+  // (the leading window receiving it is checked on the real board: the fake resolves a line only for WIN)
+}
 
 // A reply addressed to somebody else, in a thread of its room: not its mail.
 {

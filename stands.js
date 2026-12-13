@@ -35,7 +35,8 @@ function createStands(bridgeDb, router, wake) {
     if (!holder) return { ok: false, text: 'the board does not know which window you are — pass sessionId.' };
     const row = bridgeDb.readStands().find(r => r.stand === id);
     if (row && !router.same(row.holder, holder) && ageHours(row) < STALE_HOURS) {
-      try { bridgeDb.addStandWaiter(id, router.addressOf(holder) || holder, agent); } catch (_) {}
+      // The window that asked waits, not its project: a project's address reached every window of the folder (13.12.2026).
+      try { bridgeDb.addStandWaiter(id, holder, agent); } catch (_) {}
       return { ok: false, text: `stand ${id} is taken by "${router.nameOf(row.holder)}" [${row.holder}] for ${since(row)}` +
         (row.note ? ` — ${row.note}` : '') + '. You are on its waiting list: the board tells you the moment it is free (its holder says done, ' +
         'or goes idle). Nothing was booked: do not touch the stand meanwhile.' };

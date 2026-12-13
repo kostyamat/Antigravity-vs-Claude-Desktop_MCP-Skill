@@ -96,6 +96,8 @@ function toWake(list, box, win, idleMs) {
     if (box.isExact(m)) return true;
     // Another window of the project, named by its id: that one is woken, not this.
     if (/^local_|^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(m.toSession || ''))) return false;
+    // Said to the project or a room: the window that leads it answers (mailbox.js owners); only when none leads, the newest.
+    if (box.owners && box.owners(m)) return box.ownedHere(m);
     return newestOfLine() === win;
   });
 }

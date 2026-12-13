@@ -84,7 +84,9 @@ function createMailbox(bridgeDb, router) {
     let leadSets = null;
     const leadsNow = () => {
       if (leadSets) return leadSets;
-      leadSets = { any: new Set(), byRoom: new Map() };
+      // byRoom / any: every name the lead answers to, its project included (whose word counts); exactByRoom / exactAny: the lead's
+      // own window only, never its siblings in the same folder (which window answers shared mail: owners below).
+      leadSets = { any: new Set(), byRoom: new Map(), exactAny: new Set(), exactByRoom: new Map() };
       try {
         for (const l of bridgeDb.leadsOver([...myLine, ...cards])) {
           const set = leadSets.byRoom.get(l.room) || new Set();
@@ -93,6 +95,12 @@ function createMailbox(bridgeDb, router) {
             set.add(k); leadSets.any.add(k);
           }
           leadSets.byRoom.set(l.room, set);
+          const exact = leadSets.exactByRoom.get(l.room) || new Set();
+          for (const a of [l.card, ...bridgeDb.resolveSessionAliases(l.card, { agent: l.agent || '', lines: false })]) {
+            const k = String(a).trim().toLowerCase();
+            exact.add(k); leadSets.exactAny.add(k);
+          }
+          leadSets.exactByRoom.set(l.room, exact);
         }
       } catch (_) {}
       return leadSets;
@@ -118,8 +126,28 @@ function createMailbox(bridgeDb, router) {
       if (m.to && m.to !== 'all' && m.to !== reader) return false;
       return isHuman(m.fromSession) || /^supervisor\//.test(String(m.fromSession || ''));
     };
+    // Mail said to the project or to a room is ONE window's to answer, not every window's of that folder (CoD StatusBar, 13.12.2026:
+    // eight lines share D:\HeadUnitRomBuilder, and every one of them was held at Stop and prompted for the lead's mail, for
+    // qf001's room notices and for stand answers meant for others). The window that answers: of this project's windows, the one
+    // the owner ticked as lead of the message's room, else one that leads any room. When none of them leads, null: the hook's
+    // old rule decides (the window of the line that signed last), and the count stays as it was.
+    const lineWindows = [...myLine].map(x => String(x).trim().toLowerCase()).filter(x => /^local_|^[0-9a-f]{8}-[0-9a-f]{4}-/.test(x));
+    const owners = m => {
+      if (lineWindows.length < 2) return null;
+      const leads = leadsNow();
+      const pick = set => set ? lineWindows.filter(w => set.has(w)) : [];
+      const inRoom = m.room ? pick(leads.exactByRoom.get(String(m.room))) : [];
+      const any = inRoom.length ? inRoom : pick(leads.exactAny);
+      return any.length ? any : null;
+    };
+    // Is this shared mail (to the project or to a room) this window's to answer.
+    const ownedHere = m => {
+      if (isExact(m)) return true;
+      const who = owners(m);
+      return !who || [...lowerWindow].some(w => who.includes(w));
+    };
     // This window's mail: what a plain get_messages returns and what the brief counts.
-    const isMail = m => isDirect(m) || isRoomMail(m) || isSquareCall(m);
+    const isMail = m => ((isDirect(m) || isRoomMail(m)) && ownedHere(m)) || isSquareCall(m);
 
     // Worth interrupting a session AT WORK for: its mail, and of that never a receipt, an fyi, an agent's
     // "working" ("I took the task" needs no reaction: owner, 11.11.2026) or mail older than a day.
@@ -127,6 +155,7 @@ function createMailbox(bridgeDb, router) {
       if (isMyOwn(m) || m.status === 'ack' || m.priority === 'fyi') return false;
       if (Date.now() - new Date(m.ts).getTime() > URGENT_HOURS * 3600e3) return false;
       if (isSquareCall(m)) return true;
+      if (!ownedHere(m)) return false;
       // The supervisor never pokes a session: of all it writes, only the quota stop to the lead of a line interrupts
       // (and the owner's call to everyone, above, when he has it sent).
       if (/^supervisor\//.test(String(m.fromSession || '')) && m.topic !== 'quota') return false;
@@ -141,7 +170,7 @@ function createMailbox(bridgeDb, router) {
       return isDirect(m) && leadsNow().any.has(sender(m));
     };
 
-    return { myLine, myWindow, cards, cursor, isForMe, isMyOwn, isDirect, isExact, isRoomMail, isSquareCall, isMail, isUrgent, wakesDormant };
+    return { myLine, myWindow, cards, cursor, isForMe, isMyOwn, isDirect, isExact, isRoomMail, isSquareCall, isMail, isUrgent, wakesDormant, owners, ownedHere };
   }
 
   // Unread and urgent for this window, oldest first. `after` overrides the read
