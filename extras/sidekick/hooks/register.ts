@@ -41,6 +41,7 @@ export const register: Register = on => {
           files: { type: 'array', items: { type: 'string' } },
           question: { type: 'string' },
           model: { type: 'string', description: 'haiku (default) or sonnet.' },
+          why: { type: 'string', description: 'With a model other than haiku: one sentence on why Haiku falls short for this question. Refused without it.' },
           maxChars: { type: 'number', description: 'Total characters sent, default 400000.' },
           logcat: { type: 'boolean', description: 'One logcat file: digest it first, then ask over the digest and the lines it is about.' },
           focus: { type: 'string', description: 'logcat: a regex of the tags, packages or words the question is about (a package keeps its pids\' lines too). Default: the package names and `quoted` words of the question.' },

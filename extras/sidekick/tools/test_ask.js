@@ -29,17 +29,22 @@ fs.writeFileSync(photo, Buffer.from([0xff, 0xd8, 0xff, 0, 9]));
     // Text only: one string, as before.
     const t = await ask([log], 'what failed?', 'haiku', 400000, api);
     assert.strictEqual(t.text, 'the answer');
-    assert.strictEqual(typeof sent[0].body.messages[0].content, 'string');
-    assert.match(sent[0].body.messages[0].content, /=== FILE .*run\.log ===\nline one\nline two\n\n\n=== QUESTION ===\nwhat failed\?$/);
+    // the files as one cached block, the question after it (13.12.2026: the same canon pages were re-sent dozens of times)
+    const c0 = sent[0].body.messages[0].content;
+    assert.ok(Array.isArray(c0) && c0.length === 2);
+    assert.deepStrictEqual(c0[0].cache_control, { type: 'ephemeral' });
+    assert.match(c0[0].text, /=== FILE .*run\.log ===\nline one\nline two\n/);
+    assert.strictEqual(c0[1].text, '=== QUESTION ===\nwhat failed?');
     assert.strictEqual(sent[0].key, 'sk-ant-test-0000');
 
     // Pictures: each goes as a picture with its own type, before the text; a text file beside them is still read as text.
     await ask([shot, log, photo], 'is the button on the right?', undefined, undefined, api);
     const c = sent[1].body.messages[0].content;
-    assert.deepStrictEqual(c.map(x => x.type), ['image', 'image', 'text']);
+    assert.deepStrictEqual(c.map(x => x.type), ['image', 'image', 'text', 'text']);
     assert.deepStrictEqual(c.slice(0, 2).map(x => [x.source.type, x.source.media_type]), [['base64', 'image/png'], ['base64', 'image/jpeg']]);
     assert.strictEqual(Buffer.from(c[0].source.data, 'base64').length, 8);
-    assert.match(c[2].text, /=== FILE .*run\.log ===[\s\S]*=== PICTURES \(in this order\) ===\n1\. .*Screen One\.PNG\n2\. .*unit\.jpeg\n\n=== QUESTION ===\nis the button on the right\?$/);
+    assert.match(c[2].text, /=== FILE .*run\.log ===[\s\S]*=== PICTURES \(in this order\) ===\n1\. .*Screen One\.PNG\n2\. .*unit\.jpeg$/);
+    assert.strictEqual(c[3].text, '=== QUESTION ===\nis the button on the right?');
     assert.match(sent[1].body.system, /For a picture: answer from what is visible/);
     assert.match(sent[1].body.model, /haiku/);
 

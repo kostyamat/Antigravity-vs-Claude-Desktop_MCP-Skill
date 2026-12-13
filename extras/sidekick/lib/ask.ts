@@ -5,7 +5,7 @@ import { toolFile } from './paths'
 // tools/ask.js and tools/translate.js as tools of every session, so that digests, log reads, CSV captures and translations are done by a cheap
 // model on the person's API credits instead of the session's own subscription quota.
 
-export type AskArgs = { files?: string[]; question?: string; model?: string; maxChars?: number; logcat?: boolean; focus?: string }
+export type AskArgs = { files?: string[]; question?: string; model?: string; why?: string; maxChars?: number; logcat?: boolean; focus?: string }
 
 // What a logcat question is about: `focus` if given, else the package names and the quoted or `ticked` words in the question.
 // The digest alone names only the loudest tags, so a question about one app got nothing of it (13.12, BitPerfect over a 12 MB boot log).
@@ -25,7 +25,7 @@ export const ASK_DESCRIPTION =
   'attached image (do not look at a picture yourself when a question about it is enough). files: absolute paths (text, or png / jpg / webp / gif up ' +
   'to 3.7 MB); question: what you need, ' +
   'precise. logcat: true digests a logcat first (tools/logdigest.js) and asks over the digest plus the lines it is about: focus (a regex of tags, ' +
-  'packages or words; a package also keeps every line of its pids), else the package names and `quoted` words of the question. model: haiku (default) or sonnet for harder ' +
+  'packages or words; a package also keeps every line of its pids), else the package names and `quoted` words of the question. model: haiku (default) or sonnet (only with why) for harder ' +
   'reasoning. Returns only the answer with quoted lines and the cost. Nothing else leaves the machine.'
 
 export const TRANSLATE_DESCRIPTION =
@@ -48,6 +48,10 @@ export async function runAsk($: EngineInterface, a: AskArgs): Promise<{ result: 
   const files = (a.files ?? []).map(String).filter(Boolean)
   const q = String(a.question ?? '').trim()
   if (!files.length || !q) return { deny: 'ask: give files (absolute paths) and a question' }
+  // Haiku by default; a dearer model only with a written reason (owner, 13.12.2026: 105 Sonnet asks in a day, 16 USD, most on work Haiku
+  // does): the reason is a sentence on why Haiku falls short for THIS question.
+  if (a.model && !/haiku/i.test(String(a.model)) && String(a.why || '').trim().length < 20)
+    return { deny: `ask: model "${a.model}" costs 20 times Haiku. Ask on Haiku (leave model out), or give why: one sentence on why Haiku falls short for this question (e.g. Haiku already answered it wrongly).` }
   if (a.logcat) {
     if (files.length !== 1) return { deny: 'ask: logcat mode takes exactly one file' }
     const argv = ['node', toolFile($, 'logdigest.js'), files[0], '--ask', q]

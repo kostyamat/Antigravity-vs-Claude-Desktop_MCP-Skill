@@ -54,7 +54,10 @@ async function ask(files, question, model, maxChars, fetchImpl) {
   const parts = texts.map(f => `=== FILE ${f} ===\n${readText(f, share)}`);
   if (pictures.length) parts.push('=== PICTURES (in this order) ===\n' + pictures.map((f, i) => `${i + 1}. ${f}`).join('\n'));
   const body = parts.join('\n\n') + `\n\n=== QUESTION ===\n${question}`;
-  const content = pictures.length ? pictures.map(readImage).concat([{ type: 'text', text: body }]) : body;
+  // The files as one block marked for the cache, the question after it (owner, 13.12.2026: the same canon pages were sent dozens of times
+  // in an hour): asked again over the same files within minutes, they are billed at a tenth.
+  const filesBlock = { type: 'text', text: parts.join('\n\n') || '(no text files)', cache_control: { type: 'ephemeral' } };
+  const content = (pictures.length ? pictures.map(readImage) : []).concat([filesBlock, { type: 'text', text: `=== QUESTION ===\n${question}` }]);
   const estIn = Math.ceil(body.length / 3.5) + pictures.length * IMAGE_TOKENS;
   const est = prices.cost(model, estIn, 2000, false);
   spend.guard(est);
@@ -73,7 +76,8 @@ async function ask(files, question, model, maxChars, fetchImpl) {
   const out = await res.json();
   if (!res.ok) throw new Error(`API ${res.status}: ${JSON.stringify(out).slice(0, 300)}`);
   const u = out.usage;
-  const cost = prices.cost(model, u.input_tokens, u.output_tokens, false);
+  const billedIn = (u.input_tokens || 0) + 1.25 * (u.cache_creation_input_tokens || 0) + 0.1 * (u.cache_read_input_tokens || 0);
+  const cost = prices.cost(model, billedIn, u.output_tokens, false);
   spend.record('ask', model, cost, question);
   const text = out.content.filter(c => c.type === 'text').map(c => c.text).join('');
   if (!text) throw new Error(`no text in the answer (stop_reason ${out.stop_reason}, ${u.output_tokens} out tokens, ${cost.toFixed(4)} USD spent): raise ASK_MAX_TOKENS or set ASK_THINKING=off`);

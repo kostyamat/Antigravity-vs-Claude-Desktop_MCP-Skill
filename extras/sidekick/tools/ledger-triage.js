@@ -4,7 +4,9 @@
 // closed. Nobody closes in bulk without evidence, so every verdict names the ledger entry that proves it, and only an entry the model was
 // shown for that item counts (ledger-tidy.js --verdicts checks that before it closes anything).
 //
-//   node tools/ledger-triage.js --ledger FILE --out VERDICTS.jsonl [--model sonnet] [--batch 60] [--go]
+//   node tools/ledger-triage.js --ledger FILE --out VERDICTS.jsonl [--model haiku|sonnet] [--batch 60] [--direct] [--go]
+// Haiku in ONE Message Batch by default (owner, 13.12.2026: a night run on Sonnet at full price cost 14.75 USD): half the price, the
+// system text cached; --direct sends the requests one by one at full price, --model sonnet only when Haiku's verdicts fall short.
 //   node tools/ledger-triage.js --ledger FILE --out STALE.jsonl --mode stale --context PLAN.md [--context SLICE.md] [--go]
 //
 // --mode stale (second pass, for what the first left open): each open item is judged against the project's CURRENT state, the files given
@@ -117,7 +119,8 @@ async function main() {
   const opt = n => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
   const file = opt('--ledger'), outFile = opt('--out');
   if (!file || !outFile) { console.log('usage: node tools/ledger-triage.js --ledger FILE --out VERDICTS.jsonl [--model sonnet] [--batch 60] [--go]'); process.exit(2); }
-  const model = prices.resolve(opt('--model') || 'sonnet');
+  const model = prices.resolve(opt('--model') || 'haiku');
+  const direct = process.argv.includes('--direct');
   const stale = opt('--mode') === 'stale';
   const ctxFiles = process.argv.flatMap((a, i) => (a === '--context' ? [process.argv[i + 1]] : []));
   if (stale && !ctxFiles.length) throw new Error('--mode stale needs --context FILE (the plan, the slice)');
@@ -131,8 +134,8 @@ async function main() {
   const users = batches.map(b => b.map(({ item, cands }) => stale ? `ITEM ${show(item, 420)}` :
     `ITEM ${show(item, 420)}${item.quote ? ` (owner: «${cut(item.quote, 160)}»)` : ''}\n` +
     (cands.length ? cands.map(c => `  - ${show(c, 300)}`).join('\n') : '  (no candidates)')).join('\n\n'));
-  const est = users.reduce((s, u) => s + prices.cost(model, Math.ceil((system.length + u.length) / 3.5), 3000, false), 0);
-  console.log(`${all.length} open work items to judge (${done.size} already in ${outFile}), ${batches.length} requests to ${model}, about $${est.toFixed(2)}`);
+  const est = users.reduce((s, u) => s + prices.cost(model, Math.ceil((system.length + u.length) / 3.5), 3000, !direct), 0);
+  console.log(`${all.length} open work items to judge (${done.size} already in ${outFile}), ${batches.length} requests to ${model}${direct ? '' : ' as one batch'}, about $${est.toFixed(2)}`);
   if (!process.argv.includes('--go')) return;
   spend.guard(est);
   const keyFile = process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt');
@@ -141,6 +144,25 @@ async function main() {
   if (!/^sk-ant-/.test(key)) throw new Error(`no API key in ${keyFile}`);
   let next = 0, failed = 0;
   const tally = {};
+  const take = (i, text) => {
+    const got = parse(text, batches[i]);
+    fs.appendFileSync(outFile, got.map(v => JSON.stringify(v)).join('\n') + (got.length ? '\n' : ''));
+    for (const v of got) tally[v.v] = (tally[v.v] || 0) + 1;
+    if (got.length < batches[i].length) failed += batches[i].length - got.length;
+  };
+  if (!direct) {
+    const reqs = users.map((u, i) => ({ custom_id: 'b' + i, params: { model, max_tokens: 8000,
+      system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: u }] } }));
+    const got = await require('./messages-batch').run(reqs, { key, tool: 'ledger-triage', waitMin: Number(opt('--wait-min')) || 120 });
+    if (!got) throw new Error('the batch did not end in time and was cancelled: run again, or with --direct');
+    for (let i = 0; i < batches.length; i++) {
+      const r = got.get('b' + i);
+      if (!r || !r.text) { failed += batches[i].length; continue; }
+      take(i, r.text);
+    }
+    console.log(`verdicts ${JSON.stringify(tally)}; not judged ${failed} (run again to retry them)`);
+    return;
+  }
   const worker = async () => {
     while (next < batches.length) {
       const i = next++;
