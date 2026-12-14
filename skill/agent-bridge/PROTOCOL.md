@@ -33,6 +33,11 @@ them to every call, and a call that breaks one is refused with what to pass inst
 7. **A Claude session is woken for its mail, never cut into.** A background hook wakes it when
    something arrives, as a new turn after the one in progress has ended; no hook holds a turn for
    the board (owner, 07.12.2026).
+8. **No tool wakes a session on its own; only the owner's or a lead's command does** (owner,
+   13.12.2026). A session at work gets its own mail. A sleeping one is woken only by the owner's Wake,
+   the direct word of a lead of its room, and, for an Antigravity helper, a word from any window of the
+   project it helps. The courier only reports a deaf window's unread mail to its lead; nobody rings a
+   window as a routine.
 
 ---
 

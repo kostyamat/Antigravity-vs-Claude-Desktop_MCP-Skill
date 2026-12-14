@@ -132,6 +132,16 @@ it), who receives it, and stores the list in `messages.recipients`. `mailbox.js`
 places decided it at read time and disagreed. `post_message` refuses a post that would reach nobody, saying what to do.
 The specification and every past regression are `test_mailbox.js`, on a real board in a temporary folder.
 
+### Waking: only on a command
+
+Owner, 13.12.2026: no tool wakes a session on its own, only the owner's or a lead's command. A session at work
+(`activeWindowMinutes`) gets its own mail. A sleeping Claude window is woken by `bridge-hook.js` only for the owner's
+Wake or a room lead's direct word (`mailbox.js wakesDormant`). A sleeping Antigravity conversation is woken by
+`wake-antigravity.js targets` only for the owner's word to it by id, a word from any window of the project it helps,
+or the same Wake / lead's word. `courier.js` starts nothing and asks nobody to ring: it reports a deaf window's unread
+mail to the lead ticked in its room, and asks that lead to ring only for the owner's Wake. Tests: `test_courier.js`,
+`test_wake_targets.js`.
+
 ## 4. The database
 
 | table | what it holds |
