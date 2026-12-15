@@ -5,7 +5,7 @@ import { ASK_DESCRIPTION, TRANSLATE_DESCRIPTION, runAsk, runTranslate } from '..
 import type { AskArgs, TranslateArgs } from '../lib/ask'
 import { afterCompactBlock, beforeCompact } from '../lib/guard'
 import { deferList, heldBy, holdList, isDeferredByList, noteHead, noteSeen } from '../lib/hold'
-import { focusSection } from '../lib/focus'
+import { focusSection, nowSection } from '../lib/focus'
 import { toolName } from '../lib/paths'
 import { noteBoard, noteBoardReply, noteIncoming, noteReply, waitsOn } from '../lib/waits'
 
@@ -95,7 +95,9 @@ export const register: Register = on => {
     if ((kind === 'peer' || kind === 'peer-send-message') && (await waitsOn($).catch(() => false))) await noteIncoming($, String((e as { text?: string }).text ?? '')).catch(() => undefined)
     const after = await afterCompactBlock($).catch(() => undefined)
     const block = await ledgerMatches($, String((e as { text?: string }).text ?? ''))
-    const add = [after, block].filter(Boolean) as string[]
+    // Who waits on this session and the owner's open orders of today, with every prompt (lib/focus.ts nowBlock, owner 15.12).
+    const now = await nowSection($).catch(() => '')
+    const add = [now, after, block].filter(Boolean) as string[]
 
     return add.length ? next({ ...e, context: [...((e as { context?: string[] }).context ?? []), ...add] } as typeof e) : next(e)
   }).catch(($, e, next) => next(e))

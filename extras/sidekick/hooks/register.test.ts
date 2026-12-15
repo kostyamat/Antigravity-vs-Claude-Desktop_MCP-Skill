@@ -4,6 +4,7 @@ import { accept, brief, find, months, nextId, ownerQueue, ownSteps, reject, sect
 import type { Candidate, Entry } from '../lib/ledger'
 import { DEFAULT_DEFER, isDeferredByList } from '../lib/hold'
 import { homeFrom } from '../lib/paths'
+import { nowBlock } from '../lib/focus'
 import { atMs, boardNotes, isEcho, msgKey, parseSender, waitEntry, waitsBlock, waitsOf } from '../lib/waits'
 
 // A refusal served at tool.run reaches the caller as the tool's error; an answer, as its result.
@@ -232,4 +233,30 @@ test('waits: board question and blocked notes are found, info notes are not', ()
   const notes = boardNotes(board)
   expect(notes.map(n => [n.n, n.status, n.from])).toEqual([[17125, 'question', 'wDSP'], [17127, 'blocked', 'Translator']])
   expect(notes[0]!.body).toContain('May I take 198')
+})
+
+test('waits: a READY hand-over on the board is a wait for the install; a plain info is not', () => {
+  const board = [
+    '• #18237 🆕  Claude (session local_u)  → Claude (session d:/p)   just now',
+    'cod.ui 0.8.9 READY (G57). Module C:\\x.zip sha256 16a8',
+    'ℹ️ #18238 Claude (session local_v)  → Claude (session d:/p)   just now',
+    '   [info · topic: x]',
+    'Pushed, nothing ready yet.',
+  ].join('\n')
+  const notes = boardNotes(board)
+  expect(notes.map(n => [n.n, n.status])).toEqual([[18237, 'ready']])
+  expect(notes[0]!.body).toContain('0.8.9 READY')
+})
+
+test('focus: the NOW block holds the waits and the owner\'s open orders of the last 18 h only', () => {
+  const now = atMs('2026-12-15 21:00 CET')
+  const mk = (id: number, at: string, extra: Partial<Entry> = {}): Entry => ({ id, at, kind: 'todo', status: 'open', text: `order ${id}`, keys: [], ...extra }) as Entry
+  const list = [mk(1, '2026-12-13 10:00 CET'), mk(2, '2026-12-15 20:00 CET'), mk(3, '2026-12-15 20:30 CET', { status: 'done' } as Partial<Entry>),
+    mk(4, '2026-12-15 20:40 CET', { kind: 'ask', keys: ['wait', 'from:local_x'], text: 'repair waits: install w154' } as Partial<Entry>)]
+  const b = nowBlock(list, now, true)
+  expect(b).toContain('LINES WAITING ON YOU (1)')
+  expect(b).toContain('#2 order 2')
+  expect(b).not.toContain('#1 order 1')
+  expect(b).not.toContain('#3 order 3')
+  expect(nowBlock([mk(1, '2026-12-13 10:00 CET')], now, true)).toBe('')
 })

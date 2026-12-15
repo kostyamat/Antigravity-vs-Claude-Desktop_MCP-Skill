@@ -17,7 +17,7 @@ export const FLAG = 'WAITS'
 export type Sender = { id: string; name: string }
 export type Verdict = { waits: boolean; what: string }
 export type Close = { id: number; how: string }
-export type BoardNote = { n: number; status: 'question' | 'blocked'; from: string; body: string }
+export type BoardNote = { n: number; status: 'question' | 'blocked' | 'ready'; from: string; body: string }
 
 // ── pure parts ──────────────────────────────────────────────────────────────────────────────
 
@@ -72,16 +72,20 @@ export function waitsBlock(list: readonly Entry[], nowMs: number): string {
     ...(rows.length > 8 ? [`… and ${rows.length - 8} more: ledger_find q=wait kind=ask status=open`] : [])].join('\n')
 }
 
-// Board notes that may be a wait: get_messages blocks with status question or blocked (the header line, then the [status · …] line, then the body).
+// Board notes that may be a wait: get_messages blocks with status question or blocked (the header line, then the [status · …] line, then the body),
+// and a READY hand-over of any status (rule teamwork, owner 15.12: "the lead just gets the READY and installs it"): the line waits for its install.
 export function boardNotes(text: string): BoardNote[] {
   const out: BoardNote[] = []
   const blocks = String(text).split(/\n(?=\S*\s*#\d+ )/)
   for (const b of blocks) {
     const head = b.match(/#(\d+)\s+(?:🆕\s+)?(.+?)\s+\(session [^)]*\)\s+→/u)
     const st = b.match(/\[(question|blocked)\b/)
-    if (!head || !st) continue
-    const body = b.split('\n').slice(2).join('\n').trim()
-    out.push({ n: Number(head[1]), status: st[1] as BoardNote['status'], from: head[2]!.replace(/^[^\p{L}]+/u, '').trim(), body })
+    if (!head) continue
+    const rest = b.split('\n').slice(1)
+    const body = (st ? rest.slice(1) : rest).join('\n').trim()
+    const ready = !st && /(^|\s)READY\b/.test(body.slice(0, 200))
+    if (!st && !ready) continue
+    out.push({ n: Number(head[1]), status: (st ? st[1] : 'ready') as BoardNote['status'], from: head[2]!.replace(/^[^\p{L}]+/u, '').trim(), body })
   }
 
   return out
