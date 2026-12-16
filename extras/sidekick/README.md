@@ -174,7 +174,9 @@ node tools/test_waits.js
 
 **Only with the lead's approval, in one batch.** `--go` (and the `translate` tool with `android: true`) refuses unless the
 app's repository holds `.agents/TRANSLATE_APPROVED` (the versionName and the lead's ledger id; only the lead writes it).
-A batch that was sent deletes the file, so the next one needs a new approval. A dry run needs none. Until then a session
+One approval covers every string file of the app (`strings.xml`, `strings_more.xml`, ...: name them all in one command), each
+file once; it lasts 12 hours from its first use and is then deleted, so the next batch needs a new approval. A dry run needs none.
+A request that was cut or answered in non-JSON is asked again directly in small parts; what still fails is listed by language. Until then a session
 writes en / uk / ru itself. `node tools/spend.js` shows what each tool spent, day by day.
 
 `tools/translate-android.js` translates `res/values/strings.xml` into as many languages as you name, and writes
