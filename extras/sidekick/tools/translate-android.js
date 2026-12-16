@@ -26,6 +26,8 @@ const API = 'https://api.anthropic.com';
 const VERSION = '2026-10-21';
 const PER_REQUEST = 50;          // strings in one request
 const MAX_TOKENS = 8192;
+const RETRY_PER_REQUEST = 10;     // strings in one request of the retry
+const RETRY_WHY = /failed or was cut|not JSON|missing in the answer/;
 const STATE_DIR = path.join(process.env.LOCALAPPDATA || os.homedir(), 'translate-batches');
 
 // ── pure parts (tested in test_translate_android.js) ────────────────────────────────────────
@@ -52,8 +54,9 @@ function wrongScript(q, text, keep) {
 }
 
 const attr = (attrs, name) => { const m = new RegExp('\\b' + name + '\\s*=\\s*"([^"]*)"').exec(attrs || ''); return m ? m[1] : ''; };
-const ITEM = /<item\b([^>]*)>([\s\S]*?)<\/item>/g;
-const ELEMENT = /<(string|string-array|plurals)\b([^>]*?)>([\s\S]*?)<\/\1>/g;
+const ITEM = /<item(?=[\s>])([^>]*?)(?<!\/)>([\s\S]*?)<\/item>/g;
+// The tag name ends at a space or '>' (not at \b: '<string-array' is not '<string', 16.12.2026), and a self-closing '<string .../>' is no element.
+const ELEMENT = /<(string|string-array|plurals)(?=[\s>])([^>]*?)(?<!\/)>([\s\S]*?)<\/\1>/g;
 const translatableText = t => { const s = t.trim(); return Boolean(s) && !/^@[\w.:]*\w+\/[\w.]+$/.test(s) && !/^\?[\w.:/]+$/.test(s); };
 
 // The translatable units of a strings.xml: { key, text } for a string and each item of an array, { key, plural: { quantity: text } }.
@@ -247,6 +250,34 @@ async function fetchBatch(job, call) {
   return answers;
 }
 
+// The units whose request was cut, failed or answered in non-JSON, asked once more: directly (they are few), RETRY_PER_REQUEST at a
+// time, so a long answer is not cut again. Before 16.12.2026 they silently stayed English (NetworkBurst: kn/lo/or/pa, 37 fr keys).
+async function retry(job, units, call, log) {
+  const again = {};
+  job.refused = job.refused.filter(r => { if (!RETRY_WHY.test(r.why)) return true; (again[r.q] = again[r.q] || new Set()).add(r.key); return false; });
+  const keep = KEEP.concat((job.glossary && job.glossary.keep) || []);
+  let n = 0;
+  for (const q of Object.keys(again)) {
+    const mine = units.filter(u => again[q].has(u.key));
+    for (let i = 0; i < mine.length; i += RETRY_PER_REQUEST) {
+      const part = mine.slice(i, i + RETRY_PER_REQUEST);
+      const r = requests(part, [q], job.glossary, job.model, null)[0];
+      let answer;
+      try {
+        const msg = JSON.parse(await call('POST', '/v1/messages', r.params));
+        job.rtin = (job.rtin || 0) + msg.usage.input_tokens; job.rtout = (job.rtout || 0) + msg.usage.output_tokens;
+        if (msg.stop_reason !== 'max_tokens') answer = answerOf(msg);
+      } catch (_) {}
+      const res = accept(part, answer, q, keep);
+      job.done[q] = Object.assign(job.done[q] || {}, res.taken);
+      n += Object.keys(res.taken).length;
+      for (const x of res.refused) job.refused.push({ q, key: x.key, why: (answer === undefined ? 'the request failed or was cut' : x.why) + ' (asked twice)' });
+    }
+  }
+  const total = Object.values(again).reduce((a, k) => a + k.size, 0);
+  if (total) log(`${total} translation(s) whose request was cut or not JSON were asked again: ${n} came through.`);
+}
+
 // Take a pass's answers into job.done ({ q: map }) and job.refused.
 function take(job, units, answers, proof) {
   const translated = proof ? job.done : null;
@@ -274,8 +305,9 @@ function write(job, log) {
     log(`written ${file}: ${Object.keys(map).length} string(s)` + (job.kept[q] ? `, ${Object.keys(job.kept[q]).length} of them kept as they were` : ''));
   }
   const bad = job.refused;
-  if (bad.length) log(`${bad.length} translation(s) NOT written (left to the default language):\n` + bad.slice(0, 40).map(b => `  ${b.q} ${b.key}: ${b.why}`).join('\n') + (bad.length > 40 ? '\n  ...' : ''));
-  const usd = prices.cost(job.model, job.tin, job.tout, !job.direct);
+  const perLang = Object.entries(bad.reduce((a, b) => (a[b.q] = (a[b.q] || 0) + 1, a), {})).map(([q, n]) => `${q} ${n}`).join(', ');
+  if (bad.length) log(`${bad.length} translation(s) NOT written (left to the default language; by language: ${perLang}):\n` + bad.slice(0, 40).map(b => `  ${b.q} ${b.key}: ${b.why}`).join('\n') + (bad.length > 40 ? '\n  ...' : ''));
+  const usd = prices.cost(job.model, job.tin, job.tout, !job.direct) + prices.cost(job.model, job.rtin || 0, job.rtout || 0, false);
   log(`used ${job.tin} in / ${job.tout} out tokens: ${usd.toFixed(4)} USD at the ${job.direct ? 'direct' : 'batch'} price` + (job.proof ? `; the proofreader changed ${job.changed} string(s)` : ''));
   spend.record('translate-android', job.model, usd, job.id);
 }
@@ -307,6 +339,7 @@ async function advance(job, deps) {
         job.changed += view.changed;
       }
       job.answers = null; job.batch = '';
+      if (!proof && !job.retried) { job.retried = true; await retry(job, units, call, log); save(job); }
       if (!proof && job.proof) { job.stage = 'proofing'; job.answers = await pass(true); save(job); continue; }
       job.stage = 'done'; write(job, log); save(job);
       return true;
@@ -364,11 +397,25 @@ function repoOf(source) {
   }
   return null;
 }
-function approval(source) {
+const APPROVAL_HOURS = 12;
+// -> { file, text, used: [source names started under it] }, or null: no approval, or its first use is older than APPROVAL_HOURS
+// (then it is used up and deleted).
+function approval(source, now) {
   const root = repoOf(source);
   const file = root ? path.join(root, APPROVAL) : null;
   if (!file || !fs.existsSync(file)) return null;
-  return { file, text: fs.readFileSync(file, 'utf8').trim() };
+  const text = fs.readFileSync(file, 'utf8');
+  const started = [...text.matchAll(/^started (\S+) (\S+) (.+)$/gm)];
+  if (started.length && (now || Date.now()) - Date.parse(started[0][1]) > APPROVAL_HOURS * 3600e3) { fs.rmSync(file, { force: true }); return null; }
+  return { file, text: text.replace(/^started .*$/gm, '').trim(), used: started.map(m => m[3].trim()) };
+}
+// The approval records each file started under it; a file is never translated twice under one approval.
+function useApproval(ok, source, jobId, now) {
+  const name = path.relative(path.dirname(ok.file), path.resolve(source)).replace(/\\/g, '/');
+  if (ok.used.includes(name)) return false;
+  fs.appendFileSync(ok.file, `\nstarted ${new Date(now || Date.now()).toISOString()} ${jobId} ${name}\n`);
+  ok.used.push(name);
+  return true;
 }
 
 async function main() {
@@ -385,22 +432,32 @@ async function main() {
   }
   const files = a.filter((x, i) => !x.startsWith('--') && !valued.has(a[i - 1]));
   const langs = String(opt('--to', '')).split(/[,\s]+/).filter(Boolean);
-  if (files.length !== 1 || !langs.length) { console.log('usage: node tools/translate-android.js --to uk,de,pt-rBR [--proof] [--glossary FILE] [--overwrite] [--model haiku|sonnet] [--go] [--direct] [--no-wait] RES/values/strings.xml\n       node tools/translate-android.js --collect JOB [--no-wait]'); return; }
-  const { job, report } = plan({ source: files[0], langs, glossaryFile: opt('--glossary'), overwrite: flag('--overwrite'), proof: flag('--proof'), model: opt('--model'), direct: flag('--direct') });
-  console.log(`${report.units} translatable string(s), ${report.langs} language(s): ${report.strings} translation(s) to make in ${report.requests} request(s)` + (job.proof ? ', then a proofreading pass' : ''));
-  console.log(`estimated cost: ${report.batchUsd.toFixed(4)} USD as a batch, ${report.directUsd.toFixed(4)} USD direct (${job.model})`);
-  if (!report.strings) { console.log('nothing is missing: every language has every string. --overwrite translates them again.'); return; }
-  if (!flag('--go')) { console.log(`dry run: nothing was sent. Add --go to start it (${job.direct ? 'direct' : 'a batch'}).`); return; }
+  if (!files.length || !langs.length) { console.log('usage: node tools/translate-android.js --to uk,de,pt-rBR [--proof] [--glossary FILE] [--overwrite] [--model haiku|sonnet] [--go] [--direct] [--no-wait] RES/values/strings.xml [RES/values/strings_more.xml ...]\n       node tools/translate-android.js --collect JOB [--no-wait]'); return; }
+  // Every string file of one app, under one approval.
+  const roots = [...new Set(files.map(f => repoOf(f) || ''))];
+  if (roots.length > 1) throw new Error('these files belong to different apps; one app per command: ' + roots.join(', '));
+  const planned = files.map(f => plan({ source: f, langs, glossaryFile: opt('--glossary'), overwrite: flag('--overwrite'), proof: flag('--proof'), model: opt('--model'), direct: flag('--direct') }));
+  let total = 0, usdAll = 0;
+  for (const [i, { job, report }] of planned.entries()) {
+    console.log(`${path.basename(files[i])}: ${report.units} translatable string(s), ${report.langs} language(s): ${report.strings} translation(s) to make in ${report.requests} request(s)` + (job.proof ? ', then a proofreading pass' : ''));
+    total += report.strings; usdAll += job.direct ? report.directUsd : report.batchUsd;
+  }
+  console.log(`estimated cost: ${usdAll.toFixed(4)} USD (${planned[0].job.model}, ${planned[0].job.direct ? 'direct' : 'batch'})`);
+  if (!total) { console.log('nothing is missing: every language has every string. --overwrite translates them again.'); return; }
+  if (!flag('--go')) { console.log(`dry run: nothing was sent. Add --go to start it (${planned[0].job.direct ? 'direct' : 'a batch'}).`); return; }
   const ok = approval(files[0]);
   if (!ok) throw new Error(REFUSED);
-  spend.guard(job.direct ? report.directUsd : report.batchUsd);
-  job.approval = ok.text.slice(0, 200);
-  save(job);
-  console.log(`job ${job.id} started (approval: ${job.approval.replace(/\s+/g, ' ')}).`);
-  await advance(job, { wait });
-  fs.rmSync(ok.file, { force: true });            // used up: the next batch needs a new approval
-  console.log('the approval is used up: ' + ok.file + ' deleted.');
+  spend.guard(usdAll);
+  for (const [i, { job, report }] of planned.entries()) {
+    if (!report.strings) continue;
+    if (!useApproval(ok, files[i], job.id)) { console.log(`${path.basename(files[i])}: already translated under this approval; skipped (a new batch of it needs a new approval).`); continue; }
+    job.approval = ok.text.slice(0, 200);
+    save(job);
+    console.log(`job ${job.id} started for ${path.basename(files[i])} (approval: ${job.approval.replace(/\s+/g, ' ')}).`);
+    await advance(job, { wait });
+  }
+  console.log(`the approval stays for the other string files of this app for ${APPROVAL_HOURS} h from its first use; each file is translated once under it.`);
 }
 
-module.exports = { approval, repoOf, REFUSED, parse, build, tokens, refuse, refusePlural, accept, escapeValue, existing, languageName, validQualifier, requests, plan, advance, write, PROMPT, PROOF, PER_REQUEST };
+module.exports = { approval, useApproval, APPROVAL_HOURS, retry, repoOf, REFUSED, parse, build, tokens, refuse, refusePlural, accept, escapeValue, existing, languageName, validQualifier, requests, plan, advance, write, PROMPT, PROOF, PER_REQUEST };
 if (require.main === module) main().catch(e => { console.error('error: ' + e.message); process.exitCode = 1; });

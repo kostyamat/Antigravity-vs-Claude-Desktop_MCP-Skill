@@ -174,6 +174,44 @@ const XML = `<?xml version="1.0" encoding="utf-8"?>
     fs.rmSync(path.join(dir, '.agents', 'TRANSLATE_APPROVED'));
     const go = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'translate-android.js'), '--to', 'de', '--go', voice], { encoding: 'utf8' });
     assert.match(go.stdout + go.stderr, /only after its lead approves it/, '--go without approval is refused');
+    // (1) 16.12.2026, NetworkBurst: '<string-array' was taken for '<string' (\b between g and -), the element swallowed the next ones
+    // and the tags inside got backslash-escaped quotes (name=\"...\"). A self-closing <string .../> is no element either.
+    const ARR = '<resources>\n    <string name="empty" />\n    <string-array name="lines">\n        <item>One</item>\n        <item>Two</item>\n    </string-array>\n' +
+      '    <string name="after">After</string>\n    <plurals name="bands">\n        <item quantity="one">%d band</item>\n        <item quantity="other">%d bands</item>\n    </plurals>\n</resources>\n';
+    assert.deepStrictEqual(t.parse(ARR).map(u => u.key), ['lines[0]', 'lines[1]', 'after', 'bands'], 'an array is an array; a self-closing string is nothing');
+    const ident = t.accept(t.parse(ARR), JSON.stringify({ 'lines[0]': 'Eins', 'lines[1]': 'Zwei', after: 'Danach', bands: { one: '%d Band', other: '%d Bänder' } }), 'de');
+    const arrBuilt = t.build(ARR, ident.taken);
+    assert.ok(!arrBuilt.includes(String.fromCharCode(92, 34)), "no backslash-escaped quote anywhere: " + arrBuilt);
+    assert.match(arrBuilt, /<string-array name="lines">\n\s+<item>Eins<\/item>\n\s+<item>Zwei<\/item>\n\s+<\/string-array>\n\s+<string name="after">Danach<\/string>\n\s+<plurals name="bands">/);
+
+    // (2) a request that was cut or answered in non-JSON is asked again, directly and in small parts; what still fails is named.
+    const rjob = { langs: ['fr'], glossary: null, model: 'claude-haiku-5-5', done: { fr: { after: 'Après' } },
+      refused: [{ q: 'fr', key: 'lines[0]', why: 'the request failed or was cut' }, { q: 'fr', key: 'lines[1]', why: 'the answer was not JSON' },
+        { q: 'fr', key: 'bands', why: 'placeholders or tags differ: x / y' }] };
+    const asked = [];
+    const rcall = async (method, url, body) => {
+      assert.strictEqual(url, '/v1/messages', 'the retry is direct');
+      const keys = Object.keys(JSON.parse(body.messages[0].content)); asked.push(keys);
+      return JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ 'lines[0]': 'Un', 'lines[1]': 'Deux' }) }], usage: { input_tokens: 10, output_tokens: 5 }, stop_reason: 'end_turn' });
+    };
+    const rlog = [];
+    await t.retry(rjob, t.parse(ARR), rcall, s => rlog.push(s));
+    assert.deepStrictEqual(asked, [['lines[0]', 'lines[1]']], 'only the cut and non-JSON ones are asked again, not a placeholder refusal');
+    assert.deepStrictEqual(rjob.done.fr, { after: 'Après', 'lines[0]': 'Un', 'lines[1]': 'Deux' });
+    assert.deepStrictEqual(rjob.refused.map(r => r.key), ['bands'], 'the placeholder refusal stays refused');
+    assert.ok(rjob.rtin === 10 && rjob.rtout === 5, 'the retry is counted at the direct price');
+    assert.match(rlog.join('\n'), /2 translation\(s\) whose request was cut or not JSON were asked again: 2 came through/);
+
+    // (3) one approval covers every string file of the app, each once, for APPROVAL_HOURS from its first use.
+    fs.writeFileSync(path.join(dir, '.agents', 'TRANSLATE_APPROVED'), 'versionName 2.0, lead ledger #10843\n');
+    const src = path.join(res, 'values', 'strings.xml');
+    let ap = t.approval(src);
+    assert.ok(t.useApproval(ap, src, 'job-a'), 'the first file starts');
+    assert.ok(t.useApproval(t.approval(voice), voice, 'job-b'), 'a second file of the same app starts under the same approval');
+    assert.strictEqual(t.useApproval(t.approval(src), src, 'job-c'), false, 'the same file twice under one approval: refused');
+    assert.match(t.approval(src).text, /2\.0/, 'the approval is still there after two files');
+    assert.strictEqual(t.approval(src, Date.now() + (t.APPROVAL_HOURS + 1) * 3600e3), null, 'past its hours it is used up');
+    assert.ok(!fs.existsSync(path.join(dir, '.agents', 'TRANSLATE_APPROVED')), '...and deleted');
     console.log('ok translate-android');
   } finally {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
