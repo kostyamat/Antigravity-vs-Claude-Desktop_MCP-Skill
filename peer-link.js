@@ -631,7 +631,7 @@ async function handle(req, res, deps) {
       return send(200, { machine: machineName(), version: readConfig().installedVersion || '', knowsYou: peer ? peer.name : '' });
     }
     if (what === 'knock' && req.method === 'POST') {
-      return send(200, knocked(from, await readBody(req, 4000), req.headers['x-board-machine']));
+      return send(200, await knocked(from, await readBody(req, 4000), req.headers['x-board-machine']));
     }
     if (!peer) return send(403, { error: 'this machine is not linked to yours — link the two boards first (Machines on the board page)' });
     // A file sent to a window here (file-transfer.js): its own door, streamed, never read as JSON.
@@ -737,17 +737,18 @@ function unlink(name) {
 // Another board asks to be linked. A machine already linked is told so. With
 // "trust my network" on, a machine of the private network is linked at once;
 // otherwise the request waits for the owner's click on this board.
-function knocked(from, body, header) {
-  const cfg = readConfig();
+async function knocked(from, body, header) {
   const addr = plain(from);
   const port = Number(body && body.port) || 8787;
   const url = `http://${addr.includes(':') ? '[' + addr + ']' : addr}:${port}`;
-  const name = freeName(slug((body && body.machine) || header) || 'machine', url, cfg);
-  if (peers(cfg).some(p => p.url === url)) return { state: 'linked', machine: machineName(cfg) };
+  if (peers(readConfig()).some(p => p.url === url)) return { state: 'linked', machine: machineName(readConfig()) };
+  const claim = await claimName(slug((body && body.machine) || header) || 'machine', url, readConfig());
+  const cfg = readConfig();
+  const name = claim.name;
   // It knocks with the one-time pass of an invitation the owner sent (machine-invite.js): linked at once, from
   // the tailnet too, and the pass is used up. A wrong or old pass changes nothing: the knock waits like any other.
   if (body && body.invite && require('./machine-invite').takePass(cfg, body.invite)) {
-    cfg.peers = (cfg.peers || []).concat([{ name, url }]);
+    cfg.peers = withoutStale(cfg.peers, claim).concat([{ name, url }]);
     cfg.peerRequests = (cfg.peerRequests || []).filter(r => r.url !== url);
     writeConfig(cfg);
     return { state: 'linked', machine: machineName(cfg) };
@@ -755,7 +756,7 @@ function knocked(from, body, header) {
   // "Trust my network" is for the home network. A tailnet may hold devices that are not the owner's (a
   // friend given a way in): a machine knocking from it always waits for his Allow.
   if (cfg.trustNetwork === true && !isTailnet(addr) && (isPrivate(addr) || isLoopback(addr))) {
-    cfg.peers = (cfg.peers || []).concat([{ name, url }]);
+    cfg.peers = withoutStale(cfg.peers, claim).concat([{ name, url }]);
     cfg.peerRequests = (cfg.peerRequests || []).filter(r => r.url !== url);
     writeConfig(cfg);
     return { state: 'linked', machine: machineName(cfg) };
@@ -765,6 +766,22 @@ function knocked(from, body, header) {
   writeConfig(cfg);
   return { state: 'pending', machine: machineName(cfg) };
 }
+
+// The name a machine is linked under. Its own name, when that is free, or taken by an entry of the same address, or taken
+// by an entry that no longer answers as that machine (a stale address: the same machine moved to Tailscale or another
+// network). Only a second LIVE machine of that name makes this one "<name>-2". Owner 20.12.2026: artempc was linked as
+// "artempc-2" because an old LAN entry "artempc" (dead for weeks) held the name, and nothing sent to "...@artempc" went
+// anywhere for 24 days. -> { name, drop: url of the stale entry to remove, or '' }.
+async function claimName(name, url, cfg) {
+  const other = peers(cfg).find(p => p.name === name && p.url !== url);
+  if (!other) return { name, drop: '' };
+  try {
+    const h = await request(other, 'GET', '/api/peer/hello', undefined, 2500);
+    if (h.status === 200 && slug(h.json.machine || '') === name) return { name: freeName(name, url, cfg), drop: '' };
+  } catch (_) {}
+  return { name, drop: other.url };
+}
+const withoutStale = (list, c) => (list || []).filter(p => !c.drop || p.url !== c.drop);
 
 // Two machines may call themselves the same; the second gets a number.
 function freeName(name, url, cfg) {
@@ -784,7 +801,9 @@ async function linkTo(address, port, invite) {
   try { hello = await request({ url }, 'GET', '/api/peer/hello', undefined, 4000); }
   catch (e) { throw new Error(`no board answers at ${url} (${e.message})`); }
   if (hello.status !== 200 || !hello.json.machine) throw new Error(`${url} did not answer as a board`);
-  const p = link(freeName(slug(hello.json.machine), new URL(url).origin, readConfig()), url);
+  const claim = await claimName(slug(hello.json.machine), new URL(url).origin, readConfig());
+  if (claim.drop) { const c = readConfig(); c.peers = withoutStale(c.peers, claim); writeConfig(c); }
+  const p = link(claim.name, url);
   let state = 'pending';
   try {
     const k = await request(p, 'POST', '/api/peer/knock', Object.assign({ machine: machineName(), port: myPort() }, invite ? { invite: String(invite) } : {}), 5000);
@@ -798,12 +817,14 @@ async function linkTo(address, port, invite) {
   return { name: p.name, url: p.url, state, version: hello.json.version || '' };
 }
 
-function allow(url) {
+async function allow(url) {
+  const r0 = (readConfig().peerRequests || []).find(x => x.url === url);
+  if (!r0) throw new Error('no such request');
+  const claim = await claimName(slug(r0.name.replace(/-\d+$/, '')) || r0.name, url, readConfig());
   const cfg = readConfig();
-  const r = (cfg.peerRequests || []).find(x => x.url === url);
-  if (!r) throw new Error('no such request');
-  cfg.peerRequests = cfg.peerRequests.filter(x => x.url !== url);
-  cfg.peers = (cfg.peers || []).filter(p => p.url !== url).concat([{ name: freeName(r.name, url, cfg), url }]);
+  const r = (cfg.peerRequests || []).find(x => x.url === url) || r0;
+  cfg.peerRequests = (cfg.peerRequests || []).filter(x => x.url !== url);
+  cfg.peers = withoutStale(cfg.peers, claim).filter(p => p.url !== url).concat([{ name: claim.name, url }]);
   writeConfig(cfg);
   return { name: r.name, url };
 }
@@ -910,7 +931,7 @@ async function localApi(req, res) {
     const d = await readBody(req, 4000);
     if (what === 'find') return send(200, { found: await find() });
     if (what === 'link') return send(200, await linkTo(d.address || d.url, d.port));
-    if (what === 'allow') return send(200, allow(String(d.url || '')));
+    if (what === 'allow') return send(200, await allow(String(d.url || '')));
     if (what === 'refuse') { refuse(String(d.url || '')); return send(200, { ok: true }); }
     if (what === 'unlink') return send(200, { ok: unlink(String(d.name || '')) });
     if (what === 'trust') return send(200, { trust: setTrust(d.on === true) });

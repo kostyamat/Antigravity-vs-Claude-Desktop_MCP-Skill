@@ -62,19 +62,19 @@ const ok = name => { n++; console.log('ok ' + name); };
 
     // The pass at the door: a board knocking with it is linked at once, from the tailnet too, and the pass is spent.
     const knock = (from, body) => home.pl.knocked(from, body, '');
-    assert.strictEqual(knock('100.70.0.9', { machine: 'stranger', port: 8787 }).state, 'pending', 'no pass: waits for Allow');
-    assert.strictEqual(knock('100.70.0.8', { machine: 'guesser', port: 8787, invite: 'f'.repeat(32) }).state, 'pending', 'a wrong pass is no pass');
-    assert.strictEqual(knock('100.70.0.7', { machine: 'far', port: 8787, invite: inv.pass }).state, 'linked');
+    assert.strictEqual((await knock('100.70.0.9', { machine: 'stranger', port: 8787 })).state, 'pending', 'no pass: waits for Allow');
+    assert.strictEqual((await knock('100.70.0.8', { machine: 'guesser', port: 8787, invite: 'f'.repeat(32) })).state, 'pending', 'a wrong pass is no pass');
+    assert.strictEqual((await knock('100.70.0.7', { machine: 'far', port: 8787, invite: inv.pass })).state, 'linked');
     assert.deepStrictEqual(home.pl.peers().map(p => [p.name, p.url]), [['far', 'http://100.70.0.7:8787']]);
-    assert.strictEqual(knock('100.70.0.6', { machine: 'second', port: 8787, invite: inv.pass }).state, 'pending', 'a pass works once');
+    assert.strictEqual((await knock('100.70.0.6', { machine: 'second', port: 8787, invite: inv.pass })).state, 'pending', 'a pass works once');
     assert.strictEqual(home.inv.pending(home.pl).some(p => p.id === inv.pass.slice(0, 6)), false);
     // withdrawn, and expired
     assert.strictEqual(home.inv.withdraw(home.pl, local.pass.slice(0, 6)), true);
-    assert.strictEqual(knock('192.168.1.77', { machine: 'late', port: 8787, invite: local.pass }).state, 'pending', 'a withdrawn pass is dead');
+    assert.strictEqual((await knock('192.168.1.77', { machine: 'late', port: 8787, invite: local.pass })).state, 'pending', 'a withdrawn pass is dead');
     const cfg = home.pl.readConfig();
     cfg.peerInvites = [{ pass: byHand.pass, made: '2020-01-01T00:00:00Z', expires: '2020-01-02T00:00:00Z' }];
     home.pl.writeConfig(cfg);
-    assert.strictEqual(knock('192.168.1.78', { machine: 'old', port: 8787, invite: byHand.pass }).state, 'pending', 'an expired pass is dead');
+    assert.strictEqual((await knock('192.168.1.78', { machine: 'old', port: 8787, invite: byHand.pass })).state, 'pending', 'an expired pass is dead');
     ok('a knock with the pass is linked without Allow, once; a wrong, used, withdrawn or expired pass changes nothing');
 
     // The invited board: joins the tailnet when the line brings a key and it is not in one, then links, trying the addresses in turn.

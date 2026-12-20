@@ -44,9 +44,18 @@ assert.deepStrictEqual(peerLink.parseTailnet('not json'), []);
   fs.copyFileSync(path.join(__dirname, 'peer-link.js'), path.join(dir, 'peer-link.js'));
   fs.writeFileSync(path.join(dir, 'bridge_config.json'), JSON.stringify({ machineName: 'laptop', trustNetwork: true, peers: [] }));
   const copy = require(path.join(dir, 'peer-link.js'));
-  assert.strictEqual(copy.knocked('100.90.1.2', { machine: 'far', port: 8787 }).state, 'pending', 'tailnet: waits for Allow');
-  assert.strictEqual(copy.knocked('192.168.1.77', { machine: 'home', port: 8787 }).state, 'linked', 'home network: trusted');
-  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+  (async () => {
+    assert.strictEqual((await copy.knocked('100.90.1.2', { machine: 'far', port: 8787 })).state, 'pending', 'tailnet: waits for Allow');
+    assert.strictEqual((await copy.knocked('192.168.1.77', { machine: 'home', port: 8787 })).state, 'linked', 'home network: trusted');
+    // Owner 20.12.2026: a stale entry of the same name (an old address that no longer answers) gives the name up; the machine
+    // knocking under it is linked as itself, not as "<name>-2", and the stale entry goes.
+    const c = copy.readConfig(); c.peers.push({ name: 'artempc', url: 'http://127.0.0.1:1' }); copy.writeConfig(c);
+    assert.strictEqual((await copy.knocked('192.168.1.88', { machine: 'artempc', port: 8787 })).state, 'linked');
+    assert.deepStrictEqual(copy.peers().filter(p => /^artempc/.test(p.name)).map(p => [p.name, p.url]), [['artempc', 'http://192.168.1.88:8787']],
+      'the dead entry is replaced, no suffix');
+    console.log('ok a stale entry of the same name gives its name up');
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+  })().catch(e => { console.error(e); process.exitCode = 1; });
 }
 
 // The tailnet reaches the board's port and nothing else.
