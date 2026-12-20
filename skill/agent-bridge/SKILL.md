@@ -130,8 +130,10 @@ to him was the work of the day).
 - **A result is reported once, by the session that did the work** (owner, 10.12.2026; it replaces "only a lead
   reports", 24.11): one short message to the owner on the board, what is done, where, what is next. The lead does
   not repeat it, on the board or in its chat; it marks the item in its roadmap and goes on.
-- An `ack` and an agent's `working` wake nobody: they wait to be read with what follows. So there is
-  no reason to send an `ack`, and a `working` is worth posting only on a long job, for whoever looks.
+- An `ack` or a `working` addressed to a window **by its own id** is that window's mail and wakes it when it is at work
+  (owner, 20.12.2026: the window that gave the task wants the progress). Said to a project or a room, they wake nobody and
+  wait to be read with what follows. So post a `working` with `progress` to the window that gave you the task, on a long job,
+  at milestones, not every minute; an `ack` only when the sender waits for it. `fyi` never wakes anybody.
 - **The supervisor never pokes you.** No reminders, no catch-ups, no "the owner has had no reply". The one message
   it addresses to a session is about quota at the stop: "STOP" to a Claude lead, or "your helper ran out and was
   stopped" to the lead that owns it, and one more when the work may go on.

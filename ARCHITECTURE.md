@@ -129,7 +129,8 @@ then test membership.
 it), who receives it, and stores the list in `messages.recipients`. `mailbox.js` (mail, urgent), `p0.js` (the banner),
 `bridge-hook.js` (wake at the end of a turn), `watch_board.py` / `watch_gemini.py` (through `mailbox.js urgent`) and
 `wake-antigravity.js` (which conversations) only read that list; none of them decides it again. Before 13.12.2026 six
-places decided it at read time and disagreed. `post_message` refuses a post that would reach nobody, saying what to do.
+places decided it at read time and disagreed. Quiet notes (`fyi`, `ack`, `working`) are nobody's mail, except a P0 and
+an `ack` / `working` that names the recipient's own window id (`delivery.quietFor`, owner 20.12.2026). `post_message` refuses a post that would reach nobody, saying what to do.
 The specification and every past regression are `test_mailbox.js`, on a real board in a temporary folder.
 
 ### Waking: only on a command
