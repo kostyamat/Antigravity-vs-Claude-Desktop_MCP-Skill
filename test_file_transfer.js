@@ -127,9 +127,19 @@ const ok = name => { n++; console.log('ok ' + name); };
     assert.ok(!fs.existsSync(mine.path));
     assert.strictEqual(B.ft.all(B.db).filter(r => r.dir === 'in' && r.state === 'removed').length, 2, 'the record stays and says what became of it');
     ok('a received file is deleted by the session it was for, or by the board after the term; never by another session');
+
+    // artempc 20.12.2026: the inbox on another drive - rename gives EXDEV; the file is copied, then the part file deleted.
+    const calls = [];
+    const fakeFs = { renameSync: () => { calls.push('rename'); const e = new Error('cross-device'); e.code = 'EXDEV'; throw e; },
+      copyFileSync: (a, b) => calls.push('copy ' + a + ' ' + b), unlinkSync: a => calls.push('unlink ' + a) };
+    B.ft.moveFile('C:/x.part', 'D:/in/x.apk', { fs: fakeFs });
+    assert.deepStrictEqual(calls, ['rename', 'copy C:/x.part D:/in/x.apk', 'unlink C:/x.part']);
+    const other = { renameSync: () => { const e = new Error('denied'); e.code = 'EPERM'; throw e; }, copyFileSync: () => { throw new Error('must not copy'); } };
+    assert.throws(() => B.ft.moveFile('a', 'b', { fs: other }), /denied/, 'any other failure is not hidden');
+    ok('a file whose inbox is on another drive is copied across, not refused');
   } finally {
     srv.close();
     for (const m of [A, B]) { try { m.db.getDb().close(); } catch (_) {} try { fs.rmSync(m.dir, { recursive: true, force: true }); } catch (_) {} }
   }
-  console.log(n + '/7 passed');
+  console.log(n + '/8 passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

@@ -314,7 +314,7 @@ async function handle(req, res, deps, machine) {
   const name = cleanName(h('x-file-name'));
   let dest = path.join(box, name);
   for (let i = 2; fs.existsSync(dest); i++) dest = path.join(box, name.replace(/(\.[^.]*)?$/, m => `-${i}${m}`));
-  fs.renameSync(part, dest);
+  moveFile(part, dest);
   const from = `${h('x-file-from') || 'unknown'}@${machine}`;
   const note = h('x-file-note');
   const ins = bridgeDb.getDb().prepare(`INSERT INTO file_transfers (dir, machine, target, from_session, from_agent, path, name, size, sha256, sent, note, state, remote_key, created, updated)
@@ -331,4 +331,15 @@ async function handle(req, res, deps, machine) {
   return send(200, { done: true, have: size, path: dest });
 }
 
-module.exports = { queue, list, all, finish, sweep, pump, handle, inboxDir, setInbox, ensureTable, cleanName, EXCHANGE_DIR, CHUNK };
+// The received file goes from the exchange folder into the inbox, which may be on another drive (artempc 20.12.2026: a
+// rename from C: to d:\ArtemPC failed with EXDEV and the whole 29.6 MB transfer was refused). Across drives: copy, then
+// delete the part file.
+function moveFile(from, to, deps) {
+  const f = (deps && deps.fs) || fs;
+  try { f.renameSync(from, to); return; }
+  catch (e) { if (e.code !== 'EXDEV') throw e; }
+  f.copyFileSync(from, to);
+  try { f.unlinkSync(from); } catch (_) {}
+}
+
+module.exports = { moveFile, queue, list, all, finish, sweep, pump, handle, inboxDir, setInbox, ensureTable, cleanName, EXCHANGE_DIR, CHUNK };
