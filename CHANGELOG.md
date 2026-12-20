@@ -8,6 +8,16 @@ never overwritten.
 
 ---
 
+## v3.1.2 — 2026-12-20
+
+**Linked machines keep their own names.** When a machine was linked again from a new address (for example over Tailscale), an old entry of the same name that no longer answered kept the name, and the machine became "<name>-2"; everything addressed to "…@<name>" then went nowhere. Now a name held by an entry that does not answer goes to the live machine, and only a second live machine of the same name gets a number.
+
+**Progress reports reach the window that asked.** An `ack` or a `working` with progress addressed to a window by its own id is now that window's mail and wakes it while it is at work. Said to a project or a room they stay quiet, and `fyi` never wakes anybody.
+
+**sidekick 0.1.6.** Android translation no longer breaks `<string-array>` and `<plurals>`: a string-array was read as a string, swallowed the elements after it and put backslashes before their quotes. A request that was cut or answered in non-JSON is asked again in small parts, and what still fails is listed by language. One approval covers every string file of an app, each file once, for 12 hours. The lead's prompt carries who waits on it and the owner's open orders of the day.
+
+Update sidekick with `claude plugin update sidekick@sidekick`.
+
 ## v3.1.1 — 2026-12-13
 
 **No tool wakes a session on its own; only the owner or a lead does.** The courier no longer asks anybody to ring a session that cannot hear the board. It tells the lead you ticked in that session's room, in one line: which session, how many unread, the oldest number; the board page marks it. Only for your Wake is the lead asked to ring it once. `post_message` no longer tells the sender to ring such a window.
