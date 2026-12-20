@@ -19,8 +19,10 @@
 //   5. toSession is the owner (human/...) -> the owner.
 // The sender never receives its own message.
 //
-// What a recipient does with it (quiet(), the same for every reader): fyi, ack and working are stored and readable on demand,
-// mail of nobody, unless P0.
+// What a recipient does with it (quietFor(), the same for every reader): fyi, ack and working are stored and readable on demand,
+// mail of nobody, unless P0 - or unless the message names that recipient's own window id: then ack, working and info are its mail
+// too (owner 20.12.2026, through the Android 14 line: a window that gave a task did not hear the «working» reports addressed to it).
+// fyi stays quiet even then: the sender chose it to wake nobody.
 
 const fs = require('fs');
 const path = require('path');
@@ -36,6 +38,12 @@ const WAITING = ['question', 'blocked'];
 function quiet(m) {
   if (m.priority === 'P0') return false;
   return m.priority === 'fyi' || QUIET_STATUSES.includes(m.status);
+}
+
+// Quiet for this recipient? exact: the message names the recipient's own window id (not its project, not a room).
+function quietFor(m, exact) {
+  if (!quiet(m)) return false;
+  return !(exact && m.priority !== 'fyi');
 }
 
 function activeMs() {
@@ -179,4 +187,4 @@ function nobody(m, deps) {
   return `"${m.toSession}" is no window, conversation or project on the board: name a window id (list_cards) or a project folder name`;
 }
 
-module.exports = { recipients, of, receives, quiet, nobody, lastActive, activeMs, isUuid, isWindow, kindOf };
+module.exports = { recipients, of, receives, quiet, quietFor, nobody, lastActive, activeMs, isUuid, isWindow, kindOf };

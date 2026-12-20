@@ -75,10 +75,12 @@ const toOwner = post({ toSession: OWNER, to: 'Kostiantyn', fromSession: W1, room
 assert.deepStrictEqual(who(toOwner), [OWNER]);
 assert.strictEqual(delivery.nobody(toOwner), null);
 
-// Quiet notes: the recipient is known, but it is nobody's mail - except a P0.
-for (const q of [{ priority: 'fyi' }, { status: 'ack' }, { status: 'working' }]) {
-  const m = post(Object.assign({ toSession: W1, fromSession: Q1 }, q));
-  assert.ok(!mail(m, W1), JSON.stringify(q) + ' is not mail');
+// Quiet notes: nobody's mail - except a P0, and except ack / working that name the recipient's own window id (owner 20.12.2026:
+// a window that gave a task must hear the "working" reports addressed to it). fyi stays quiet even then.
+assert.ok(!mail(post({ toSession: W1, fromSession: Q1, priority: 'fyi' }), W1), 'fyi to the window by id is not mail');
+for (const q of [{ status: 'ack' }, { status: 'working', progress: 'step 2 of 5' }]) {
+  assert.ok(mail(post(Object.assign({ toSession: W1, fromSession: Q1 }, q)), W1), JSON.stringify(q) + ' to the window by its own id is mail');
+  assert.ok(!mail(post(Object.assign({ room: R, fromSession: Q1 }, q)), W1), JSON.stringify(q) + ' to the room is not mail');
 }
 const p0w = post({ toSession: W1, fromSession: Q1, status: 'working', priority: 'P0' });
 assert.ok(mail(p0w, W1), 'a P0 is never quiet');

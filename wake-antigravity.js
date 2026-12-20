@@ -74,7 +74,6 @@ function targets(rec, deps) {
   const out = [];
   try {
     const delivery = require('./delivery');
-    if (delivery.quiet(rec)) return out;
     const bridgeDb = (deps && deps.bridgeDb) || require('./bridge-db');
     const router = (deps && deps.router) || require('./room-routing').createRouter(bridgeDb, require('./cards'));
     const mailbox = require('./mailbox').createMailbox(bridgeDb, router);
@@ -96,6 +95,7 @@ function targets(rec, deps) {
       if (!delivery.isUuid(r.card)) continue;
       const m = Object.assign({ ts: new Date().toISOString() }, rec);
       const named = String(rec.toSession || '').trim().toLowerCase() === r.card.toLowerCase();
+      if (delivery.quietFor(rec, named)) continue;           // a note (ack, working) wakes only the one it names by id
       const myLead = leadOfHelper.get(r.card.toLowerCase());
       const command = (named && fromOwner) || (myLead && myLead.has(from)) || mailbox.open('Gemini', r.card, r.card).wakesDormant(m);
       if (command || now - delivery.lastActive(db, r.card) < activeMs) out.push(r.card);

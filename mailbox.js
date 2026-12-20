@@ -86,7 +86,7 @@ function createMailbox(bridgeDb, router) {
     const owners = () => null;
     const ownedHere = m => mine(m);
     // This window's mail: it is a recipient, it did not write it, and it is not a quiet note (fyi, ack, working).
-    const isMail = m => !isMyOwn(m) && mine(m) && !delivery.quiet(m);
+    const isMail = m => !isMyOwn(m) && mine(m) && !delivery.quietFor(m, isExact(m));
 
     // Worth interrupting a session AT WORK for: its mail of the last day. The supervisor's notes never poke a session (only its
     // quota stop to the lead of a line does).
