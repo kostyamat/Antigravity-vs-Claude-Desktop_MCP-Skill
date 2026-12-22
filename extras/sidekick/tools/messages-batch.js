@@ -54,7 +54,8 @@ async function run(requests, o = {}) {
     let r; try { r = JSON.parse(l); } catch (_) { continue; }
     if (!r.result || r.result.type !== 'succeeded') { out.set(r.custom_id, { text: '', stop: r.result ? r.result.type : 'missing', usage: {}, usd: 0 }); continue; }
     const m = r.result.message;
-    const usd = prices.cost(m.model, billedIn(m.usage), m.usage.output_tokens || 0, true);
+    const usd = prices.cost(m.model, billedIn(m.usage), m.usage.output_tokens || 0, true,
+      (m.usage.input_tokens || 0) + (m.usage.cache_creation_input_tokens || 0) + (m.usage.cache_read_input_tokens || 0));
     total += usd;
     out.set(r.custom_id, { text: (m.content || []).filter(c => c.type === 'text').map(c => c.text).join(''), stop: m.stop_reason, usage: m.usage, usd });
   }

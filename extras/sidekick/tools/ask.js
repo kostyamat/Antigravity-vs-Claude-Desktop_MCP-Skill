@@ -69,16 +69,19 @@ async function ask(files, question, model, maxChars, fetchImpl) {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
     // 13.12: default 12000 (was 4000): a Sonnet log question spent all 4000 thinking (0.31 USD, no text) and Haiku cut its answer.
-    // ASK_MAX_TOKENS raises the answer limit; ASK_THINKING=off stops the model thinking first (a long merge spent the whole limit thinking and returned no text).
+    // ASK_MAX_TOKENS raises the answer limit; ASK_THINKING=off makes the model think as little as it can (a long merge spent the whole limit
+    // thinking and returned no text): low effort, which every model here takes; no current model lets thinking be switched off.
     body: JSON.stringify({ model, max_tokens: Number(process.env.ASK_MAX_TOKENS) || 12000, system: SYSTEM, messages: [{ role: 'user', content }],
-      ...(process.env.ASK_THINKING === 'off' ? { thinking: { type: 'between_tools' } } : {}) }),
+      ...(process.env.ASK_THINKING === 'off' ? { output_config: { effort: 'low' } } : {}) }),
   });
   const out = await res.json();
   if (!res.ok) throw new Error(`API ${res.status}: ${JSON.stringify(out).slice(0, 300)}`);
   const u = out.usage;
   const billedIn = (u.input_tokens || 0) + 1.25 * (u.cache_creation_input_tokens || 0) + 0.1 * (u.cache_read_input_tokens || 0);
-  const cost = prices.cost(model, billedIn, u.output_tokens, false);
+  const prompt = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+  const cost = prices.cost(model, billedIn, u.output_tokens, false, prompt);
   spend.record('ask', model, cost, question);
+  if (out.stop_reason === 'refusal') throw new Error(`the model declined this question (${(out.stop_details || {}).category || 'no category'}, ${cost.toFixed(4)} USD spent): ask it in other words or with another --model`);
   const text = out.content.filter(c => c.type === 'text').map(c => c.text).join('');
   if (!text) throw new Error(`no text in the answer (stop_reason ${out.stop_reason}, ${u.output_tokens} out tokens, ${cost.toFixed(4)} USD spent): raise ASK_MAX_TOKENS or set ASK_THINKING=off`);
   return { text, model, cost, tin: u.input_tokens, tout: u.output_tokens };

@@ -307,7 +307,7 @@ function write(job, log) {
   const bad = job.refused;
   const perLang = Object.entries(bad.reduce((a, b) => (a[b.q] = (a[b.q] || 0) + 1, a), {})).map(([q, n]) => `${q} ${n}`).join(', ');
   if (bad.length) log(`${bad.length} translation(s) NOT written (left to the default language; by language: ${perLang}):\n` + bad.slice(0, 40).map(b => `  ${b.q} ${b.key}: ${b.why}`).join('\n') + (bad.length > 40 ? '\n  ...' : ''));
-  const usd = prices.cost(job.model, job.tin, job.tout, !job.direct) + prices.cost(job.model, job.rtin || 0, job.rtout || 0, false);
+  const usd = prices.cost(job.model, job.tin, job.tout, !job.direct, 0) + prices.cost(job.model, job.rtin || 0, job.rtout || 0, false, 0);
   log(`used ${job.tin} in / ${job.tout} out tokens: ${usd.toFixed(4)} USD at the ${job.direct ? 'direct' : 'batch'} price` + (job.proof ? `; the proofreader changed ${job.changed} string(s)` : ''));
   spend.record('translate-android', job.model, usd, job.id);
 }
@@ -377,7 +377,7 @@ function plan({ source, langs, glossaryFile, overwrite, proof, model, direct }) 
   const tin = Math.ceil((strings * chars) / 3.5) + nReq * 900, tout = Math.ceil((strings * chars * 3) / 3.5);
   const passes = proof ? 2.3 : 1;
   const report = { units: units.length, langs: langs.length, strings, requests: nReq,
-    batchUsd: prices.cost(job.model, tin, tout, true) * passes, directUsd: prices.cost(job.model, tin, tout, false) * passes };
+    batchUsd: prices.cost(job.model, tin, tout, true, 0) * passes, directUsd: prices.cost(job.model, tin, tout, false, 0) * passes };
   return { job, report };
 }
 

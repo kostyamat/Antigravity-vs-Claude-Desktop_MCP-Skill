@@ -68,7 +68,7 @@ function prompt(to, text) {
     `answer with the translation only.\n\n${text}`;
 }
 
-const cost = (inTok, outTok, mode) => prices.cost(MODEL, inTok, outTok, mode === 'batch');
+const cost = (inTok, outTok, mode) => prices.cost(MODEL, inTok, outTok, mode === 'batch', 0);   // a sum of short requests (CHUNK_CHARS)
 
 // ── the key and the API ─────────────────────────────────────────────────────────────────────
 
@@ -133,6 +133,7 @@ async function runDirect(key, items, to) {
       const msg = (await api(key, 'POST', '/v1/messages', params(to, c))).json();
       tin += msg.usage.input_tokens; tout += msg.usage.output_tokens;
       if (msg.stop_reason === 'max_tokens') throw new Error(`${it.src}: an answer was cut at max_tokens; nothing written for this file`);
+      if (msg.stop_reason === 'refusal') throw new Error(`${it.src}: the model declined a part; nothing written for this file`);
       pieces.push(answerOf(msg).replace(/\n+$/, ''));
     }
     writeResult(it, pieces);
@@ -165,7 +166,7 @@ async function collect(key, id, wait) {
       const by = {};
       let tin = 0, tout = 0, bad = 0;
       for (const r of lines) {
-        if (r.result && r.result.type === 'succeeded') { const m = r.result.message; by[r.custom_id] = answerOf(m).replace(/\n+$/, ''); tin += m.usage.input_tokens; tout += m.usage.output_tokens; if (m.stop_reason === 'max_tokens') { bad++; delete by[r.custom_id]; } }
+        if (r.result && r.result.type === 'succeeded') { const m = r.result.message; by[r.custom_id] = answerOf(m).replace(/\n+$/, ''); tin += m.usage.input_tokens; tout += m.usage.output_tokens; if (m.stop_reason === 'max_tokens' || m.stop_reason === 'refusal') { bad++; delete by[r.custom_id]; } }
         else bad++;
       }
       mf.files.forEach((f, fi) => {

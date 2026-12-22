@@ -27,7 +27,9 @@ const answering = text => {
     assert.deepStrictEqual(r, { waits: true, what: 'install of wDSP 1.5.28 on stand 198' });
     assert.match(f.sent[0].system, /BLOCKED WAITING/);
     assert.match(f.sent[0].messages[0].content, /^From: wDSP\n\nBuild 1\.5\.28/);
-    assert.strictEqual(f.sent[0].max_tokens, 300);
+    assert.strictEqual(f.sent[0].max_tokens, 1400, 'room for a little thinking before the short answer');
+    assert.deepStrictEqual(f.sent[0].output_config, { effort: 'low' });
+    assert.strictEqual(f.sent[0].thinking, undefined, 'between_tools is a 400 on Haiku 5.5');
 
     // does not wait: a done note (the model may wrap JSON in prose)
     f = answering('Sure. {"waits": false, "what": ""}');

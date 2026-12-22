@@ -42,7 +42,7 @@ async function call(system, user, label, fetchImpl) {
   const res = await (fetchImpl || fetch)('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens: 300, system, messages: [{ role: 'user', content: user }], thinking: { type: 'between_tools' } }),
+    body: JSON.stringify({ model, max_tokens: 1400, system, messages: [{ role: 'user', content: user }], output_config: { effort: 'low' } }),
   });
   const out = await res.json();
   if (!res.ok) throw new Error(`API ${res.status}: ${JSON.stringify(out).slice(0, 300)}`);
