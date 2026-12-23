@@ -1120,7 +1120,7 @@ async function overviewNow() {
   }
   // The answers may be a few seconds old; who is linked and who asks is of this moment.
   const cfg = readConfig(), was = new Map(seenOverview.o.linked.map(l => [l.url, l]));
-  return Object.assign(await staticPart(cfg), { linked: peers(cfg).map(p => Object.assign({ name: p.name, url: p.url, answers: false, asking: true, version: '', knowsUs: false }, was.get(p.url), { name: p.name })) });
+  return Object.assign(await staticPart(cfg), { linked: peers(cfg).map(p => was.has(p.url) ? Object.assign({}, was.get(p.url), { name: p.name }) : { name: p.name, url: p.url, answers: false, asking: true, version: '', knowsUs: false }) });
 }
 
 // The board page's own calls (/api/machines…). They come from this machine only.

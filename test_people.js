@@ -104,6 +104,12 @@ const S1 = win('1', 'a'), S2 = win('2', 'b'), FRIEND = 'human/web@beta', HERE = 
     assert.ok(all(B, room).some(m => m.message === 'said while unlinked'));
     ok('unlinked and linked again: the letters of the time between arrive');
 
+    // The page is told what was last seen, at once; once a machine has answered it is no longer marked as being asked.
+    await A.peer.overview(); await A.peer.overviewNow(); await new Promise(r => setTimeout(r, 300));
+    const seen = (await A.peer.overviewNow()).linked[0];
+    assert.deepStrictEqual([seen.name, seen.answers, seen.knowsUs, Boolean(seen.asking)], ['beta', true, true, false]);
+    ok('the panel shows the linked machine as last seen, without waiting for it');
+
     A.db.setRoomTemporary(other, true); A.db.addRoomMember(other, FRIEND, 'human', { owner: true });
     assert.strictEqual(A.db.voteCloseRoom(other, S1).all, true, 'a person does not keep a temporary room open');
     A.db.removeRoomMember(room, FRIEND, { by: 'Kostia' });
@@ -124,7 +130,7 @@ const S1 = win('1', 'a'), S2 = win('2', 'b'), FRIEND = 'human/web@beta', HERE = 
     const later = require(path.join(tmp, 'alpha', 'people.js'));
     assert.deepStrictEqual([later.roleOf(A.db, room, FRIEND), later.roleOf(A.db, byWindow.id, FRIEND)], ['owner', 'guest']);
     ok('an update keeps his say where he already talked, and is a guest elsewhere');
-    console.log(n + '/8 passed');
+    console.log(n + '/9 passed');
   } catch (e) { console.error(e); process.exitCode = 1; }
   finally {
     for (const x of [A, B]) { x.server.close(); try { x.db.getDb().close(); } catch (_) {} }
