@@ -340,7 +340,8 @@ function ref(bridgeDb, localId, machine) {
 function setRef(bridgeDb, localId, machine, remoteId, state) {
   bridgeDb.getDb().prepare(`
     INSERT INTO peer_refs (local_id, machine, remote_id, state, at) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(local_id, machine) DO UPDATE SET remote_id = excluded.remote_id, state = excluded.state
+    ON CONFLICT(local_id, machine) DO UPDATE SET remote_id = excluded.remote_id, state = excluded.state,
+      at = CASE WHEN excluded.state IN ('sent', 'received') THEN excluded.at ELSE peer_refs.at END
   `).run(localId, machine, remoteId || 0, state, new Date().toISOString());
 }
 
@@ -452,7 +453,8 @@ async function pump(deps) {
           // with the windows of that machine the letterbox here holds, so they are its readers there.
           letterbox: box ? (bridgeDb.getRoom(m.room).members || []).map(x => parseAddress(x.card))
             .filter(a => a && a.machine === machine).map(a => a.target) : undefined,
-          toSession: mine ? '' : /^human/i.test(to) ? 'human/web' : !to ? '' : parseAddress(to) ? to : `${to}@${me}`,
+          toName: !mine && /^human/i.test(to) ? String(m.to || '') : undefined,
+          toSession: mine ? '' : /^human/i.test(to) ? (/@/.test(to) ? to : 'human/web') : !to ? '' : parseAddress(to) ? to : `${to}@${me}`,
           topic: m.topic || '', priority: m.priority || 'normal', status: m.status || 'info',
           progress: m.progress || '', message: bodyOf(m), replyToRemote: parent ? parent.remote_id : 0
         };
@@ -518,14 +520,27 @@ function knownProject(deps, asked) {
   return '';
 }
 
+// The neighbour's number for a letter means the same letter only within one database of that board. After a fresh
+// install its numbers start from 1 again, and a new letter carries a number an old one had here. 23.12.2026: vpc was
+// set up anew; every letter whose number had been used on 04.12 was answered "already received" and thrown away - the
+// owner's friend asked "why aren't you answering?". A letter sent again was written BEFORE it was first received; one
+// written after that is a new letter. The margin is for clocks that differ.
+const CLOCK_MARGIN_MS = 10 * 60000;
+function renumbered(writtenAt, receivedAt) {
+  const w = Date.parse(String(writtenAt || '')), r = Date.parse(String(receivedAt || ''));
+  return Number.isFinite(w) && Number.isFinite(r) && w > r + CLOCK_MARGIN_MS;
+}
+
 function deliver(deps, machine, p) {
   const { bridgeDb, router } = deps;
   ensureTable(bridgeDb);
   const remoteId = Number(p.id) || 0;
   if (!remoteId || !String(p.message || '').trim()) return { status: 400, json: { error: 'a message needs an id and a text' } };
   const dup = bridgeDb.getDb().prepare(
-    "SELECT local_id FROM peer_refs WHERE machine = ? AND remote_id = ? AND state = 'received'").get(machine, remoteId);
-  if (dup) return { status: 200, json: { id: dup.local_id, duplicate: true } };
+    "SELECT local_id, at FROM peer_refs WHERE machine = ? AND remote_id = ? AND state = 'received' ORDER BY at DESC").get(machine, remoteId);
+  if (dup && !renumbered(p.ts, dup.at)) return { status: 200, json: { id: dup.local_id, duplicate: true } };
+  // That board started its numbers over (a new database): the old letter gives the number up.
+  if (dup) bridgeDb.getDb().prepare('UPDATE peer_refs SET remote_id = 0 WHERE machine = ? AND remote_id = ? AND at <= ?').run(machine, remoteId, dup.at);
 
   const target = String(p.target || '').trim();
   // A room both machines hold: said there, it is put there.
@@ -534,8 +549,13 @@ function deliver(deps, machine, p) {
                                 bridgeDb.roomOrigin(sharedRoom.id) === machine) ? sharedRoom : null;
   if (!target && !shared && !p.letterbox) return { status: 404, json: { error: `room "${p.room || ''}" is not shared with ${machine} here` } };
   const toRoom = !target;
-  const human = /^(human|owner)/i.test(target) || (toRoom && /^human/i.test(String(p.toSession || '')));
-  const named = toRoom ? String(p.toSession || '').replace(new RegExp('@' + machineName() + '$'), '') : target;
+  // Said in a shared room to a person: this machine's owner only when his address says so (or he is the target). A bare
+  // "human/web" is the owner of the machine that sent it. Until 23.12.2026 it was taken for the owner here, and what a
+  // window of vpc answered its own owner stood on this board as waiting for ours.
+  const person = toRoom && /^human/i.test(String(p.toSession || '')) ? String(p.toSession) : '';
+  const elsewhere = !person || person.endsWith('@' + machineName()) ? '' : /@/.test(person) ? person : `${person}@${machine}`;
+  const human = /^(human|owner)/i.test(target) || Boolean(person && !elsewhere);
+  const named = elsewhere ? '' : toRoom ? String(p.toSession || '').replace(new RegExp('@' + machineName() + '$'), '') : target;
   const win = human || !named ? '' : (router.windowOf(named) || (toRoom ? named : ''));
   if (!toRoom && !human && !win) {
     return { status: 404, json: { error: `"${target}" is no window and no project on this machine` } };
@@ -597,7 +617,8 @@ function deliver(deps, machine, p) {
   }
   const rec = bridgeDb.addMessage({
     ts: new Date().toISOString(), from: String(p.from || '?'), fromSession: sender,
-    to: human ? (readConfig().adminName || 'all') : (agent || 'all'), toSession: human ? 'human/web' : (win || ''), room,
+    to: human ? (readConfig().adminName || 'all') : elsewhere ? (String(p.toName || '').trim() || `owner @ ${machine}`) : (agent || 'all'),
+    toSession: human ? 'human/web' : (elsewhere || win || ''), room,
     replyTo: parent ? parent.id : null, topic: String(p.topic || ''), priority: ['P0', 'fyi', 'wake'].includes(p.priority) ? p.priority : 'normal',
     status: String(p.status || 'info'), progress: String(p.progress || ''), message: text, file, readBy: []
   });

@@ -75,6 +75,9 @@ function due(deps, now) {
     }
     for (const win of [...new Set(wins.filter(Boolean))]) {
       if (win === m.fromSession) continue;
+      // A window of another machine has its watchman there: this machine cannot see it, and called c030@vpc deaf while it
+      // was answering (23.12.2026). Its own board's courier looks after it.
+      if (/@/.test(win)) continue;
       if (db.prepare('SELECT 1 FROM courier_rings WHERE msg_id = ? AND window = ?').get(id, win)) continue;
       if (listening(win) !== false) continue;
       try {

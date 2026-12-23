@@ -116,10 +116,34 @@ const cardsOf = (s, room) => (s.db.getRoom(room).members || []).map(m => m.card)
       B.db.createRoom('Mine', [{ card: 'local_b5', agent: 'Claude' }], '');
       assert.throws(() => B.db.mirrorRoom('mine', 'Mine', [], 'alpha'), /already exists/);
     });
+    // 23.12.2026: vpc was installed anew, its letters were numbered from 1 again, and this side threw them away as
+    // "already received" because a letter of 04.12 had the same number.
+    const old = new Date(Date.now() - 19 * 24 * 3600e3).toISOString();
+    const letter = (id, ts, message, more) => A.peer.deliver(A.deps, 'beta', Object.assign({ id, ts, from: 'Friend', fromSession: 'human/web',
+      room: room.id, toSession: '', message }, more));
+    await t('a board that started its numbers over is heard: a new letter with an old number is not a duplicate', async () => {
+      const first = letter(9017, old, 'the letter of the old database').json.id;
+      A.db.getDb().prepare('UPDATE peer_refs SET at = ? WHERE local_id = ?').run(old, first);
+      const now = new Date().toISOString();
+      const fresh = letter(9017, now, 'the new letter');
+      assert.ok(!fresh.json.duplicate && fresh.json.id !== first, 'taken as a new letter');
+      assert.strictEqual(letter(9017, now, 'the new letter').json.duplicate, true, 'sent again, it is a duplicate');
+      assert.strictEqual(letter(9017, now, 'the new letter').json.id, fresh.json.id, '...of the new letter, not of the old one');
+    });
+    await t('what a window there says to its own owner is not addressed to the owner here', async () => {
+      const id = letter(9018, new Date().toISOString(), 'done, owner', { from: 'Claude', fromSession: 'local_b1', toSession: 'human/web', toName: 'Friend' }).json.id;
+      const m = A.db.getMessageById(id);
+      assert.deepStrictEqual([m.to, m.toSession], ['Friend', 'human/web@beta']);
+      const mine = A.db.getMessageById(letter(9019, new Date().toISOString(), 'for you', { fromSession: 'local_b1', toSession: '', target: 'human/web' }).json.id);
+      assert.strictEqual(mine.toSession, 'human/web', 'the owner here, named, still gets it');
+      const count = msgs(B, room.id).length;
+      await A.peer.pump(A.deps);
+      assert.strictEqual(msgs(B, room.id).length, count, 'and it is not sent back');
+    });
   } finally {
     A.server.close(); B.server.close();
     for (const s of [A, B]) { try { s.db.getDb().close(); } catch (_) {} }
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
   }
-  console.log(n + "/9 passed");
+  console.log(n + "/11 passed");
 })().catch(e => { console.error(e); process.exit(1); });

@@ -90,6 +90,14 @@ const ok = name => { n++; console.log('ok ' + name); };
     assert.strictEqual(leadBox.wakesDormant(w), true, 'the owner\'s Wake relayed may wake a sleeping lead');
     ok('the owner\'s Wake: the lead is asked to ring the window by its id');
 
+    // 23.12.2026: a window of another machine is not called deaf here; its own board knows whether it hears.
+    const FAR = id('5', 'e') + '@vpc';
+    db.addRoomMember(room.id, FAR, 'Claude', { owner: true });
+    hearing.delete(FAR);
+    post({ toSession: FAR, message: 'to a window of another machine' });
+    assert.deepStrictEqual(courier.due(deps).filter(r => r.win === FAR), []);
+    ok('a window of another machine is not reported by this machine');
+
     readAll();
     post({ toSession: DEAF, ts: old, message: 'read already' });
     readAll();
@@ -102,5 +110,5 @@ const ok = name => { n++; console.log('ok ' + name); };
     try { db.getDb().close(); } catch (_) {}
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
   }
-  console.log(n + '/7 passed');
+  console.log(n + '/8 passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });
