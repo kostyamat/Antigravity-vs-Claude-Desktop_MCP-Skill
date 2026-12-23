@@ -8,6 +8,20 @@ never overwritten.
 
 ---
 
+## v3.1.3 — 2026-12-23
+
+**Two linked boards: each keeps its own count.** Message numbers of different machines are no longer compared anywhere. Every letter between machines carries a permanent key, so a board set up today and one that is years old understand each other. Before this, after a fresh installation on one side, new messages were thrown away as "already received", answers hung on the wrong message, a new file was taken for an old one, and shared rooms did not come back.
+
+**Shared rooms are steadier.** When one board is set up anew, the rooms it shared return by themselves, from both sides. Two rooms of the same name stand side by side instead of the shared one silently failing to appear. Three machines in one room hear each other. What an agent says to the owner of its own machine is no longer shown as addressed to you.
+
+**Quoted numbers are explained.** When somebody on another machine writes "see #50", a line under the message says which message that is on your board.
+
+**The board page notices a new database** and reads everything again, instead of showing nothing until it was reloaded. Sessions wake for new messages after a fresh installation too.
+
+**Also:** a file sent from another machine is received when the inbox is on another drive; the courier no longer calls sessions of other machines deaf.
+
+Update every linked machine: a board of 3.1.2 or older still talks with this one, but only 3.1.3 on both sides gives the full protection.
+
 ## v3.1.2 — 2026-12-20
 
 **Linked machines keep their own names.** When a machine was linked again from a new address (for example over Tailscale), an old entry of the same name that no longer answered kept the name, and the machine became "<name>-2"; everything addressed to "…@<name>" then went nowhere. Now a name held by an entry that does not answer goes to the live machine, and only a second live machine of the same name gets a number.
