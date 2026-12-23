@@ -278,6 +278,8 @@ function initSchema(db) {
   } catch (_) {}
   try {
     db.exec('CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(room)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_messages_room_ts ON messages(room, ts, id)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_messages_from_session ON messages(from_session, from_agent)');
   } catch (_) {}
 
   // Who works for whom. A lead hands a task to its helper and the helper reports
@@ -1503,7 +1505,7 @@ function voteCloseRoom(room, card) {
   const db = getDb();
   const rid = String(room);
   if (card) db.prepare('INSERT OR REPLACE INTO room_close (room, card, at) VALUES (?, ?, ?)').run(rid, String(card), new Date().toISOString());
-  const members = db.prepare('SELECT card FROM room_members WHERE room = ?').all(rid).map(r => r.card);
+  const members = db.prepare('SELECT card FROM room_members WHERE room = ?').all(rid).map(r => r.card).filter(c => !/^human/i.test(c));      // a person has no vote to give
   const votes = new Set(db.prepare('SELECT card FROM room_close WHERE room = ?').all(rid).map(r => r.card));
   const voted = members.filter(m => votes.has(m));
   return { voted, waiting: members.filter(m => !votes.has(m)), all: members.length > 0 && voted.length === members.length };
@@ -1530,9 +1532,10 @@ function leadsOver(cards) {
 function readRooms() {
   const db = getDb();
   const rows = db.prepare('SELECT * FROM rooms').all();
+  const said = new Map(db.prepare("SELECT room, COUNT(*) AS n, MAX(id) AS last, MAX(ts) AS lastTs FROM messages WHERE room > '' GROUP BY room").all().map(c => [c.room, c]));
   for (const r of rows) {
     r.members = db.prepare('SELECT card, agent, lead FROM room_members WHERE room = ? ORDER BY agent, card').all(r.id);
-    const c = db.prepare('SELECT COUNT(*) AS n, MAX(id) AS last, MAX(ts) AS lastTs FROM messages WHERE room = ?').get(r.id);
+    const c = said.get(r.id);
     r.messages = (c && c.n) || 0;
     r.lastMessage = (c && c.last) || 0;
     r.lastTs = (c && c.lastTs) || r.last_activity || '';

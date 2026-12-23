@@ -28,6 +28,7 @@ const isAgentReply = m => !isOwner(m) && (String(m.fromSession || '') !== SUPERV
 // in a room. A broadcast on the Square is nobody's to answer.
 function expectsReply(m) {
   if (!isOwner(m)) return false;
+  if (/^human/i.test(String(m.toSession || ''))) return false;      // to a person: when he reads it, no board knows
   const named = m.to && m.to !== 'all';
   return !!(named || m.room || (m.toSession && m.toSession !== 'all'));
 }

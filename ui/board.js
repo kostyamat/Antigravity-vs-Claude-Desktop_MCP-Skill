@@ -69,7 +69,13 @@ function dayOf(ts) {
 function windowName(id, agent) {
   const s = String(id || '').trim();
   if (!s || s === 'all') return '';
-  if (/^human/i.test(s)) return ME || 'You';
+  if (/^human/i.test(s)) {
+    if (!s.includes('@')) return ME || 'You';
+    // The person at another machine's board (people.js).
+    for (const r of ROOMS) for (const p of r.people || []) if (p.card === s) return p.name + ' @ ' + p.machine;
+    const c = CARDS.find(x => x.id === s);
+    return c ? c.name : s.split('@').pop();
+  }
   // A participant is a project; the window's own name is secondary and changes.
   const line = LINES.find(x => x.id === s);
   if (line) return '\ud83d\udcc1 ' + line.name;
@@ -228,7 +234,7 @@ async function loadRooms() {
   // until the page was reloaded. Rebuilt only when the members change, so a poll does not close
   // an open dropdown.
   const r = roomById(ROOM);
-  const sig = r ? r.id + ':' + r.members.map(m => m.card + (m.lead ? '*' : '')).join(',') : '';
+  const sig = r ? r.id + ':' + r.members.map(m => m.card + (m.lead ? '*' : '')).join(',') + ':' + (r.people || []).map(p => p.card + p.name).join(',') : '';
   if (sig !== loadRooms.sig) { loadRooms.sig = sig; fillTo($('#to').value); }
 }
 
@@ -279,22 +285,40 @@ function renderHead() {
   // A button that leads to an empty list is noise; it appears with the first document.
   $('#roomDocs').hidden = !docs;
   $('#roomDocs').textContent = T('Documents ({n})', { n: docs });
-  $('#roomSub').innerHTML = r.members.map(m => {
+  $('#roomSub').innerHTML = r.members.filter(m => !/^human/i.test(m.card)).map(m => {
     const n = windowName(m.card, m.agent);
     return '<span class="member" title="' + esc(n + ' · ' + clientName(m.agent)) + '"><i class="c-' + kind(m.agent) + '"></i><span>' + esc(n) + '</span>' +
       '<label class="member-lead" title="Lead of this room: may wake a sleeping member with a message addressed to it, and is the one the board asks to ring a session that cannot hear">' +
       '<input type="checkbox" data-lead="' + esc(m.card) + '"' + (m.lead ? ' checked' : '') + '> lead</label>' +
       '<button type="button" class="member-x" data-card="' + esc(m.card) + '" title="Remove from this room">×</button></span>';
-  }).join('') + '<button type="button" class="link-btn" id="addWindow">+ Add a session</button>' +
+  }).join('') + (r.people || []).map(p =>
+    // A person of another machine: here himself, or because a session of his machine is. What his word weighs is chosen here.
+    '<span class="member person" title="' + esc(p.member ? 'The person at machine ' + p.machine : 'The person at machine ' + p.machine + ', here because a session of that machine is in the room') + '">' +
+      '<i class="c-human"></i><span>\ud83d\udc64 ' + esc(p.name + ' @ ' + p.machine) + '</span>' +
+      '<select class="member-role" data-role="' + esc(p.card) + '" title="Guest: the sessions hear and answer, but this person wakes nobody and gives no orders in your name. As the owner: in this room this person\'s word weighs as yours.">' +
+      '<option value="guest"' + (p.role === 'guest' ? ' selected' : '') + '>guest</option><option value="owner"' + (p.role === 'owner' ? ' selected' : '') + '>as the owner</option></select>' +
+      (p.member ? '<button type="button" class="member-x" data-card="' + esc(p.card) + '" title="Remove from this room">×</button>' : '') + '</span>').join('') +
+    '<button type="button" class="link-btn" id="addWindow">+ Add a session or a person</button>' +
     '<span id="leaveBtns"></span>';
   $('#addWindow').onclick = () => showPanel('windows');
   // The owner sends a window out. It is told, and only he can invite it back (+ Add a window).
   for (const b of $('#roomSub').querySelectorAll('button.member-x')) {
     b.onclick = async () => {
       const card = b.dataset.card;
-      if (!confirm('Remove ' + windowName(card) + ' from "' + r.name + '"? It is told, and only you can invite it back.')) return;
+      if (!confirm(/^human/i.test(card)
+        ? 'Take ' + windowName(card) + ' out of "' + r.name + '"? What this person writes there is no longer delivered here, until you add them again.'
+        : 'Remove ' + windowName(card) + ' from "' + r.name + '"? It is told, and only you can invite it back.')) return;
       const j = await post('/api/room/remove', { id: r.id, card, from: ME });
       if (j && j.error) { alert(j.error); return; }
+      await loadRooms();
+    };
+  }
+  for (const s of $('#roomSub').querySelectorAll('select[data-role]')) {
+    s.onchange = async () => {
+      const p = (r.people || []).find(x => x.card === s.dataset.role);
+      if (s.value === 'owner' && !confirm('In "' + r.name + '" the sessions of this machine will take the word of ' + windowName(s.dataset.role) + ' as yours: orders, and waking a sleeping session. Give it?')) { s.value = p ? p.role : 'guest'; return; }
+      const j = await post('/api/room/role', { id: r.id, card: s.dataset.role, role: s.value });
+      if (j && j.error) alert(j.error);
       await loadRooms();
     };
   }
@@ -470,7 +494,8 @@ function renderWindows() {
   const theirs = m => {
     sec = 'm:' + m;
     const list = shownAll.filter(c => c.machine === m);
-    return group('Claude', list.filter(c => c.agent === 'Claude')) + group('Antigravity', list.filter(c => c.agent !== 'Claude'));
+    return list.filter(c => c.agent === 'human').map(c => row(Object.assign({}, c, { name: '\ud83d\udc64 ' + c.name, activeAt: null, projectName: '' }))).join('') +
+      group('Claude', list.filter(c => c.agent === 'Claude')) + group('Antigravity', list.filter(c => c.agent !== 'Claude' && c.agent !== 'human'));
   };
   const body = machines.length
     ? section('here', 'This machine', here) + machines.map(m => section('m:' + m, '\ud83d\udda7 ' + esc(m), theirs(m))).join('')
@@ -834,7 +859,7 @@ function messageHTML(m, prev, prevShown) {
       '<button type="button" data-act="reply">Reply</button>' +
       '<button type="button" data-act="quote" title="Put this message (or the text selected in it) into your message as a quote. It does not become a reply and does not change the addressee.">Quote</button>' +
       '<button type="button" data-act="copy">Copy</button>' +
-      (isHuman(m) ? '<button type="button" data-act="edit">Edit</button>' : '') +
+      (isHuman(m) && !String(m.fromSession || '').includes('@') ? '<button type="button" data-act="edit">Edit</button>' : '') +      // his own words, not those of a person at another machine
     '</div>' +
   '</article>';
 }
@@ -1022,11 +1047,13 @@ async function load(full) {
 function fillTo(keep) {
   const sel = $('#to');
   const r = roomById(ROOM);
+  const ms = r ? r.members.filter(m => !/^human/i.test(m.card)) : [];
   let html;
   if (r) {
     // A word to the whole room wakes nobody (only a message addressed to a session reaches it), and the list says so.
     html = '<option value="">The room (read on demand, wakes nobody)</option>' +
-      r.members.map(m => '<option value="card:' + esc(m.card) + '|' + esc(m.agent) + '">' + (m.lead ? '★ ' : '') + esc(short(windowName(m.card, m.agent), 48)) + '</option>').join('');
+      ms.map(m => '<option value="card:' + esc(m.card) + '|' + esc(m.agent) + '">' + (m.lead ? '★ ' : '') + esc(short(windowName(m.card, m.agent), 48)) + '</option>').join('') +
+      (r.people || []).map(p => '<option value="card:' + esc(p.card) + '|human">\ud83d\udc64 ' + esc(short(p.name + ' @ ' + p.machine, 48)) + '</option>').join('');
   } else {
     const opt = c => '<option value="card:' + esc(c.id) + '|' + esc(c.agent) + '">' + esc(short(c.name || c.id, 48)) + '</option>';
     html = '<option value="">Everyone (read on demand, wakes nobody)</option>' +
@@ -1040,9 +1067,9 @@ function fillTo(keep) {
   sel.innerHTML = html;
   if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
   // One window in the room: there is nobody else to mean.
-  else if (r && r.members.length === 1) sel.selectedIndex = 1;
+  else if (r && ms.length === 1 && !(r.people || []).length) sel.selectedIndex = 1;
   // The room has a lead: what the owner writes here goes to the lead unless he picks somebody else.
-  else if (r && r.members.some(m => m.lead)) sel.selectedIndex = 1 + r.members.findIndex(m => m.lead);
+  else if (r && ms.some(m => m.lead)) sel.selectedIndex = 1 + ms.findIndex(m => m.lead);
   $('#text').placeholder = r ? T('Message {room}', { room: short(r.name, 60) }) : T('Write a message');
   sendButtons();
 }
@@ -1051,14 +1078,14 @@ function fillTo(keep) {
 // woken even if it sleeps; with the room chosen, every session of the room. Enter does what the choice means:
 // a single session chosen is meant to be reached, so Enter wakes it; the room chosen, Enter only delivers.
 function sendButtons() {
-  const one = $('#to').value.startsWith('card:');
+  const person = /^card:human/i.test($('#to').value), one = $('#to').value.startsWith('card:');
   $('#wake').textContent = one ? 'Wake' : (roomById(ROOM) ? 'Wake everyone' : 'Wake');
-  $('#wake').hidden = !one && !roomById(ROOM);
+  $('#wake').hidden = person || (!one && !roomById(ROOM));
   $('#send').textContent = one ? 'Deliver' : 'Deliver to those at work';
   // On the Square, to everyone: the owner's call to every session at work (owner, 13.12.2026: the P0 button was lost in the
   // page's rewrite of 30.09, and a plain word on the Square reaches no session). mailbox.js isSquareCall delivers it.
   $('#p0all').hidden = !(ROOM === SQUARE && $('#to').value === '');
-  $('#sendHint').textContent = 'Enter ' + (one ? 'wakes and delivers' : 'delivers') + ' · Shift+Enter for a new line';
+  $('#sendHint').textContent = 'Enter ' + (one && !person ? 'wakes and delivers' : 'delivers') + ' · Shift+Enter for a new line';
 }
 $('#to').addEventListener('change', sendButtons);
 $('#wake').addEventListener('click', () => { $('#urgent').checked = true; $('#compose').requestSubmit(); });
@@ -1384,7 +1411,7 @@ $('#compose').addEventListener('submit', async e => {
     // Enter with one session chosen wakes it; the Deliver button, or the room chosen, does not.
     const asked = $('#urgent').dataset.asked; delete $('#urgent').dataset.asked;
     const p0 = asked === 'p0' && ROOM === SQUARE && $('#to').value === '';
-    if (!$('#urgent').checked && asked !== 'deliver' && $('#to').value.startsWith('card:')) $('#urgent').checked = true;
+    if (!$('#urgent').checked && asked !== 'deliver' && $('#to').value.startsWith('card:') && !/^card:human/i.test($('#to').value)) $('#urgent').checked = true;
     // Several agents quoted: each of them gets it by name, in a room as outside one. A word to the
     // room at large reaches nobody's session, so it must not be what a reply to three agents becomes.
     const targets = many.length > 1 ? many.map(a => ({ to: a.agent, toSession: a.card })) : [target()];
@@ -1481,7 +1508,7 @@ function drawApps() {
     quotaLine(quo) + claudeQuotaLine(cq) + (open ? '' : updateLine(upd)) +
     (!open && asks ? '<div class="receipt late"><i></i>' + esc(T('{n} machine(s) ask to link: open the panel', { n: asks })) + '</div>' : '');
   const rest = (pau ? '' : pauseLine(pau)) + (j.claude ? line('Claude Desktop', j.claude, 'claude') : '') + (j.antigravity ? line('Antigravity', j.antigravity, 'antigravity') : '') +
-    supervisorLine(sup, j.antigravity) + machinesLines(mach) + updateLine(upd);
+    supervisorLine(sup, j.antigravity) + machinesLines(mach) + updateLine(upd, true);
   $('#apps').innerHTML = brief +
     '<div><i class="none"></i><button type="button" class="link-btn" data-apps-toggle="1" title="' + esc(T('The applications, the supervisor, the linked machines, Tailscale and invitations')) + '">' +
     esc(open ? '▾ ' + T('Less') : '▸ ' + T('More')) + '</button></div>' +
@@ -1614,7 +1641,12 @@ function pauseLine(p) {
 }
 // A release newer than this board: the offer, what is new in the tooltip, and the button.
 // A git checkout is somebody's working copy and is never overwritten from here.
-function updateLine(u) {
+// more: the panel is unfolded, the quiet line about the version is shown too.
+function updateLine(u, more) {
+  // Nothing newer known: which version this is, and the question asked now. The board asks by itself only a minute after it starts
+  // and every six hours, so a release of an hour ago was nowhere to be seen (23.12.2026).
+  if (u && !u.available && more && u.current) return '<div title="' + esc(u.checkedAt ? 'Last asked ' + fullDate(u.checkedAt) : 'Not asked yet') + '"><i class="none"></i>Version ' + esc(u.current) +
+    (u.error ? ' \u2014 could not ask GitHub: ' + esc(u.error) : '') + ' <button type="button" class="link-btn" data-update-check="1">Check for updates</button></div>';
   if (!u || !u.available) return '';
   const tip = ['This board: ' + u.current].concat(u.notes || []).join('\n');
   const notes = u.page ? ' <a href="' + esc(u.page) + '" target="_blank" rel="noopener">What is new</a>' : '';
@@ -1623,6 +1655,14 @@ function updateLine(u) {
                 : ' <button type="button" class="link-btn" data-update="' + esc(u.latest) + '">Update</button>') + '</div>';
 }
 $('#apps').addEventListener('click', async e => {
+  const chk = e.target.closest('[data-update-check]');
+  if (chk) {
+    chk.disabled = true; chk.textContent = 'Asking\u2026';
+    const r = await fetch('/api/update', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Board-Control': 'update' }, body: '{}' }).then(x => x.json()).catch(x => ({ error: x.message }));
+    if (r.error) alert(T('Not updated: {why}', { why: r.error }));
+    else if (!r.available) { chk.textContent = 'This is the latest version'; return; }
+    return checkApps();
+  }
   const u = e.target.closest('[data-update]');
   if (u) {
     if (!confirm(T('Install version {version}? The board database is snapshotted first, then the board restarts.', { version: u.dataset.update }))) return;
@@ -1642,7 +1682,7 @@ $('#apps').addEventListener('click', async e => {
     else if ('machLink' in d) { mb.textContent = 'Linking…'; r = await post('/api/machines/link', { address: d.machLink }).catch(x => ({ error: x.message })); }
     else if ('machAllow' in d) r = await post('/api/machines/allow', { url: d.machAllow }).catch(x => ({ error: x.message }));
     else if ('machRefuse' in d) r = await post('/api/machines/refuse', { url: d.machRefuse }).catch(x => ({ error: x.message }));
-    else if ('machUnlink' in d) { if (confirm(T('Unlink machine "{name}"?', { name: d.machUnlink }))) r = await post('/api/machines/unlink', { name: d.machUnlink }).catch(x => ({ error: x.message })); }
+    else if ('machUnlink' in d) { if (confirm(T('Unlink machine "{name}"?', { name: d.machUnlink }) + '\n\n' + 'Rooms shared with it stop working until the two are linked again. If it only does not answer, it is off or busy: leave it linked, it comes back by itself.')) r = await post('/api/machines/unlink', { name: d.machUnlink }).catch(x => ({ error: x.message })); }
     else if ('machTrust' in d) {
       if (d.machTrust === 'off' || confirm('Trust this network? Any board on it that asks will be linked without your click. Turn it on only at home.')) {
         r = await post('/api/machines/trust', { on: d.machTrust === 'on' }).catch(x => ({ error: x.message }));

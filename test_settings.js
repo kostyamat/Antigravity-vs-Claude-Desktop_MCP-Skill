@@ -6,6 +6,7 @@ const assert = require('assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-settings-'));
 fs.copyFileSync(path.join(__dirname, 'settings.js'), path.join(dir, 'settings.js'));
+fs.copyFileSync(path.join(__dirname, 'config-file.js'), path.join(dir, 'config-file.js'));
 fs.writeFileSync(path.join(dir, 'bridge_config.json'), JSON.stringify({ maxFileGB: 'lots', other: 1 }));
 const s = require(path.join(dir, 'settings.js'));
 try {

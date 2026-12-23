@@ -88,7 +88,7 @@ function targets(rec, deps) {
       leadOfHelper.set(String(h.helper).toLowerCase(), new Set(names.map(x => String(x).trim().toLowerCase()).filter(Boolean)));
     }
     const from = String(rec.fromSession || '').trim().toLowerCase();
-    const fromOwner = /^human/.test(from);
+    const fromOwner = require('./people').hasOwnersWord(rec, bridgeDb);
     const db = bridgeDb.getDb();
     const now = Date.now(), activeMs = delivery.activeMs();
     for (const r of delivery.of(rec, { bridgeDb })) {
@@ -152,8 +152,9 @@ function wakeAntigravity(rec) {
     // The owner is the exception to "no receipts": he gives tasks on the board
     // and reads the results there, and silence from every window reads as being
     // ignored.
-    const fromOwner = /^human/i.test(String(rec.fromSession || ''));
-    const prompt = `🔔 Board message #${rec.id} from ${rec.from}` +
+    const people = require('./people');
+    const fromOwner = people.hasOwnersWord(rec), who = people.tag(rec);
+    const prompt = `🔔 Board message #${rec.id} from ${rec.from}${who ? ' (' + who + ')' : ''}` +
       `${rec.topic ? ' (topic: ' + rec.topic + ')' : ''}${rec.room ? ' in room ' + rec.room : ''}\n` +
       `"${bodyText.slice(0, 300)}"\n` +
       `Read it with get_messages. Act on it if it is yours. ` +

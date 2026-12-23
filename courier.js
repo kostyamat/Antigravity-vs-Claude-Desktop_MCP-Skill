@@ -38,7 +38,7 @@ function ensureTable(bridgeDb) {
 }
 
 const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
-const isOwnerWake = m => /^human/i.test(String(m.fromSession || '')) && m.priority === 'wake';
+const isOwnerWake = m => m.priority === 'wake' && require('./people').hasOwnersWord(m);
 const lastPostOf = (db, w) => { try { const r = db.prepare('SELECT ts FROM messages WHERE from_session = ? ORDER BY ts DESC LIMIT 1').get(w); return r ? Date.parse(r.ts) : 0; } catch (_) { return 0; } };
 
 // Unread mail of deaf windows, to report now: [{ msg, win, name, wake }] (wake: the owner pressed Wake for it). deps: { bridgeDb, router, mailbox, listening, settings }.

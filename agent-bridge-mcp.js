@@ -82,8 +82,9 @@ function readConfig() {
   return Object.assign({}, CONFIG_DEFAULTS);
 }
 
+// bridge_setup's own keys and no others: the file has other writers (config-file.js).
 function writeConfig(cfg) {
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(cfg, null, 2), 'utf8');
+  require('./config-file').patch(CONFIG_FILE, Object.fromEntries(Object.keys(CONFIG_DEFAULTS).map(k => [k, cfg[k]])));
 }
 
 /**
@@ -264,6 +265,8 @@ function renderOne(m, full, isNew) {
   const head = [];
   head.push(`${mark(m)} #${m.id}${isNew ? ' 🆕' : ''}`);
   head.push(`${m.from}${m.fromSession ? ` (session ${m.fromSession})` : ''}`);
+  const person = require('./people').tag(m, bridgeDb);
+  if (person) head.push(`[${person}]`);
   head.push(`→ ${m.to || 'all'}${m.toSession ? ` (session ${m.toSession})` : ''}`);
   const meta = [];
   if (m.priority && m.priority !== 'normal') meta.push(m.priority);
@@ -1260,6 +1263,7 @@ function doInviteToRoom(id, a) {
   if (!room) return fail(id, `invite_to_room: no single room matches "${a.room}" — see list_rooms.`);
   const card = String(a.card || '').trim();
   if (!card) return fail(id, 'invite_to_room: `card` is required — see list_cards.');
+  if (/^human/i.test(card)) return fail(id, 'invite_to_room: a person is let into a room by the owner only, on the board page. Ask him.');
   const known = cardsLib.allCards({ names: boardNames() }).find(c => c.id === card);
   const agent = (known && known.agent) || (/^local_/.test(card) ? 'Claude' : 'Gemini');
   try { bridgeDb.addRoomMember(room.id, card, agent); }
@@ -1275,6 +1279,7 @@ function doInviteToRoom(id, a) {
 function doCreateRoom(id, a) {
   const cards = (a.cards || []).map(c => String(c).trim()).filter(Boolean);
   if (!cards.length) return fail(id, 'create_room: `cards` is empty — a room needs at least one window.');
+  if (cards.some(c => /^human/i.test(c))) return fail(id, 'create_room: a person is let into a room by the owner only, on the board page. Make the room without them and ask him.');
 
   // A member is a window id, a run id of one, or a project: all three resolve
   // to the window (or the project's line) the room will hold.

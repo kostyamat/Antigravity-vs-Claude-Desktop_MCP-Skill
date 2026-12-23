@@ -100,11 +100,7 @@ function set(key, value) {
   if (!s) return { error: `"${key}" is not a setting of this page` };
   const c = coerce(s, value);
   if (c.error) return { error: c.error };
-  const cfg = readConfig();
-  if (c.value === undefined) delete cfg[key]; else cfg[key] = c.value;
-  const tmp = CONFIG_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2), 'utf8');
-  fs.renameSync(tmp, CONFIG_FILE);
+  const cfg = require('./config-file').patch(CONFIG_FILE, { [key]: c.value });
   return { key, value: get(key, cfg), restart: !!s.restart };
 }
 

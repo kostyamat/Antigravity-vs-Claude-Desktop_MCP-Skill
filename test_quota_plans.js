@@ -7,6 +7,7 @@ const fs = require('fs'), os = require('os'), path = require('path');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-plans-'));
 fs.copyFileSync(path.join(__dirname, 'quota-plans.js'), path.join(dir, 'quota-plans.js'));
+fs.copyFileSync(path.join(__dirname, 'config-file.js'), path.join(dir, 'config-file.js'));
 const cfgFile = path.join(dir, 'bridge_config.json');
 const write = o => fs.writeFileSync(cfgFile, JSON.stringify(o));
 const read = () => JSON.parse(fs.readFileSync(cfgFile, 'utf8'));

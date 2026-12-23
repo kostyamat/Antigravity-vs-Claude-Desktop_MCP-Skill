@@ -85,9 +85,7 @@ function set(kind, account, patch) {
     all[key] = next;
   }
   cfg.quotaPlans = all;
-  const tmp = CONFIG_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2), 'utf8');
-  fs.renameSync(tmp, CONFIG_FILE);
+  require('./config-file').patch(CONFIG_FILE, { quotaPlans: all });
   return Object.assign({ kind: kind === 'claude' ? 'claude' : 'antigravity', account: String(account).trim() }, forAccount(kind, account, cfg));
 }
 

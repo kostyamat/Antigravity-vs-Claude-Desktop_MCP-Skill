@@ -931,10 +931,10 @@ try {
 console.log('\n[8/8] Verifying bridge_config.json...');
 const configPath = path.join(SCRIPTS_DIR, 'bridge_config.json');
 try {
-  let cfg = { adminName: '', agents: ['Claude', 'Gemini'], ringOnP0: true, uiPort: 8787, language: 'en' };
-  if (fs.existsSync(configPath)) {
-    cfg = Object.assign({}, cfg, JSON.parse(fs.readFileSync(configPath, 'utf8')));
-  }
+  const configFile = require('./config-file');
+  const base = { adminName: '', agents: ['Claude', 'Gemini'], ringOnP0: true, uiPort: 8787, language: 'en' };
+  const before = configFile.readNow(configPath);
+  const cfg = Object.assign({}, base, before);
   // Remembered so the next run can tell an update from a re-run, and name what moved.
   cfg.installedVersion = VERSION || cfg.installedVersion || '';
   cfg.installedAt = new Date().toISOString();
@@ -942,7 +942,7 @@ try {
   cfg.contractsDir = CONTRACTS_DIR;
   cfg.sandboxDir = SANDBOX_DIR;
   if (roomsFromHistoryDone) cfg.roomsFromHistory = roomsFromHistoryDone;
-  fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2), 'utf8');
+  configFile.patch(configPath, configFile.changed(JSON.stringify(before), cfg));
   console.log(`  ✅ Config saved (Administrator: ${cfg.adminName || 'Not configured'}, Port: ${cfg.uiPort}` +
     (cfg.installedVersion ? `, version ${cfg.installedVersion}` : '') + ')');
 } catch (e) {

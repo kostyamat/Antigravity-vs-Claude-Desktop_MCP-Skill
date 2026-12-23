@@ -9,7 +9,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-invite-'));
 function copy(name) {
   const dir = path.join(root, name);
   fs.mkdirSync(dir);
-  for (const f of ['machine-invite.js', 'peer-link.js', 'settings.js', 'tailscale-setup.js']) fs.copyFileSync(path.join(__dirname, f), path.join(dir, f));
+  for (const f of ['machine-invite.js', 'peer-link.js', 'settings.js', 'config-file.js', 'tailscale-setup.js']) fs.copyFileSync(path.join(__dirname, f), path.join(dir, f));
   fs.writeFileSync(path.join(dir, 'bridge_config.json'), JSON.stringify({ machineName: name }));
   return { dir, inv: require(path.join(dir, 'machine-invite.js')), pl: require(path.join(dir, 'peer-link.js')) };
 }

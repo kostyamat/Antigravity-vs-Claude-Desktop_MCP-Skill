@@ -44,7 +44,7 @@ function prepare(home) {
 // and the waker, to leave the supervisor's Antigravity conversation asleep for it (wake-antigravity.js).
 function takes(cfg, rec) {
   if (!cfg || !cfg.enabled || !rec || !cfg.room || String(rec.room || '') !== cfg.room) return false;
-  if (!/^human/i.test(String(rec.fromSession || ''))) return false;
+  if (!require('./people').isOwnerHere(rec.fromSession)) return false;      // the owner of this machine, nobody of another
   return cfg.who === 'haiku' || (cfg.who === 'auto' && Boolean((cfg.paused || {}).gemini));
 }
 

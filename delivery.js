@@ -141,7 +141,7 @@ function recipients(m, deps) {
     try { room = bridgeDb.getRoom(String(m.room).trim()); } catch (_) {}
     if (!roomWordCounts(bridgeDb, m, from)) return [];
     for (const mem of (room && room.members) || []) {
-      if (isHumanId(mem.card)) continue;
+      if (isHumanId(mem.card)) { if (/@/.test(mem.card)) add(mem.card, 'human'); continue; }      // a person of another machine (people.js) hears it too
       if (wantsKind(m, mem.card)) add(mem.card, mem.agent || kindOf(mem.card));
     }
     return [...out.values()];

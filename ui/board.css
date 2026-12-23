@@ -336,3 +336,7 @@ details.wgroup > summary .count { color: var(--ink-3); letter-spacing: 0; }
 
 .older { display: block; margin: 10px auto; padding: 6px 16px; border: 1px solid var(--line, #8884); border-radius: 14px; background: transparent; color: inherit; font: inherit; cursor: pointer; opacity: .8 }
 .older:hover { opacity: 1 }
+/* A person of another machine in a room, and what this person's word weighs there. */
+.member.person { max-width: 420px; }
+.member .member-role { font: inherit; font-size: 11px; padding: 1px 4px; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 4px; opacity: .8; }
+.member .member-role option { color: initial; background: initial; }

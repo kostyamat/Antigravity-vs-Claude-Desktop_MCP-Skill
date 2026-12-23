@@ -114,7 +114,7 @@ function createRouter(bridgeDb, cardsLib) {
   // members'; and an id shaped like an Antigravity conversation is one unless the
   // board has seen Claude sign with it — the id of a run that has since ended,
   // which no card remembers. Such a run was once listed as "Gemini window ed15".
-  const claudeRuns = new Map();
+  const claudeRuns = new Map(), notClaude = new Map();
   const agentOf = card => {
     const c = String(card || '');
     if (/^local_/.test(c)) return 'Claude';
@@ -122,6 +122,7 @@ function createRouter(bridgeDb, cardsLib) {
       const m = bridgeDb.lineMembers(c);
       if (m.length) return m[0].agent || (/^local_/.test(m[0].member) ? 'Claude' : 'Gemini');
     } catch (_) {}
+    if (Date.now() - (notClaude.get(c) || 0) < 60000) return 'Gemini';
     if (!claudeRuns.has(c)) {
       let seen = false;
       try {
@@ -129,7 +130,7 @@ function createRouter(bridgeDb, cardsLib) {
         seen = Boolean(db.prepare("SELECT 1 FROM messages WHERE from_session = ? AND from_agent = 'Claude' LIMIT 1").get(c)) &&
                !db.prepare("SELECT 1 FROM messages WHERE from_session = ? AND from_agent = 'Gemini' LIMIT 1").get(c);
       } catch (_) {}
-      if (!seen) return 'Gemini';          // not cached: it may still sign as Claude later
+      if (!seen) { notClaude.set(c, Date.now()); return 'Gemini'; }          // for a minute only: it may still sign as Claude later
       claudeRuns.set(c, true);
     }
     return 'Claude';
@@ -254,7 +255,7 @@ function createRouter(bridgeDb, cardsLib) {
     const out = [];
     for (let i = 0; i < board.length; i++) {
       const m = board[i];
-      if (!isHuman(m.fromSession) || new Date(m.ts).getTime() < since) continue;
+      if (!require('./people').hasOwnersWord(m, bridgeDb) || new Date(m.ts).getTime() < since) continue;
       const toMe = m.toSession && mineSet.has(String(m.toSession));
       const inMyRoom = m.room && rooms.has(m.room);
       if (!toMe && !inMyRoom) continue;

@@ -35,9 +35,28 @@ const GEMINI_ANNOTATIONS = path.join(GEMINI_HOME, 'annotations');
 // annotations/<id>.pbtxt first (title:"..."); conversation_summaries.db is its
 // cache of that for the sidebar, rebuilt from these files. A rename overwrites
 // the automatic name everywhere and the automatic name is not kept.
+// What was made of a file, kept until the file changes (its time or size). Every list of windows read and parsed hundreds of card
+// files and opened dozens of databases, in one go, several times a minute; the board is one thread and answered nobody meanwhile: up to
+// 2.4 s, and a linked machine that waits 2.5 s called this one silent (23.12.2026).
+const made = new Map();
+function ofFile(file, make, also) {
+  let sign;
+  try { const s = fs.statSync(file); sign = s.mtimeMs + ':' + s.size; } catch (_) { made.delete(file); return make(); }
+  if (also) { try { const s = fs.statSync(also); sign += ':' + s.mtimeMs + ':' + s.size; } catch (_) {} }
+  const had = made.get(file);
+  if (had && had.sign === sign) return had.value;
+  const value = make();
+  if (made.size > 20000) made.clear();
+  made.set(file, { sign, value });
+  return value;
+}
 function annotatedTitle(id) {
+  const file = path.join(GEMINI_ANNOTATIONS, id + '.pbtxt');
+  return ofFile(file, () => titleIn(file));
+}
+function titleIn(file) {
   try {
-    const t = fs.readFileSync(path.join(GEMINI_ANNOTATIONS, id + '.pbtxt'), 'utf8');
+    const t = fs.readFileSync(file, 'utf8');
     const m = t.match(/(?:^|\s)title:"((?:[^"\\]|\\.)*)"/);
     return m ? m[1].replace(/\\(.)/g, '$1') : '';
   } catch (_) {
@@ -124,7 +143,7 @@ function claudeRecords(acct) {
         files = fs.readdirSync(path.join(base, ws)).filter(f => f.startsWith('local_') && f.endsWith('.json'));
       } catch (_) { continue; }
       for (const f of files) {
-        const d = readJson(path.join(base, ws, f));
+        const d = ofFile(path.join(base, ws, f), () => readJson(path.join(base, ws, f)));
         if (!d || !d.sessionId) continue;
         const prev = byId.get(d.sessionId);
         const at = Number(d.lastActivityAt || d.lastFocusedAt || 0);
@@ -247,6 +266,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // A child is shown under its parent window with the task it was given; an empty one is
 // dropped. Asked only for files without a summary, so the big ones are rarely opened.
 function conversationKind(id, known) {
+  const file = path.join(GEMINI_CONVERSATIONS, id + '.db');
+  return ofFile(file, () => kindIn(id, known), file + '-wal');
+}
+function kindIn(id, known) {
   try {
     const { DatabaseSync } = require('./sqlite');
     const db = new DatabaseSync(path.join(GEMINI_CONVERSATIONS, id + '.db'), { readOnly: true });

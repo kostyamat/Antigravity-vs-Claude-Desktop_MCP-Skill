@@ -250,7 +250,7 @@ def main():
                     tgt = (" → [%s]" % to_sess) if to_sess else ""
                     # The owner is answered on the board, in the room he wrote in.
                     owner = " · OWNER — ack first in one line (taken / preparing the answer), then the result; replyTo #%d" % m["id"] \
-                        if (m.get("fromSession") or "").lower().startswith("human") else ""
+                        if m.get("owner", (m.get("fromSession") or "").lower().startswith("human") and "@" not in (m.get("fromSession") or "")) else ""
                     print("%s #%d [%s] %s%s%s — %s"
                           % (mark, m["id"], m.get("status") or "-", m.get("topic") or "", tgt, owner, m.get("message") or ""),
                           flush=True)

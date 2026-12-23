@@ -35,6 +35,7 @@ const supervisor = require('./supervisor').createSupervisor({
   bridgeDb, cardsLib, router, home: path.resolve(__dirname), wake: m => wakeAntigravity(m), launch: app => launchApp(app)
 });
 const ownerWaiting = require('./owner-waiting');
+const people = require('./people');
 const roomSearch = require('./room-search').createRoomSearch({ bridgeDb, router, machineName: () => require('./peer-link').machineName() });
 const agQuota = require('./antigravity-quota');
 let quotaSeen = { at: 0, value: null };
@@ -249,6 +250,7 @@ function apiPost(data) {
     }
   }
   if (!to) to = 'all';
+  if (people.isRemote(toSession)) to = people.nameOf(bridgeDb, toSession);
 
   // If toSession belongs to a different agent, clear it to prevent cross-agent routing defects
   if (to && to !== 'all' && toSession) {
@@ -282,7 +284,7 @@ function apiPost(data) {
     toSession,
     replyTo,
     topic,
-    priority,
+    priority: people.isPerson(toSession) && priority === 'wake' ? 'normal' : priority,
     status,
     progress: '',
     message: text.length > INLINE_LIMIT ? (text.slice(0, INLINE_LIMIT) + '\n…') : text,
@@ -320,6 +322,13 @@ function apiPost(data) {
 // and carries the calls that bring it in. Adding a member and saying nothing
 // left the owner to carry the room id to the window by hand.
 function inviteFromOwner(owner, room, card, known) {
+  // A person of another machine is told, not asked to join: the room is on his board already.
+  if (people.isRemote(card)) return apiPost({
+    from: String(owner || '').trim() || ownerName(), room: room.id, to: people.nameOf(bridgeDb, card), toSession: card, status: 'info',
+    text: `You are in the room "${room.name}" now. It is on your board under the same name: read and write here, no session of yours is needed. ` +
+      (people.roleOf(bridgeDb, room.id, card) === 'owner' ? 'The agents of this machine take your word here as the owner\'s.'
+        : 'You are a guest here: the agents of this machine hear and answer you; what needs the owner\'s word they ask the owner.')
+  });
   const agent = (known && known.agent) || (/^local_/.test(card) ? 'Claude' : 'Gemini');
   return apiPost({
     from: String(owner || '').trim() || ownerName(),
@@ -333,8 +342,12 @@ function inviteFromOwner(owner, room, card, known) {
 async function ownerRoomMember(action, id, card, agentHint, from) {
   const known = new Map(cardsLib.allCards({ allAccounts: true }).map(c => [c.id, c]));
   const by = from || ownerName();
+  if (people.isPerson(card)) {
+    if (!people.isRemote(card)) throw new Error('the owner of this machine is in every room of his board already');
+    if (!peerLink.parseAddress(card)) throw new Error(`no machine "${people.machineOf(card)}" is linked here`);
+  }
   if (action === 'add') {
-    const out = bridgeDb.addRoomMember(id, card, (known.get(card) || {}).agent || agentHint || '', { owner: true });
+    const out = bridgeDb.addRoomMember(id, card, people.isPerson(card) ? 'human' : (known.get(card) || {}).agent || agentHint || '', { owner: true });
     const room = bridgeDb.getRoom(id);
     // A window of another machine gets the room there first, then the invitation in it.
     if (room && peerLink.parseAddress(card)) { try { await peerLink.syncRooms(peerDeps); } catch (_) {} }
@@ -346,7 +359,10 @@ async function ownerRoomMember(action, id, card, agentHint, from) {
   const room = bridgeDb.getRoom(id);
   const was = room && (room.members || []).find(m => m.card === card);
   const out = bridgeDb.removeRoomMember(id, card, { by });
-  if (room && was) {
+  if (room && was && people.isPerson(card)) {
+    apiPost({ from: 'Board', fromSession: 'board/rooms', room: room.id, to: people.nameOf(bridgeDb, card), toSession: card, status: 'info',
+      text: `The owner took you out of the room "${room.name}". What you write in it is no longer delivered here.` });
+  } else if (room && was) {
     const agent = was.agent || ((known.get(card) || {}).agent) || (/^local_/.test(card) ? 'Claude' : 'Gemini');
     // Told by the board, not in the owner's name: a notice, not a question he waits on.
     apiPost({ from: 'Board', fromSession: 'board/rooms', room: room.id, to: agent, toSession: card, status: 'info',
@@ -463,7 +479,9 @@ function apiRooms() {
   rooms = rooms.map(r => {
     const origin = bridgeDb.roomOrigin(r.id);
     const shared = [...peerLink.machinesOf(r)];
-    return origin || shared.length ? Object.assign({}, r, { origin, sharedWith: shared }) : r;
+    if (!origin && !shared.length) return r;
+    const machines = [...new Set(shared.concat(origin || []))];
+    return Object.assign({}, r, { origin, sharedWith: shared, people: people.inRoom(bridgeDb, r, machines) });
   });
   // Pinned by the owner: the order readRooms gave, under the supervisor's room.
   rooms = rooms.map(r => r.pinned_at ? Object.assign({}, r, { pinned: true, ownerPinned: true }) : r);
@@ -790,9 +808,11 @@ const server = http.createServer((req, res) => {
         if (what === 'create') {
           const cards = (d.cards || []).map(x => String(x).trim()).filter(Boolean);
           const known = new Map(cardsLib.allCards({ allAccounts: true }).map(c => [c.id, c]));
-          const members = cards.map(c => ({ card: c, agent: (known.get(c) || {}).agent || '' }));
+          if (cards.some(c => people.isPerson(c) && !peerLink.parseAddress(c))) throw new Error('that machine is not linked');
+          const members = cards.map(c => ({ card: c, agent: people.isPerson(c) ? 'human' : (known.get(c) || {}).agent || '' }));
           out = bridgeDb.createRoom(d.name || 'room', members, cardsLib.currentAccount() || '');
           if (out && out.id) {
+            if (members.some(m => peerLink.parseAddress(m.card))) { try { await peerLink.syncRooms(peerDeps); } catch (_) {} }
             for (const m of members) inviteFromOwner(d.from, out, m.card, known.get(m.card));
           }
         } else if (what === 'add' || what === 'remove') {
@@ -802,6 +822,12 @@ const server = http.createServer((req, res) => {
           } else {
             out = await ownerRoomMember(what, String(d.id || ''), String(d.card || ''), d.agent || '', String(d.from || '').trim());
           }
+        } else if (what === 'role') {
+          // What the word of a person of another machine weighs for the agents HERE: this board's own decision, also in a room made there.
+          const role = people.setRole(bridgeDb, String(d.id || ''), String(d.card || ''), String(d.role || ''), ownerName());
+          apiPost({ from: 'Board', fromSession: 'board/rooms', room: String(d.id), to: people.nameOf(bridgeDb, d.card), toSession: d.card, status: 'info',
+            text: role === 'owner' ? 'In this room the agents of this machine now take your word as the owner\'s.' : 'In this room you are a guest now: the agents of this machine hear and answer you; what needs the owner\'s word they ask the owner.' });
+          out = { ok: true, role };
         } else if (what === 'temporary') {
           // The owner marks a room as one for a single talk (or takes the mark off): its members may then close it for good.
           out = bridgeDb.setRoomTemporary(String(d.id || ''), d.on !== false);
@@ -1112,7 +1138,7 @@ function raiseTargetEnvironment(m) {
     if (!directed && !toSession) {
       // What the owner says in a room is for its members: whichever of their applications is
       // closed is brought up. Agents talking to the room at large raise nobody.
-      if (m.room && /^human/i.test(String(m.fromSession || ''))) {
+      if (m.room && people.hasOwnersWord(m, bridgeDb)) {
         const started = [];
         const members = ((bridgeDb.getRoom(m.room) || {}).members || []).map(x => String(x.agent || '').toLowerCase());
         if (members.includes('gemini')) started.push(...launchApp('antigravity'));
@@ -1286,17 +1312,16 @@ function listen(port, retries = 30) {
 
 let lastSeenId = 0;
 try {
-  const initial = readBoard();
-  if (Array.isArray(initial)) {
-    lastSeenId = Math.max(0, ...initial.map(m => m.id || 0));
-  }
+  lastSeenId = Number(bridgeDb.getDb().prepare('SELECT COALESCE(MAX(id), 0) n FROM messages').get().n) || 0;
 } catch (_) {}
 
 setInterval(() => {
   try {
-    const board = readBoard();
+    // One indexed question; the messages themselves only when there are new ones (13 000 were read and parsed here every time).
+    const top = Number(bridgeDb.getDb().prepare('SELECT COALESCE(MAX(id), 0) n FROM messages').get().n) || 0;
+    if (top <= lastSeenId) return;
+    const board = readBoard({ since: lastSeenId });
     if (!Array.isArray(board)) return;
-    const top = Math.max(0, ...board.map(m => m.id || 0));
     // Stopped by the owner: mail neither starts an application nor wakes a window, now or after.
     if (top > lastSeenId && bridgeDb.boardPaused()) { lastSeenId = top; return; }
     if (top > lastSeenId) {
@@ -1447,8 +1472,7 @@ function retentionSweep() {
     try { cfg = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (_) { return; }
     if (!cfg.retentionSince) {
       cfg.retentionSince = new Date().toISOString();
-      fs.writeFileSync(file + '.tmp', JSON.stringify(cfg, null, 2), 'utf8');
-      fs.renameSync(file + '.tmp', file);
+      require('./config-file').patch(file, { retentionSince: cfg.retentionSince });
     }
     const floor = Date.parse(cfg.retentionSince) || Date.now();
     const files = require('./file-transfer').sweep(bridgeDb, settings.get('fileKeepDays', cfg), Date.now(), floor);

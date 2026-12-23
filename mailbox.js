@@ -16,7 +16,7 @@
 // echo, and how far it has read, does not: another window of the project posting
 // is somebody else talking, and what that window read this one has not seen.
 
-const { isHuman } = require('./room-routing');
+const people = require('./people');
 const delivery = require('./delivery');
 
 const URGENT_STATUSES = ['question', 'blocked', 'done', 'answer'];
@@ -100,7 +100,7 @@ function createMailbox(bridgeDb, router) {
     // May this message wake a SLEEPING session.
     const wakesDormant = m => {
       if (sender(m) === 'board/courier') return m.topic === 'courier-wake';   // the owner's Wake, relayed; a report wakes nobody
-      if (isHuman(m.fromSession)) return m.priority === 'wake';        // the owner pressed Wake (board page)
+      if (people.isPerson(m.fromSession)) return m.priority === 'wake' && people.hasOwnersWord(m, bridgeDb);        // the owner pressed Wake (board page)
       return isDirect(m) && leadsAny().has(sender(m));
     };
 
@@ -151,7 +151,8 @@ function createMailbox(bridgeDb, router) {
 }
 
 function oneLine(m) {
-  return `#${m.id} ${m.from}${m.room ? ' [' + m.room + ']' : ''}${m.status && m.status !== 'info' ? ' ' + m.status : ''}: ` +
+  const guest = people.isRemote(m.fromSession) ? ` (${people.hasOwnersWord(m) ? 'with the owner\'s say' : 'GUEST'}, ${people.machineOf(m.fromSession)})` : '';
+  return `#${m.id} ${m.from}${guest}${m.room ? ' [' + m.room + ']' : ''}${m.status && m.status !== 'info' ? ' ' + m.status : ''}: ` +
     String(m.message || '').replace(/\s+/g, ' ').slice(0, 110);
 }
 
@@ -181,7 +182,7 @@ if (require.main === module) {
         .filter(m => boxes.some(b => b.isUrgent(m)) && !boxes.some(b => b.isMyOwn(m)));
       const list = found.map(m => ({
         id: m.id, priority: m.priority || 'normal', status: m.status || '', topic: m.topic || '',
-        toSession: m.toSession || '', fromSession: m.fromSession || '',
+        toSession: m.toSession || '', fromSession: m.fromSession || '', owner: people.hasOwnersWord(m, bridgeDb),
         message: String(m.message || '').replace(/\s+/g, ' ').slice(0, 150) }));
       process.stdout.write(JSON.stringify({ list }));
     }

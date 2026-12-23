@@ -400,7 +400,7 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
       rows = bridgeDb.getDb().prepare('SELECT id, message, from_session, room FROM messages WHERE ts > ? ORDER BY id').all(since);
     } catch (_) { return null; }
     const conv = config().conversation || '';
-    const word = rows.find(m => isHuman(m.from_session) && RESUME_WORD.test(String(m.message || '').replace(/^(>.*\n)+\s*/, '')) &&
+    const word = rows.find(m => require('./people').isOwnerHere(m.from_session) && RESUME_WORD.test(String(m.message || '').replace(/^(>.*\n)+\s*/, '')) &&
       (String(m.room || '') === String(room || '') || (conv && String(m.message).includes(conv))));
     if (!word) return null;
     const text = String(word.message);

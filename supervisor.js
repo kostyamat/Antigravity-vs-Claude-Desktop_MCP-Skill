@@ -72,10 +72,11 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
     return c;
   };
   function save(patch) {
-    const all = readAll();
-    all.supervisor = Object.assign({}, DEFAULTS, config(), patch, { board: boardNow() });
-    fs.writeFileSync(configFile, JSON.stringify(all, null, 2), 'utf8');
-    return all.supervisor;
+    return require('./config-file').patch(configFile, now => {
+      const mine = Object.assign({}, DEFAULTS, now.supervisor || {});
+      if (mine.board && mine.board !== boardNow()) mine.handled = {};
+      return { supervisor: Object.assign(mine, patch, { board: boardNow() }) };
+    }).supervisor;
   }
 
   // A line on the board from the supervisor itself (the rule half, not the model).

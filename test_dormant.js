@@ -32,7 +32,13 @@ function watch(ms, activeMs, input, extra) {
     const t = setTimeout(() => { p.kill(); resolve({ code: null, err }); }, ms);
     p.on('exit', code => { clearTimeout(t); resolve({ code, err }); });
     p.stdin.end(JSON.stringify(input || {}));
-    if (onStart) setTimeout(onStart, 800);
+    // Once the watchman has taken its lock (it clears the mark right after), not after a fixed time: at full load it needs seconds to start.
+    if (onStart) {
+      const lock = path.join(dir, 'run', `rewake_${WIN}.json`);
+      const poll = setInterval(() => { let pid = 0; try { pid = JSON.parse(fs.readFileSync(lock, 'utf8')).pid; } catch (_) {}
+        if (pid === p.pid) { clearInterval(poll); setTimeout(onStart, 150); } }, 20);
+      p.on('exit', () => clearInterval(poll));
+    }
   });
 }
 function hook(mode) {

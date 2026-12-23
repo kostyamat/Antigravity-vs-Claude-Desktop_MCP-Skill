@@ -78,8 +78,7 @@ function setInbox(machine, folder) {
   const cfg = readCfg();
   cfg.fileInbox = Object.assign({}, cfg.fileInbox || {});
   if (f) cfg.fileInbox[m] = path.resolve(f); else delete cfg.fileInbox[m];
-  fs.writeFileSync(file + '.tmp', JSON.stringify(cfg, null, 2), 'utf8');
-  fs.renameSync(file + '.tmp', file);
+  require('./config-file').patch(file, { fileInbox: cfg.fileInbox });
   return { machine: m, folder: inboxDir(m, cfg), set: !!f };
 }
 

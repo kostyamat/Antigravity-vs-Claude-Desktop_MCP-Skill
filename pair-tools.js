@@ -111,7 +111,7 @@ function createPairTools({ bridgeDb, cardsLib, router, rules, stands, ok, fail, 
     if (router.same(cur.lead, me)) by = `its lead "${router.nameOf(cur.lead)}"`;
     else if (a.approval) {
       const m = bridgeDb.getMessageById(Number(a.approval));
-      if (m && isHuman(m.fromSession)) by = `the owner, #${m.id}`;
+      if (m && require('./people').isOwnerHere(m.fromSession)) by = `the owner, #${m.id}`;      // himself, not a person of another machine
       else return fail(id, `set_helper: #${a.approval} is not a message from the owner.`);
     } else {
       return fail(id, `set_helper: only the lead of "${router.nameOf(helper)}" ("${router.nameOf(cur.lead)}") gives leave to use it. ` +

@@ -42,6 +42,7 @@ assert.deepStrictEqual(peerLink.parseTailnet('not json'), []);
   const fs = require('fs'), os = require('os'), path = require('path');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-trust-'));
   fs.copyFileSync(path.join(__dirname, 'peer-link.js'), path.join(dir, 'peer-link.js'));
+fs.copyFileSync(path.join(__dirname, 'config-file.js'), path.join(dir, 'config-file.js'));
   fs.writeFileSync(path.join(dir, 'bridge_config.json'), JSON.stringify({ machineName: 'laptop', trustNetwork: true, peers: [] }));
   const copy = require(path.join(dir, 'peer-link.js'));
   (async () => {

@@ -46,12 +46,17 @@ function readConfig() {
   try { mtime = fs.statSync(CONFIG_FILE).mtimeMs; } catch (_) { configCache = null; return {}; }
   if (configCache && configCache.mtime === mtime) return configCache.cfg;
   let cfg = {};
-  try { cfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) || {}; } catch (_) { cfg = {}; }
-  configCache = { mtime, cfg };
+  let raw = '';
+  try { raw = fs.readFileSync(CONFIG_FILE, 'utf8'); cfg = JSON.parse(raw) || {}; }
+  catch (_) { if (configCache) return configCache.cfg; cfg = {}; }      // met half-written: what was known a moment ago, asked again next time
+  configCache = { mtime, cfg, raw };
   return cfg;
 }
+// Only what this caller changed since it read the file goes into it (config-file.js): others write there too.
 function writeConfig(cfg) {
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(cfg, null, 2), 'utf8');
+  const file = require('./config-file');
+  const before = configCache && configCache.cfg === cfg ? configCache.raw : JSON.stringify(readConfig());
+  file.patch(CONFIG_FILE, file.changed(before, cfg));
   configCache = null;
 }
 
@@ -575,6 +580,9 @@ async function pump(deps) {
           again.add(m.id + '@' + machine);
           bridgeDb.getDb().prepare("UPDATE peer_rooms SET hash = '' WHERE room = ? AND machine = ? AND hash <> 'letterbox'").run(m.room, machine);
           setRef(bridgeDb, m.id, machine, 0, 'waiting');
+        } else if (r.status === 403 && /is not linked to yours/.test(String(r.json.error))) {
+          // That board has unlinked this machine, or was set up anew and has not linked it yet: the letter waits, like for a machine asleep.
+          if (!relay) waiting(deps, m, where, 'it does not have this machine among its linked ones: on its board page, under Machines, Allow or Link it');
         } else {
           setRef(bridgeDb, m.id, machine, 0, 'refused');
           if (relay) continue;
@@ -681,6 +689,14 @@ function deliver(deps, machine, p) {
     : human ? ((parent && parent.room) || '') : ((parent && parent.room) || roomFor(bridgeDb, machine, win, agent));
   const said = String(p.fromSession || 'unknown');
   const sender = /@/.test(said) ? said : `${said}@${machine}`;      // passed on from a third machine: it is named already
+  // A person of another machine (people.js): sent out of this room by the owner, he is not heard in it; a guest wakes nobody
+  // and rings no alarm, whatever button he pressed there.
+  const people = require('./people');
+  let priority = ['P0', 'fyi', 'wake'].includes(p.priority) ? p.priority : 'normal';
+  if (people.isRemote(sender)) {
+    if (shared && bridgeDb.removedFromRoom(shared.id, sender)) return { status: 403, json: { error: `the owner of ${machineName()} took you out of room "${shared.name}"` } };
+    if (!human && priority !== 'fyi' && !people.hasOwnersWord({ fromSession: sender, room }, bridgeDb)) priority = 'normal';
+  }
   // Said to everyone in this machine's letterbox there: its windows named there read it here.
   if (toRoom && !shared && room && Array.isArray(p.letterbox)) {
     const r = bridgeDb.getRoom(room);
@@ -737,7 +753,7 @@ function deliver(deps, machine, p) {
     ts: new Date().toISOString(), from: String(p.from || '?'), fromSession: sender,
     to: human ? (readConfig().adminName || 'all') : elsewhere ? (String(p.toName || '').trim() || `owner @ ${machine}`) : (agent || 'all'),
     toSession: human ? 'human/web' : (elsewhere || win || ''), room,
-    replyTo: parent ? parent.id : null, topic: String(p.topic || ''), priority: ['P0', 'fyi', 'wake'].includes(p.priority) ? p.priority : 'normal',
+    replyTo: parent ? parent.id : null, topic: String(p.topic || ''), priority,
     status: String(p.status || 'info'), progress: String(p.progress || ''), message: text, file, readBy: []
   });
   setRef(bridgeDb, rec.id, machine, remoteId, 'received', uid);
@@ -787,7 +803,7 @@ async function handle(req, res, deps) {
       const list = deps.cardsLib.allCards({ sinceHours: hours, allAccounts: true, names: deps.names ? deps.names() : undefined })
         .filter(c => c.agent !== 'Gemini' || !c.activeAt || Date.parse(c.activeAt) >= geminiCutoff)
         .map(c => ({ id: c.id, agent: c.agent, name: c.name || '', project: c.project || '', busy: !!c.busy }));
-      return send(200, { machine: machineName(), cards: list });
+      return send(200, { machine: machineName(), owner: String(readConfig().adminName || '').trim(), cards: list });
     }
     if (what === 'slice' && req.method === 'GET') {
       const folder = knownProject(deps, url.searchParams.get('project'));
@@ -835,11 +851,27 @@ let heard = [];
 // last two days: the owner reads that list as "what is open there", and a window
 // left for a week is still open. Archived windows are never sent.
 const NEIGHBOUR_HOURS = 24 * 30;
+// Linked here, and not (or no longer) there: this board asks to be linked again by itself, so that all that is left for the person
+// over there is to click Allow (until 23.12.2026 somebody had to knock by hand). Once a day at most: a refusal is an answer.
+const knockedAt = new Map();
+async function knockAgain(p) {
+  if (Date.now() - (knockedAt.get(p.name) || 0) < 24 * 3600e3) return;
+  knockedAt.set(p.name, Date.now());
+  try { await request(p, 'POST', '/api/peer/knock', { machine: machineName(), port: myPort() }, 5000); } catch (_) { knockedAt.delete(p.name); }
+}
 async function refreshCards() {
   const out = [];
   for (const p of peers()) {
     try {
       const r = await request(p, 'GET', '/api/peer/cards?hours=' + NEIGHBOUR_HOURS, undefined, 4000);
+      if (r.status === 403) await knockAgain(p); else knockedAt.delete(p.name);
+      if (r.status === 200) {
+        // The person at that board, to be let into a room like a window (people.js).
+        const people = require('./people'), db = require('./bridge-db'), card = people.cardOf(p.name);
+        people.learnName(db, card, r.json.owner);
+        out.push({ agent: 'human', id: card, name: `${people.nameOf(db, card)} @ ${p.name}`, project: '', projectName: '', machine: p.name, busy: false,
+                   archived: false, account: null, activeAt: null });
+      }
       for (const c of (r.status === 200 && r.json.cards) || []) {
         out.push({ agent: c.agent, id: `${c.id}@${p.name}`, name: `${c.name || '(unnamed)'} @ ${p.name}`, project: c.project || '',
                    projectName: String(c.project || '').split(/[\\/]/).filter(Boolean).pop() || '', machine: p.name,
@@ -1045,13 +1077,24 @@ async function find(opts) {
 }
 
 // What the board page shows under "Machines".
+const lastAnswer = new Map();      // machine -> its last answer { at, version, knowsUs }
+const ANSWERED_MS = 90000;
 async function overview() {
   const cfg = readConfig();
   const linked = await Promise.all(peers(cfg).map(async p => {
     try {
-      const r = await request(p, 'GET', '/api/peer/hello', undefined, 2500);
-      return { name: p.name, url: p.url, answers: r.status === 200, version: r.json.version || '', knowsUs: Boolean(r.json.knowsYou) };
-    } catch (_) { return { name: p.name, url: p.url, answers: false, version: '', knowsUs: false }; }
+      // A computer at full load takes seconds to answer. Called silent after 2.5 s, a machine that was building was shown in red with
+      // "Unlink" beside it, and was unlinked (23.12.2026).
+      const r = await request(p, 'GET', '/api/peer/hello', undefined, 8000);
+      const now = { version: r.json.version || '', knowsUs: Boolean(r.json.knowsYou) };
+      if (r.status === 200) lastAnswer.set(p.url, Object.assign({ at: Date.now() }, now));
+      return Object.assign({ name: p.name, url: p.url, answers: r.status === 200 }, now);
+    } catch (_) {
+      // Late once is not gone: one that answered within the last minute and a half is shown as it was.
+      const l = lastAnswer.get(p.url);
+      return l && Date.now() - l.at < ANSWERED_MS ? { name: p.name, url: p.url, answers: true, version: l.version, knowsUs: l.knowsUs }
+        : { name: p.name, url: p.url, answers: false, version: '', knowsUs: false };
+    }
   }));
   return { me: machineName(cfg), addresses: myAddresses(), port: myPort(cfg), open: listenHost(cfg) !== '127.0.0.1',
            trust: cfg.trustNetwork === true, linked, requests: cfg.peerRequests || [],
