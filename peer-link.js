@@ -1096,9 +1096,31 @@ async function overview() {
         : { name: p.name, url: p.url, answers: false, version: '', knowsUs: false };
     }
   }));
+  return Object.assign(staticPart(cfg), { linked });
+}
+function staticPart(cfg) {
   return { me: machineName(cfg), addresses: myAddresses(), port: myPort(cfg), open: listenHost(cfg) !== '127.0.0.1',
-           trust: cfg.trustNetwork === true, linked, requests: cfg.peerRequests || [],
+           trust: cfg.trustNetwork === true, linked: [], requests: cfg.peerRequests || [],
            invites: require('./machine-invite').pending(module.exports), inviteToken: require('./machine-invite').hasApiToken() };
+}
+
+// For the page, which asks every ten seconds: what was last seen, at once, and a look in the background. A machine that is off takes eight
+// seconds to be called so, and the whole panel stood still for them.
+let seenOverview = null, looking = null;
+function lookAgain() {
+  if (!looking) looking = overview().then(o => { seenOverview = { at: Date.now(), o }; }).catch(() => {}).finally(() => { looking = null; });
+  return looking;
+}
+async function overviewNow() {
+  if (!seenOverview) await Promise.race([lookAgain(), new Promise(r => setTimeout(r, 700))]);
+  else if (Date.now() - seenOverview.at > 5000) lookAgain();
+  if (!seenOverview) {
+    const cfg = readConfig();
+    return Object.assign(await staticPart(cfg), { linked: peers(cfg).map(p => ({ name: p.name, url: p.url, answers: false, asking: true, version: '', knowsUs: false })) });
+  }
+  // The answers may be a few seconds old; who is linked and who asks is of this moment.
+  const cfg = readConfig(), was = new Map(seenOverview.o.linked.map(l => [l.url, l]));
+  return Object.assign(await staticPart(cfg), { linked: peers(cfg).map(p => Object.assign({ name: p.name, url: p.url, answers: false, asking: true, version: '', knowsUs: false }, was.get(p.url), { name: p.name })) });
 }
 
 // The board page's own calls (/api/machines…). They come from this machine only.
@@ -1109,7 +1131,7 @@ async function localApi(req, res) {
   };
   try {
     const what = new URL(req.url, 'http://x').pathname.replace(/^\/api\/machines\/?/, '');
-    if (req.method === 'GET' && !what) return send(200, await overview());
+    if (req.method === 'GET' && !what) return send(200, await overviewNow());
     if (req.method !== 'POST') return send(404, { error: 'no such call' });
     const d = await readBody(req, 4000);
     if (what === 'find') return send(200, { found: await find() });
@@ -1139,7 +1161,7 @@ async function localApi(req, res) {
 }
 
 module.exports = {
-  isPrivate, isTailnet, parseTailnet, tailnetPeers, listenHost, myPort, knocked, linkTo, allow, refuse, setTrust, find, overview, localApi, myAddresses, writeConfig,
+  isPrivate, isTailnet, parseTailnet, tailnetPeers, listenHost, myPort, knocked, linkTo, allow, refuse, setTrust, find, overview, overviewNow, localApi, myAddresses, writeConfig,
   machineName, readConfig, peers, enabled, peerByName, parseAddress, isLoopback, admits, peerAt,
   request, ask, pump, handle, deliver, roomFor, ensureTable, ref, link, unlink, knownProject,
   refreshCards, neighbourCards, syncRooms, changeMember, machinesOf, membersFor, sharedRoom, knowBoard, keyOf, byKey

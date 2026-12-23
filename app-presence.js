@@ -61,10 +61,10 @@ function antigravityRunningAsync() {
   });
 }
 
-// Claude Desktop's main window is titled "Claude"; its helper processes have none.
+// Claude Desktop's main window is titled "Claude", and since December 2026 "<conversation> — Claude"; its helper processes have no
+// title. Looked for as exactly "Claude", the running application was called closed, and every message of the owner started it again.
 function claudeDesktopFromTasklist(csv) {
-  const out = String(csv || '');
-  return out.toLowerCase().includes('claude.exe') && out.includes('"Claude"');
+  return String(csv || '').split(/\r?\n/).some(l => /^"claude\.exe"/i.test(l) && /[" ]Claude"\s*$/.test(l));
 }
 const TASKLIST_ARGS = ['/FI', 'IMAGENAME eq claude.exe', '/V', '/FO', 'CSV'];
 

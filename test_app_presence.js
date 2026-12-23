@@ -19,5 +19,10 @@ t('nothing at all: not running', () => assert.strictEqual(hasMainProcess(''), fa
 t('Claude Desktop needs its titled window', () => {
   assert.strictEqual(claudeDesktopFromTasklist('"claude.exe","1","Console","1","1 K","Running","u","0:00:01","N/A"'), false);
   assert.strictEqual(claudeDesktopFromTasklist('"claude.exe","1","Console","1","1 K","Running","u","0:00:01","Claude"'), true);
+  // Since December 2026 the title carries the open conversation; the dash may arrive garbled by the console's code page.
+  for (const title of ['MCU Patching \u2014 Claude', 'Bridge  Editor ? Claude', 'Settings - Claude'])
+    assert.strictEqual(claudeDesktopFromTasklist(`"claude.exe","1","Console","1","1 K","Running","u","0:00:01","${title}"`), true, title);
+  for (const title of ['OleMainThreadWndName', 'N/A', 'Notes about Claude Code'])
+    assert.strictEqual(claudeDesktopFromTasklist(`"claude.exe","1","Console","1","1 K","Running","u","0:00:01","${title}"`), false, title);
 });
 console.log(n + '/5 passed');

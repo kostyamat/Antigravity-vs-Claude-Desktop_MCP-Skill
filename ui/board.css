@@ -352,3 +352,10 @@ details.wgroup > summary .count { color: var(--ink-3); letter-spacing: 0; }
 .member .state { font-size: 11px; opacity: .85; }
 .member .state.working { color: #30a46c; }
 .member .state.ready { color: #30a46c; opacity: .6; }
+/* The room's name keeps its place whatever the length of the buttons in this language: they go to a line of their own. */
+.room-title { flex-wrap: wrap; row-gap: 2px; }
+.room-title h1 { flex: 1 1 320px; min-width: 0; }
+.room-title .room-actions { flex: 0 1 auto; flex-wrap: wrap; }
+/* Long lines of the panel wrap instead of pushing its buttons out of sight. */
+.apps div { flex-wrap: wrap; }
+.apps .apps-more { overflow-x: hidden; }

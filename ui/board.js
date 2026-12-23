@@ -91,7 +91,7 @@ function windowName(id, agent) {
   const own = r && r.canonicalId ? CARDS.find(x => x.id === r.canonicalId) : null;
   if (own && own.name) return own.name;
   if (r && (r.customName || r.title)) return r.customName || r.title;
-  if (/^local_|^[0-9a-f]{8}-/i.test(s)) return (clientName(agent) || 'Window') + ' window ' + s.replace(/^local_/, '').slice(0, 4);
+  if (/^local_|^[0-9a-f]{8}-/i.test(s)) return (clientName(agent) || (/^local_/.test(s) ? 'Claude' : 'Antigravity')) + ' window ' + s.replace(/^local_/, '').slice(0, 4);
   return s;
 }
 function senderName(m) {
@@ -1583,7 +1583,7 @@ function machinesLines(m) {
       btn('mach-allow', r.url, 'Allow') + btn('mach-refuse', r.url, 'Refuse') + '</div>';
   }
   for (const p of m.linked || []) {
-    const state = !p.answers ? T('does not answer') : p.knowsUs ? T('linked') : T('waits for Allow on that machine');
+    const state = p.asking ? '\u2026' : !p.answers ? T('does not answer') : p.knowsUs ? T('linked') : T('waits for Allow on that machine');
     // Which way this link goes, read off its address: a Tailscale address (100.64.0.0/10) or the local network.
     const host = (/^https?:\/\/([^/:]+)/.exec(p.url || '') || [])[1] || '';
     const o = host.split('.').map(Number);
