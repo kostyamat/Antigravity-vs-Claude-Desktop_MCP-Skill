@@ -162,6 +162,17 @@ by default, or *owner*. Every "is this the owner speaking" is asked of `hasOwner
 this machine himself: leave to use a helper, the supervisor's room, "resume" after a quota stop). A guest's P0 and Wake become ordinary
 mail at the door (`peer-link.js deliver`); a person the owner took out of a room is not heard in it. Test: `test_people.js`.
 
+### The owner's P0: heard now
+
+`halt.js`. Before every action of a Claude session Claude Code asks `POST /api/hook/step` on this machine's board (an http hook written by
+`claude-plugin.js`; about a millisecond, no process started). The answer is "go on", unless the owner's P0 waits for that window
+unread: then the action is refused with his words, until the session has read or answered it (at most six refusals, so that a session
+that cannot reach the board is not held for ever). The Stop hook asks the same once at the end of a turn. To one session a P0 also wakes
+it (`mailbox.js wakesDormant`), and if it is deaf the courier asks any session that hears to ring it, at once (`courier.js ringerFor`).
+To a room or the Square it reaches those at work only. Only the owner's word stops work (`people.js hasOwnersWord`, or the
+supervisor carrying his order on the Square); an agent's P0 is mail. The page asks `/api/p0?id=` what became of it and `/api/states?room=`
+who works or sleeps. Test: `test_halt.js`.
+
 ### Waking: only on a command
 
 Owner, 13.12.2026: no tool wakes a session on its own, only the owner's or a lead's command. A session at work

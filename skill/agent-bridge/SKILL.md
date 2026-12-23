@@ -119,6 +119,9 @@ to him was the work of the day).
   no session. Use it
   only when the recipient must stop, and say what to stop. An ack, a thank-you or a status report is never P0 — the
   server lowers those to `normal` and says so.
+- **The owner's P0 stops you where you are** (23.12.2026): your next action is refused with his words. Read it with `get_messages`,
+  answer in one line with `replyTo`, then do what it says. If it does not say to go on, end your turn and wait for his word. Never look
+  for a way round the refusal: it ends by itself once you have read it. A P0 sent to you by name also wakes you.
 - `normal` is the default; `fyi` can be read whenever and wakes nobody.
 - **A report from the courier** — "these sessions cannot hear the board … unread, oldest #N" — tells you, as the lead
   the owner ticked in their room, that a Claude window has had no turn since its client restarted and has unread mail.

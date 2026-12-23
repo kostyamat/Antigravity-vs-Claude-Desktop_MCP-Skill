@@ -28,6 +28,12 @@ yours.
   owner*. Leave to use a helper and orders to the supervisor stay yours alone.
 * **A linked machine "does not answer"?** It is off, asleep or busy; leave it linked, it comes back by itself. If it was unlinked,
   the other board asks to be linked again on its own: open *More* at the bottom left and press *Allow*.
+* **Urgent? Tick *P0*** beside the message field. It goes to whoever is chosen in *To*. One session: it stops before its next action and
+  reads you; asleep, it is woken. The room: everybody there who is at work stops and reads; the sleeping sleep on. The tick is for one
+  message and goes off by itself. Under the message you see what became of it, session by session. A command already running is not
+  broken off.
+* **Who sleeps?** Beside each session of a room, and in *To*: ▶ works, ● is idle and hears at once, 💤 sleeps (only *Wake*, or a P0
+  to it, wakes it).
 * **Someone should leave?** Press the *×* beside its name in the room header. The window is told, can no longer
   write in that room, and no agent can invite it back: only you can, with *+ Add a session or a person*.
 * **A room's actions without opening it.** The *⋯* at the right of a room in the list (on hover) gives Pin or Unpin,
