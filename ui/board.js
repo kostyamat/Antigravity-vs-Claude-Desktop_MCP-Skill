@@ -242,7 +242,7 @@ function enterRoom(id) {
   if (ROOM === id) return;
   ROOM = id;
   store.set('room', id);
-  REPLY = null; EDIT = null;
+  REPLY = null; EDIT = null; STATES = {}; setTimeout(loadStates, 0);
   renderRooms();
   renderHead();
   renderFeed(true);
@@ -287,7 +287,7 @@ function renderHead() {
   $('#roomDocs').textContent = T('Documents ({n})', { n: docs });
   $('#roomSub').innerHTML = r.members.filter(m => !/^human/i.test(m.card)).map(m => {
     const n = windowName(m.card, m.agent);
-    return '<span class="member" title="' + esc(n + ' · ' + clientName(m.agent)) + '"><i class="c-' + kind(m.agent) + '"></i><span>' + esc(n) + '</span>' +
+    return '<span class="member" title="' + esc(n + ' · ' + clientName(m.agent)) + '"><i class="c-' + kind(m.agent) + '"></i><span>' + esc(n) + '</span><span data-state-of="' + esc(m.card) + '"></span>' +
       '<label class="member-lead" title="Lead of this room: may wake a sleeping member with a message addressed to it, and is the one the board asks to ring a session that cannot hear">' +
       '<input type="checkbox" data-lead="' + esc(m.card) + '"' + (m.lead ? ' checked' : '') + '> lead</label>' +
       '<button type="button" class="member-x" data-card="' + esc(m.card) + '" title="Remove from this room">×</button></span>';
@@ -301,6 +301,7 @@ function renderHead() {
     '<button type="button" class="link-btn" id="addWindow">+ Add a session or a person</button>' +
     '<span id="leaveBtns"></span>';
   $('#addWindow').onclick = () => showPanel('windows');
+  for (const el of $('#roomSub').querySelectorAll('[data-state-of]')) paintState(el);
   // The owner sends a window out. It is told, and only he can invite it back (+ Add a window).
   for (const b of $('#roomSub').querySelectorAll('button.member-x')) {
     b.onclick = async () => {
@@ -854,6 +855,7 @@ function messageHTML(m, prev, prevShown) {
       ((m.text || '').length > 900 ? '<button type="button" class="more" data-more="' + m.id + '">' + (long ? 'Show more' : 'Show less') + '</button>' : '') +
       img +
       receiptHTML(m) +
+    p0HTML(m) +
     '</div>' +
     '<div class="msg-tools">' +
       '<button type="button" data-act="reply">Reply</button>' +
@@ -864,11 +866,51 @@ function messageHTML(m, prev, prevShown) {
   '</article>';
 }
 
+// Under a P0 of the owner: addressee by addressee, what became of it (halt.js status). Asked every three seconds while somebody has not
+// read it yet, for half an hour.
+const P0 = {};
+function p0HTML(m) {
+  if (m.priority !== 'P0' || !isHuman(m) || !P0[m.id]) return '';
+  const mark = { answered: '\u2713', read: '\u2713', stopped: '\u270b', working: '\u23f3', waking: '\u23f0', ringing: '\u23f0', asleep: '\ud83d\udca4', deaf: '\u26a0', sent: '\u2192' };
+  return '<div class="p0list">' + P0[m.id].map(r => '<div class="p0row ' + esc(r.state) + '">' + (mark[r.state] || '') + ' <b>' + esc(short(windowName(r.win, /^local_/.test(r.win) ? 'Claude' : 'Gemini') || r.name, 60)) + '</b> ' + esc(r.text) + '</div>').join('') + '</div>';
+}
+async function loadP0() {
+  for (const m of messagesHere().slice(-60)) {
+    if (m.priority !== 'P0' || !isHuman(m)) continue;
+    const had = P0[m.id], old = Date.now() - new Date(m.ts) > 30 * 60e3;
+    if (had && (old || had.every(r => /^(answered|read|asleep|sent)$/.test(r.state) && r.state === 'answered'))) continue;
+    let j; try { j = await (await fetch('/api/p0?id=' + m.id)).json(); } catch (_) { return; }
+    if (JSON.stringify(j.list) !== JSON.stringify(had)) { P0[m.id] = j.list || []; redraw(m.id); }
+  }
+}
+// Who in the open room works, waits or sleeps: beside each name above and in the list of addressees.
+let STATES = {};
+const STATE_WORDS = { working: ['\u25b6', 'working now'], ready: ['\u25cf', 'idle, hears at once'], asleep: ['\ud83d\udca4', 'asleep: only Wake, or a P0 to it, wakes it'],
+  deaf: ['\ud83d\udca4', 'asleep, and has not heard the board since its client restarted: Wake or a P0 asks another session to ring it'] };
+const stateMark = card => { const s = STATES[card] && STATE_WORDS[STATES[card].state]; return s ? s[0] + ' ' : ''; };
+async function loadStates() {
+  if (!ROOM || !roomById(ROOM)) { STATES = {}; return; }
+  const room = ROOM;
+  let j; try { j = await (await fetch('/api/states?room=' + encodeURIComponent(room))).json(); } catch (_) { return; }
+  if (room !== ROOM || JSON.stringify(j.states) === JSON.stringify(STATES)) return;
+  const only = JSON.stringify(Object.entries(j.states).map(([k, v]) => [k, v.state])) !== JSON.stringify(Object.entries(STATES).map(([k, v]) => [k, v.state]));
+  STATES = j.states || {};
+  if (!only) return;
+  for (const el of document.querySelectorAll('#roomSub [data-state-of]')) paintState(el);
+  for (const o of $('#to').options) { const c = o.value.startsWith('card:') ? o.value.slice(5).split('|')[0] : ''; if (c && o.dataset.name) o.textContent = stateMark(c) + o.dataset.name; }
+}
+function paintState(el) {
+  const st = STATES[el.dataset.stateOf], s = st && STATE_WORDS[st.state];
+  el.textContent = s ? s[0] : ''; el.className = 'state ' + (st ? st.state : '');
+  el.title = s ? s[1] + (st.at ? ' \u00b7 last seen ' + ago(st.at) : '') : '';
+}
+
 // Under each message of the owner's: was it read, was it answered, how fast. The rule is the
 // server's (owner-waiting.js); this only draws it. Silence past two minutes is shown as such.
 let RECEIPTS = {};
 function span(sec) { return sec < 90 ? sec + ' s' : sec < 5400 ? Math.round(sec / 60) + ' min' : Math.round(sec / 3600) + ' h'; }
 function receiptHTML(m) {
+  if (m.priority === 'P0' && P0[m.id] && P0[m.id].length) return '';      // told addressee by addressee instead
   const r = isHuman(m) && RECEIPTS[m.id];
   if (!r) return '';
   const who = r.asked || (r.readBy || []).join(', ') || 'anyone';
@@ -1052,7 +1094,7 @@ function fillTo(keep) {
   if (r) {
     // A word to the whole room wakes nobody (only a message addressed to a session reaches it), and the list says so.
     html = '<option value="">The room (read on demand, wakes nobody)</option>' +
-      ms.map(m => '<option value="card:' + esc(m.card) + '|' + esc(m.agent) + '">' + (m.lead ? '★ ' : '') + esc(short(windowName(m.card, m.agent), 48)) + '</option>').join('') +
+      ms.map(m => { const n = (m.lead ? '★ ' : '') + short(windowName(m.card, m.agent), 48); return '<option value="card:' + esc(m.card) + '|' + esc(m.agent) + '" data-name="' + esc(n) + '">' + stateMark(m.card) + esc(n) + '</option>'; }).join('') +
       (r.people || []).map(p => '<option value="card:' + esc(p.card) + '|human">\ud83d\udc64 ' + esc(short(p.name + ' @ ' + p.machine, 48)) + '</option>').join('');
   } else {
     const opt = c => '<option value="card:' + esc(c.id) + '|' + esc(c.agent) + '">' + esc(short(c.name || c.id, 48)) + '</option>';
@@ -1080,17 +1122,22 @@ function fillTo(keep) {
 function sendButtons() {
   const person = /^card:human/i.test($('#to').value), one = $('#to').value.startsWith('card:');
   $('#wake').textContent = one ? 'Wake' : (roomById(ROOM) ? 'Wake everyone' : 'Wake');
-  $('#wake').hidden = person || (!one && !roomById(ROOM));
-  $('#send').textContent = one ? 'Deliver' : 'Deliver to those at work';
-  // On the Square, to everyone: the owner's call to every session at work (owner, 13.12.2026: the P0 button was lost in the
-  // page's rewrite of 30.09, and a plain word on the Square reaches no session). mailbox.js isSquareCall delivers it.
-  $('#p0all').hidden = !(ROOM === SQUARE && $('#to').value === '');
-  $('#sendHint').textContent = 'Enter ' + (one && !person ? 'wakes and delivers' : 'delivers') + ' · Shift+Enter for a new line';
+  // P0 (owner, 23.12.2026): to the session chosen in the list, woken if it sleeps; to the room, everybody there at work, the sleeping are
+  // left alone. Whoever works stops before the next action and reads it (halt.js). For one message: the tick goes when it is sent.
+  $('#p0box').hidden = person;
+  if (person) $('#p0').checked = false;
+  const p0 = $('#p0').checked;
+  $('#p0box').title = one ? 'Urgent: this session stops what it is doing and reads this. If it sleeps, it is woken.'
+    : 'Urgent: everyone here who is at work stops and reads this. Sleeping sessions are not woken: to wake one, choose it in the list.';
+  $('#p0box').classList.toggle('on', p0);
+  $('#wake').hidden = p0 || person || (!one && !roomById(ROOM));
+  $('#send').textContent = p0 ? 'Send P0' : one ? 'Deliver' : 'Deliver to those at work';
+  $('#sendHint').textContent = p0 ? 'Enter sends the P0 \u00b7 Shift+Enter for a new line' : 'Enter ' + (one && !person ? 'wakes and delivers' : 'delivers') + ' · Shift+Enter for a new line';
 }
 $('#to').addEventListener('change', sendButtons);
 $('#wake').addEventListener('click', () => { $('#urgent').checked = true; $('#compose').requestSubmit(); });
 $('#send').addEventListener('click', () => { $('#urgent').dataset.asked = 'deliver'; });
-$('#p0all').addEventListener('click', () => { $('#urgent').dataset.asked = 'p0'; $('#compose').requestSubmit(); });
+$('#p0').addEventListener('change', sendButtons);
 
 function target() {
   const v = $('#to').value;
@@ -1410,7 +1457,7 @@ $('#compose').addEventListener('submit', async e => {
     const many = quotedAuthors(text);
     // Enter with one session chosen wakes it; the Deliver button, or the room chosen, does not.
     const asked = $('#urgent').dataset.asked; delete $('#urgent').dataset.asked;
-    const p0 = asked === 'p0' && ROOM === SQUARE && $('#to').value === '';
+    const p0 = $('#p0').checked;
     if (!$('#urgent').checked && asked !== 'deliver' && $('#to').value.startsWith('card:') && !/^card:human/i.test($('#to').value)) $('#urgent').checked = true;
     // Several agents quoted: each of them gets it by name, in a room as outside one. A word to the
     // room at large reaches nobody's session, so it must not be what a reply to three agents becomes.
@@ -1429,6 +1476,7 @@ $('#compose').addEventListener('submit', async e => {
   const kept = $('#to').value;
   $('#text').value = ''; grow();
   $('#urgent').checked = false;
+  $('#p0').checked = false;      // for one message only
   // Sending switches the microphone off (owner, 06.12.2026: left on, it went on writing down whatever was said in the
   // room, to his family or to himself, and that could be sent to a model by accident). One click starts it again.
   SENDS++;
@@ -1799,6 +1847,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
   setInterval(() => load(false), 2000);
   loadReceipts();
   setInterval(loadReceipts, 5000);
+  loadP0(); setInterval(loadP0, 3000);
+  loadStates(); setInterval(loadStates, 5000);
   setInterval(loadRooms, 45000);
   setInterval(loadDocs, 30000);
   setInterval(checkApps, 10000);

@@ -340,3 +340,15 @@ details.wgroup > summary .count { color: var(--ink-3); letter-spacing: 0; }
 .member.person { max-width: 420px; }
 .member .member-role { font: inherit; font-size: 11px; padding: 1px 4px; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 4px; opacity: .8; }
 .member .member-role option { color: initial; background: initial; }
+/* P0: a tick beside the message field, for one message; and what became of it. */
+.compose .p0 { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-weight: 600; opacity: .75; white-space: nowrap; }
+.compose .p0[hidden] { display: none; }
+.compose .p0.on { opacity: 1; color: #e5484d; }
+.compose .p0 input { margin: 0; accent-color: #e5484d; }
+.p0list { margin-top: 6px; font-size: 12.5px; }
+.p0row { opacity: .8; }
+.p0row.answered, .p0row.read { color: #30a46c; opacity: 1; }
+.p0row.deaf { color: #e5484d; opacity: 1; }
+.member .state { font-size: 11px; opacity: .85; }
+.member .state.working { color: #30a46c; }
+.member .state.ready { color: #30a46c; opacity: .6; }

@@ -36,6 +36,11 @@ const supervisor = require('./supervisor').createSupervisor({
 });
 const ownerWaiting = require('./owner-waiting');
 const people = require('./people');
+const halt = require('./halt');
+let stepBox = null;
+const stepMailbox = () => (stepBox = stepBox || require('./mailbox').createMailbox(bridgeDb, router));
+const stateDeps = () => ({ bridgeDb, mailbox: stepMailbox(), listening, inTurn: require('./listening').inTurn, nameOf: w => router.nameOf(w),
+  windowsOf: card => { try { return [...bridgeDb.resolveSessionAliases(card)]; } catch (_) { return [card]; } }, activeMs: require('./delivery').activeMs() });
 const roomSearch = require('./room-search').createRoomSearch({ bridgeDb, router, machineName: () => require('./peer-link').machineName() });
 const agQuota = require('./antigravity-quota');
 let quotaSeen = { at: 0, value: null };
@@ -1000,6 +1005,42 @@ const server = http.createServer((req, res) => {
     } catch (e) {
       return send(res, 500, 'text/plain; charset=utf-8', e.message);
     }
+  }
+  // Before every action of a Claude session (claude-plugin.js "step"): go on, or stop for the owner's P0 (halt.js). Answered at once,
+  // and with "go on" whatever goes wrong: the board is never the reason a session cannot work.
+  if (req.url === '/api/hook/step' && req.method === 'POST') {
+    const chunks = []; let size = 0;
+    req.on('data', c => { size += c.length; if (size < 4e6) chunks.push(c); });
+    req.on('end', () => {
+      let out = {};
+      try {
+        const raw = size < 4e6 ? Buffer.concat(chunks).toString('utf8') : '{}';
+        let j = {}; try { j = JSON.parse(raw); } catch (_) {}
+        let win = String(req.headers['x-bridge-window'] || '').trim();
+        if (!/^local_[\w-]+$/.test(win)) { const w = j.session_id ? cardsLib.claudeWindowOfCli(j.session_id) : null; win = w ? w.id : ''; }
+        if (win && !bridgeDb.boardPaused()) {
+          const why = halt.step({ bridgeDb, mailbox: stepMailbox() }, win, j);
+          if (why) out = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } };
+        }
+      } catch (_) { out = {}; }
+      send(res, 200, 'application/json; charset=utf-8', JSON.stringify(out));
+    });
+    return;
+  }
+  // What became of a P0: who stopped, who read it, who could not be reached.
+  if (req.method === 'GET' && req.url.startsWith('/api/p0?')) {
+    let list = [];
+    try { list = halt.status(stateDeps(), new URL(req.url, 'http://x').searchParams.get('id')); } catch (_) {}
+    return send(res, 200, 'application/json; charset=utf-8', JSON.stringify({ list }));
+  }
+  // Who in a room works, waits or sleeps.
+  if (req.method === 'GET' && req.url.startsWith('/api/states?')) {
+    const states = {};
+    try {
+      const r = bridgeDb.getRoom(new URL(req.url, 'http://x').searchParams.get('room') || ''), d = stateDeps();
+      for (const m of (r && r.members) || []) if (!people.isPerson(m.card) && !/@/.test(m.card)) states[m.card] = halt.stateOf(d, m.card);
+    } catch (_) {}
+    return send(res, 200, 'application/json; charset=utf-8', JSON.stringify({ states }));
   }
   // Stop work: one switch that silences every hook, watchman, waker and the supervisor.
   if (req.url === '/api/pause' && (req.method === 'GET' || req.method === 'POST')) {

@@ -227,6 +227,11 @@ function stop(input) {
   if (paused()) return;
   const win = windowOf(input);
   if (!win) return;
+  // The owner's P0 is the one thing of the board that holds a turn: it is heard now (halt.js).
+  try {
+    const b = board(), why = require('./halt').atStop({ bridgeDb: b.bridgeDb, mailbox: b.mailbox }, win);
+    if (why) { process.stdout.write(JSON.stringify({ decision: 'block', reason: why })); return; }
+  } catch (_) {}
   // The session's own context, from its transcript: at 80, 88 and 94 % it saves first (context-guard.js).
   let ctx = '';
   try {

@@ -30,12 +30,17 @@ const PLUGIN_NAME = 'agent-bridge';
 //   stop          — a session about to go idle over unread mail reads it first.
 //   failed        — a turn that ended on an error: its context goes into the slice,
 //                   and a turn that ended on the usage limit tells the supervisor.
+//   step          — before every action of the session the board is asked over HTTP (no process is started): the owner's P0 stops
+//                   the session here (halt.js). Only where Claude Code knows http hooks (steps: false leaves it out).
 //   watch         — in the background from session start and every stop:
 //                   wakes the idle session when something arrives for it.
-function bridgeHooks({ nodeExe, scriptsDir, pyCmd }) {
+function bridgeHooks({ nodeExe, scriptsDir, pyCmd, port, steps }) {
   const posix = p => p.split(path.sep).join('/');
   const py = file => `${pyCmd} "${posix(path.join(scriptsDir, file))}"`;
   const node = mode => `"${nodeExe}" "${posix(path.join(scriptsDir, 'bridge-hook.js'))}" ${mode}`;
+  const step = steps === false ? [] : [{ event: 'PreToolUse', needle: '/api/hook/step',
+    hook: { type: 'http', url: `http://127.0.0.1:${Number(port) || 8787}/api/hook/step`, timeout: 2,
+            headers: { 'X-Bridge-Window': '$CLAUDE_CODE_HOST_SESSION_ID' }, allowedEnvVars: ['CLAUDE_CODE_HOST_SESSION_ID'] } }];
   const watch = { type: 'command', command: node('watch'), async: true, asyncRewake: true, timeout: 86700 };
   return [
     { event: 'SessionStart', needle: 'board_brief', hook: { type: 'command', command: py('board_brief.py') } },
@@ -47,6 +52,7 @@ function bridgeHooks({ nodeExe, scriptsDir, pyCmd }) {
               statusMessage: 'Context guard: is the slice current?' } },
     { event: 'PreToolUse', needle: 'bridge-hook.js" stamp', matcher: 'mcp__agent-bridge__.*',
       hook: { type: 'command', command: node('stamp'), timeout: 10 } },
+    ...step,
     { event: 'UserPromptSubmit', needle: 'bridge-hook.js" prompt', also: ['board_brief'],
       hook: { type: 'command', command: node('prompt'), timeout: 10 } },
     { event: 'Stop', needle: 'bridge-hook.js" stop', hook: { type: 'command', command: node('stop'), timeout: 15 } },

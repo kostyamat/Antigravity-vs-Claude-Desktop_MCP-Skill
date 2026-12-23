@@ -83,10 +83,10 @@
       </button>
       <label class="to">To <select id="to"></select></label>
       <input type="checkbox" id="urgent" hidden>
+      <label class="p0" id="p0box"><input type="checkbox" id="p0"> P0</label>
       <span class="hint" id="sendHint">Enter sends · Shift+Enter for a new line</span>
       <button type="submit" class="btn" id="send" title="Reaches the sessions that are at work now. A sleeping session is not woken: it reads this when it next works.">Deliver</button>
       <button type="button" class="btn primary" id="wake" title="Wakes the addressee even if it sleeps. With the room chosen: wakes every session of the room.">Wake</button>
-      <button type="button" class="btn urgent" id="p0all" hidden title="A P0 on the Square: every session at work gets it as mail and stops to read it. A sleeping session is not woken.">P0 to everyone at work</button>
     </div>
     <input type="hidden" id="from" value="__ADMIN_NAME__" autocomplete="off">
   </form>

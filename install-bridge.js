@@ -112,6 +112,17 @@ try {
 }
 
 const CONFIG_FILE = path.join(SCRIPTS_DIR, 'bridge_config.json');
+// An older Claude Code does not know hooks of type "http" and might refuse the whole hooks file for one: there the session is stopped
+// by the owner's P0 at the end of its turn only. No `claude` command to ask: the desktop app brings its own, a recent one.
+function knowsHttpHooks() {
+  try {
+    const r = spawnSync('claude', ['--version'], { encoding: 'utf8', shell: process.platform === 'win32', windowsHide: true, timeout: 20000 });
+    const v = /(\d+)\.(\d+)\.(\d+)/.exec(String(r.stdout || ''));
+    if (!v) return true;
+    const [a, b, c] = v.slice(1).map(Number);
+    return a > 2 || (a === 2 && (b > 1 || (b === 1 && c >= 200)));
+  } catch (_) { return true; }
+}
 let previousConfig = {};
 try {
   if (fs.existsSync(CONFIG_FILE)) previousConfig = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) || {};
@@ -389,7 +400,8 @@ try {
   // The board's hooks live in the agent-bridge plugin (claude-plugin.js), which
   // is written beside the skill in step 4c. Here only the copies earlier
   // installs put into settings.json are taken out, or every hook would run twice.
-  pluginHooks = claudePlugin.bridgeHooks({ nodeExe: process.execPath, scriptsDir: SCRIPTS_DIR, pyCmd });
+  pluginHooks = claudePlugin.bridgeHooks({ nodeExe: process.execPath, scriptsDir: SCRIPTS_DIR, pyCmd,
+    port: (() => { try { return require('./config-file').readNow(CONFIG_FILE).uiPort; } catch (_) { return 8787; } })(), steps: knowsHttpHooks() });
 
   const claudeSettingsPath = path.join(USER_PROFILE, '.claude', 'settings.json');
   let settings = null;

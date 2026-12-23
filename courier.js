@@ -38,7 +38,8 @@ function ensureTable(bridgeDb) {
 }
 
 const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
-const isOwnerWake = m => m.priority === 'wake' && require('./people').hasOwnersWord(m);
+// The owner's command to wake it: Wake, or a P0 to that very session (a P0 to a room leaves the sleeping alone).
+const isOwnerWake = m => (m.priority === 'wake' || (m.priority === 'P0' && /^(local_|[^@]+$)/.test(String(m.toSession || '')) && !/^(all)?$/i.test(String(m.toSession || '')))) && require('./people').hasOwnersWord(m);
 const lastPostOf = (db, w) => { try { const r = db.prepare('SELECT ts FROM messages WHERE from_session = ? ORDER BY ts DESC LIMIT 1').get(w); return r ? Date.parse(r.ts) : 0; } catch (_) { return 0; } };
 
 // Unread mail of deaf windows, to report now: [{ msg, win, name, wake }] (wake: the owner pressed Wake for it). deps: { bridgeDb, router, mailbox, listening, settings }.
@@ -63,7 +64,7 @@ function due(deps, now) {
   const out = [];
   for (const { id } of rows) {
     const m = bridgeDb.getMessageById(id);
-    if (!m || t - Date.parse(m.ts) < WAIT_MS) continue;
+    if (!m || (t - Date.parse(m.ts) < WAIT_MS && !isOwnerWake(m))) continue;       // the owner's command does not wait
     if (m.priority === 'fyi' || ['ack', 'working'].includes(m.status)) continue;
     const to = String(m.toSession || '').trim();
     let wins = [];
@@ -109,6 +110,24 @@ function leadOf(deps, m, win) {
   return wins.find(w => listening(w) === true) || wins[0] || '';
 }
 
+// Who rings `win` when the owner commands it: the lead if it hears; else a session of the message's room that hears; else any session of
+// this machine that does, the last active first. '' when nobody hears.
+function ringerFor(deps, m, win) {
+  const { bridgeDb, listening } = deps;
+  const lead = leadOf(deps, m, win);
+  if (lead && listening(lead) === true) return lead;
+  let own = new Set([win]);
+  try { own = new Set(bridgeDb.resolveSessionAliases(win, { agent: 'Claude' })); own.add(win); } catch (_) {}
+  const ok = w => /^local_[\w-]+$/.test(w) && !own.has(w) && listening(w) === true;
+  const db = bridgeDb.getDb();
+  const room = m.room ? db.prepare('SELECT card FROM room_members WHERE room = ?').all(m.room).map(r => String(r.card)) : [];
+  const near = room.filter(ok).sort((a, b) => lastPostOf(db, b) - lastPostOf(db, a))[0];
+  if (near) return near;
+  let all = [];
+  try { all = db.prepare("SELECT DISTINCT COALESCE(NULLIF(canonical_id, ''), session_id) w FROM sessions WHERE session_id LIKE 'local_%' OR canonical_id LIKE 'local_%' ORDER BY last_seen DESC LIMIT 80").all().map(r => String(r.w)); } catch (_) {}
+  return all.find(ok) || '';
+}
+
 // One round: per deaf window one report line to its lead (or the board page only), recorded once per message.
 // The owner's Wake is the one case the lead is asked to ring. deps also: { say(rec) }.
 function tick(deps) {
@@ -125,11 +144,14 @@ function tick(deps) {
   const mark = db.prepare('INSERT OR REPLACE INTO courier_rings (msg_id, window, at, result) VALUES (?, ?, ?, ?)');
   const byLead = new Map();             // lead window -> [{ win, name, list }]
   for (const [win, list] of byWin) {
-    if (left <= 0) { for (const r of list) results.push({ id: r.msg.id, win, result: 'rate limit' }); continue; }
+    const cmd = list.some(r => r.wake);
+    if (left <= 0 && !cmd) { for (const r of list) results.push({ id: r.msg.id, win, result: 'rate limit' }); continue; }
     left--;
     const last = list[list.length - 1];
-    const lead = leadOf(deps, last.msg, win);
-    const result = lead ? 'reported to ' + lead : 'reported on the board page';
+    const lead = cmd ? ringerFor(deps, list.filter(r => r.wake).pop().msg, win) : leadOf(deps, last.msg, win);
+    // A command nobody can carry out yet is asked again next round: the page says so meanwhile (halt.js status).
+    if (cmd && !lead) { for (const r of list) results.push({ id: r.msg.id, win, result: 'nobody hears to ring it' }); continue; }
+    const result = cmd ? 'asked ' + lead : lead ? 'reported to ' + lead : 'reported on the board page';
     for (const r of list) { mark.run(r.msg.id, win, new Date().toISOString(), result); results.push({ id: r.msg.id, win, result }); }
     if (lead) byLead.set(lead, (byLead.get(lead) || []).concat({ win, name: last.name, list }));
   }
@@ -137,10 +159,11 @@ function tick(deps) {
     const lastMsg = deaf[deaf.length - 1].list[deaf[deaf.length - 1].list.length - 1].msg;
     const wakes = deaf.filter(d => d.list.some(r => r.wake));
     const lines = deaf.map(d => `- "${d.name}" (${d.win}): ${d.list.length} unread, oldest #${d.list[0].msg.id}`);
-    let text = 'Board courier, for your information: these sessions cannot hear the board (no turn since their client restarted) ' +
+    const quiet = deaf.length > wakes.length;
+    let text = !quiet ? 'Board courier.' : 'Board courier, for your information: these sessions cannot hear the board (no turn since their client restarted) ' +
       'and have unread mail. Nobody wakes them unless you or the owner decide to.\n' + lines.join('\n');
-    if (wakes.length) text += '\nThe owner pressed Wake for: ' + wakes.map(d => `"${d.name}"`).join(', ') + '. Ring each once by its id: ' +
-      wakes.map(d => `mcp__ccd_session_mgmt__send_message({session_id: "${d.win}", message: "Board: the owner woke you; read with get_messages."})`).join('; ');
+    if (wakes.length) text += '\nThe owner orders these woken now: ' + wakes.map(d => `"${d.name}"`).join(', ') + '. Ring each once by its id: ' +
+      wakes.map(d => `mcp__ccd_session_mgmt__send_message({session_id: "${d.win}", message: "Board: the owner wrote to you; read it now with get_messages."})`).join('; ');
     try {
       deps.say({ from: 'Board', fromSession: 'board/courier', to: 'Claude', toSession: lead, room: lastMsg.room || '', replyTo: lastMsg.id,
         topic: wakes.length ? 'courier-wake' : 'courier', priority: 'normal', status: 'info', message: text });
@@ -150,4 +173,4 @@ function tick(deps) {
   return Promise.resolve(results);
 }
 
-module.exports = { due, tick, leadOf, ensureTable, WAIT_MS, RATE_PER_HOUR };
+module.exports = { due, tick, leadOf, ringerFor, ensureTable, WAIT_MS, RATE_PER_HOUR };
