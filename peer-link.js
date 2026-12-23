@@ -113,9 +113,11 @@ function addressesOf(host) {
   }
   return resolved.get(h).addrs;
 }
-function peerAt(addr, cfg) {
+// named: the name it gives itself. It only chooses among the linked machines of that one address, never lets one in.
+function peerAt(addr, cfg, named) {
   const a = plain(addr);
-  return peers(cfg).find(p => addressesOf(p.host).has(a)) || null;
+  const at = peers(cfg).filter(p => addressesOf(p.host).has(a));
+  return at.find(p => named && p.name === slug(named)) || at[0] || null;
 }
 
 // An address of a private network: the only kind a stranger may knock from.
@@ -167,7 +169,7 @@ function request(peer, method, pathname, body, timeoutMs) {
     const data = body === undefined ? null : Buffer.from(JSON.stringify(body), 'utf8');
     const req = http.request(peer.url + pathname, {
       method, timeout: timeoutMs || (data && data.length > 1e6 ? 120000 : 8000),
-      headers: Object.assign({ 'X-Board-Machine': machineName() },
+      headers: Object.assign({ 'X-Board-Machine': machineName() }, boardHeader(),
         data ? { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': data.length } : {})
     }, res => {
       let raw = '';
@@ -176,6 +178,7 @@ function request(peer, method, pathname, body, timeoutMs) {
       res.on('end', () => {
         let json = null;
         try { json = JSON.parse(raw || '{}'); } catch (_) {}
+        if (peer.name) { try { knowBoard(require('./bridge-db'), peer.name, res.headers['x-board-db']); } catch (_) {} }
         resolve({ status: res.statusCode, json: json || {} });
       });
     });
@@ -202,7 +205,77 @@ async function ask(machine, pathname) {
 
 // ── the database side ────────────────────────────────────────────────────────────
 
+// Two boards never share a count. Each numbers its messages itself, from 1, and a number means nothing outside the database
+// that gave it: the other board may be years older, set up yesterday, or set up anew this morning. So
+//   - a letter has a permanent key, "<database>:<number there>:<time>" (keyOf). It travels with the letter and is kept
+//     beside the copy (peer_refs.uid). "Have I got this one" and "what does it answer" are asked by the key alone;
+//   - every request and answer between boards names the database (X-Board-Db). Another name than last time means that board
+//     was set up anew: what was remembered of its numbers is dropped, the rooms shared with it are sent to it again, and
+//     the copies of its old rooms become this board's own (knowBoard).
+// 23.12.2026: vpc's new database counted from 1, its letters 11-43 had the numbers of letters from 04.12, and were answered
+// "already received" and thrown away. A board of 3.1.2 or older sends no key: for it the rule of `renumbered` stands.
+function boardHeader() {
+  try { return { 'X-Board-Db': require('./bridge-db').boardId() }; } catch (_) { return {}; }
+}
+function knowBoard(bridgeDb, machine, board) {
+  const b = String(board || '').trim();
+  if (!machine || !/^[0-9a-f]{8,64}$/.test(b)) return '';
+  ensureTable(bridgeDb);
+  const db = bridgeDb.getDb();
+  const had = db.prepare('SELECT board FROM peer_boards WHERE machine = ?').get(machine);
+  if (had && had.board === b) return 'same';
+  db.prepare('INSERT OR REPLACE INTO peer_boards (machine, board, at) VALUES (?, ?, ?)').run(machine, b, new Date().toISOString());
+  if (!had) return 'first';
+  db.prepare('UPDATE peer_refs SET remote_id = 0 WHERE machine = ?').run(machine);
+  db.prepare("UPDATE peer_rooms SET hash = '' WHERE machine = ? AND hash <> 'letterbox'").run(machine);
+  adopt(bridgeDb, machine);
+  for (const k of roomRetry.keys()) if (k.endsWith('\u0000' + machine)) roomRetry.delete(k);
+  return 'new';
+}
+// The copies of that machine's rooms (or one of them) become this board's own. What was said in them while that board was away
+// still goes there: they count as shared since the copy was made, not since this moment.
+function adopt(bridgeDb, machine, room) {
+  const db = bridgeDb.getDb();
+  for (const r of db.prepare('SELECT room, at FROM room_origin WHERE machine = ?').all(machine)) {
+    if (!room || r.room === room) db.prepare("INSERT OR IGNORE INTO peer_rooms (room, machine, hash, since) VALUES (?, ?, '', ?)").run(r.room, machine, r.at || new Date().toISOString());
+  }
+  bridgeDb.adoptRooms(machine, room);
+}
+const knownBoard = (bridgeDb, machine) => {
+  const r = bridgeDb.getDb().prepare('SELECT board FROM peer_boards WHERE machine = ?').get(machine);
+  return r ? r.board : '';
+};
+// The permanent key of a letter held here: the one it came with, or this board's own.
+function keyOf(bridgeDb, m) {
+  if (!m) return '';
+  const r = bridgeDb.getDb().prepare("SELECT uid FROM peer_refs WHERE local_id = ? AND state = 'received' AND uid <> ''").get(m.id);
+  return r ? r.uid : `${bridgeDb.boardId()}:${m.id}:${Date.parse(m.ts) || 0}`;
+}
+// The message here that has this key, or null.
+function byKey(bridgeDb, uid) {
+  const [board, id] = String(uid || '').split(':');
+  if (!board || !id) return null;
+  if (board === bridgeDb.boardId()) {
+    const m = bridgeDb.getMessageById(Number(id));
+    return m && keyOf(bridgeDb, m) === uid ? m : null;
+  }
+  const r = bridgeDb.getDb().prepare("SELECT local_id FROM peer_refs WHERE uid = ? AND state = 'received'").get(String(uid));
+  return r ? bridgeDb.getMessageById(r.local_id) : null;
+}
+// Agents and people quote numbers ("see #50"), and theirs are not ours. The text stays as it was said; a line under it says
+// which message here each quoted number is. Only numbers of letters the two boards exchanged, of the same room.
+function numbersHere(bridgeDb, text, machine, room) {
+  const said = [...new Set([...String(text).matchAll(/(?<![\w&/#])#(\d{1,8})\b/g)].map(x => Number(x[1])))].slice(0, 12);
+  const find = bridgeDb.getDb().prepare(`SELECT r.local_id id FROM peer_refs r JOIN messages m ON m.id = r.local_id
+    WHERE r.machine = ? AND r.remote_id = ? AND r.uid <> '' AND r.state IN ('sent', 'received') AND m.room = ? ORDER BY r.at DESC`);
+  const pairs = [];
+  for (const n of said) { const r = find.get(machine, n, room || ''); if (r && r.id !== n) pairs.push(`#${n} is #${r.id}`); }
+  return pairs.length ? `\n[numbers of ${machine}, on this board: ${pairs.join(', ')}]` : '';
+}
+
+const tabled = new WeakSet();
 function ensureTable(bridgeDb) {
+  if (tabled.has(bridgeDb.getDb())) return;
   bridgeDb.getDb().exec(`
     CREATE TABLE IF NOT EXISTS peer_refs (
       local_id INTEGER NOT NULL,
@@ -220,7 +293,15 @@ function ensureTable(bridgeDb) {
       since TEXT,
       PRIMARY KEY (room, machine)
     );
+    CREATE TABLE IF NOT EXISTS peer_boards (
+      machine TEXT PRIMARY KEY,
+      board TEXT NOT NULL,
+      at TEXT
+    );
   `);
+  try { bridgeDb.getDb().exec("ALTER TABLE peer_refs ADD COLUMN uid TEXT DEFAULT ''"); } catch (_) {}      // already there
+  bridgeDb.getDb().exec('CREATE INDEX IF NOT EXISTS peer_refs_uid ON peer_refs (uid)');
+  tabled.add(bridgeDb.getDb());
 }
 
 // ── shared rooms ─────────────────────────────────────────────────────────────────
@@ -329,7 +410,7 @@ async function changeMember(bridgeDb, roomId, card, agent, action, by) {
   const a = parseAddress(card);
   const there = a && a.machine === origin ? a.target : a ? card : `${card}@${me}`;
   let r;
-  try { r = await request(peer, 'POST', '/api/peer/room-member', { id: roomId, card: there, agent: agent || '', action, by: by || '' }, 8000); }
+  try { r = await request(peer, 'POST', '/api/peer/room-member', { id: bridgeDb.remoteRoom(roomId), card: there, agent: agent || '', action, by: by || '' }, 8000); }
   catch (e) { throw new Error(`machine "${origin}" holds this room and did not answer: ${e.message}`); }
   if (r.status !== 200) throw new Error(`machine "${origin}": ${r.json.error || 'answered ' + r.status}`);
   return r.json;
@@ -337,12 +418,12 @@ async function changeMember(bridgeDb, roomId, card, agent, action, by) {
 function ref(bridgeDb, localId, machine) {
   return bridgeDb.getDb().prepare('SELECT * FROM peer_refs WHERE local_id = ? AND machine = ?').get(localId, machine) || null;
 }
-function setRef(bridgeDb, localId, machine, remoteId, state) {
+function setRef(bridgeDb, localId, machine, remoteId, state, uid) {
   bridgeDb.getDb().prepare(`
-    INSERT INTO peer_refs (local_id, machine, remote_id, state, at) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(local_id, machine) DO UPDATE SET remote_id = excluded.remote_id, state = excluded.state,
+    INSERT INTO peer_refs (local_id, machine, remote_id, state, at, uid) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(local_id, machine) DO UPDATE SET remote_id = excluded.remote_id, state = excluded.state, uid = excluded.uid,
       at = CASE WHEN excluded.state IN ('sent', 'received') THEN excluded.at ELSE peer_refs.at END
-  `).run(localId, machine, remoteId || 0, state, new Date().toISOString());
+  `).run(localId, machine, remoteId || 0, state, new Date().toISOString(), uid || '');
 }
 
 // One room per neighbour machine: the owner reads the board a room at a time,
@@ -395,6 +476,7 @@ function documentOf(bridgeDb, m) {
            created: d.created || '', path: d.file, text: fs.readFileSync(d.file, 'utf8') };
 }
 
+const again = new Set();      // letters sent once more after their room was: "<number>@<machine>"
 let pumping = false;
 async function pump(deps) {
   if (pumping || !enabled()) return;
@@ -411,13 +493,16 @@ async function pump(deps) {
     // everywhere (a machine still waiting keeps the message in the list).
     const rows = bridgeDb.getDb().prepare(`
       SELECT m.id FROM messages m
-      WHERE m.ts > ? AND (m.to_session LIKE '%@%'
+      WHERE m.ts > ? AND (m.room <> '' AND m.from_session LIKE '%@%' AND m.room NOT IN (SELECT room FROM room_origin)
+          AND EXISTS (SELECT 1 FROM peer_rooms pr WHERE pr.room = m.room AND pr.hash <> 'letterbox' AND m.ts > pr.since
+                      AND NOT EXISTS (SELECT 1 FROM peer_refs r WHERE r.local_id = m.id AND r.machine = pr.machine AND r.state IN ('sent', 'refused', 'received')))
+        OR (m.to_session LIKE '%@%'
         OR (m.room <> '' AND m.from_session NOT LIKE '%@%' AND m.from_session NOT LIKE 'board/%' AND m.from_session NOT LIKE 'supervisor/%'
             AND (EXISTS (SELECT 1 FROM peer_rooms pr WHERE pr.room = m.room AND m.ts > pr.since
                          AND NOT (pr.hash = 'letterbox' AND m.to_session NOT IN ('', 'all')))
                  OR m.room IN (SELECT room FROM room_origin))))
         AND NOT (EXISTS (SELECT 1 FROM peer_refs r WHERE r.local_id = m.id AND r.state IN ('sent', 'refused', 'received'))
-                 AND NOT EXISTS (SELECT 1 FROM peer_refs r WHERE r.local_id = m.id AND r.state NOT IN ('sent', 'refused', 'received')))
+                 AND NOT EXISTS (SELECT 1 FROM peer_refs r WHERE r.local_id = m.id AND r.state NOT IN ('sent', 'refused', 'received'))))
       ORDER BY m.id
     `).all(since);
     for (const row of rows) {
@@ -425,7 +510,18 @@ async function pump(deps) {
       if (!m) continue;
       const addr = parseAddress(m.toSession);
       const dests = new Map();
-      if (addr) dests.set(addr.machine, addr.peer);
+      // Said on another machine, in a room made here: this board, which holds the room, passes it on to the room's other
+      // machines. They only know each other through it (three machines in one room; until 23.12.2026 the second and the
+      // third never saw each other's words). Only to a board that knows letters by their key.
+      const relay = /@/.test(m.fromSession || '');
+      if (relay) {
+        const room = m.room && !bridgeDb.roomOrigin(m.room) ? bridgeDb.getRoom(m.room) : null;
+        if (room && !letterboxOf(room)) for (const machine of machinesOf(room)) {
+          const from = sharedSince(bridgeDb, m.room, machine);
+          if (from !== null && String(m.ts) > from && !m.fromSession.endsWith('@' + machine) && knownBoard(bridgeDb, machine)) dests.set(machine, peerByName(machine));
+        }
+      }
+      else if (addr) dests.set(addr.machine, addr.peer);
       if (m.room && !/@/.test(m.fromSession || '')) {
         const room = bridgeDb.getRoom(m.room);
         const box = letterboxOf(room);
@@ -442,13 +538,14 @@ async function pump(deps) {
         const had = ref(bridgeDb, m.id, machine);
         if (had && ['sent', 'refused', 'received'].includes(had.state)) continue;
         const parent = m.replyTo ? ref(bridgeDb, m.replyTo, machine) : null;
+        const uid = keyOf(bridgeDb, m);
         const mine = addr && addr.machine === machine;
         const to = String(m.toSession || '');
         const box = !mine && m.room && letterboxOf(bridgeDb.getRoom(m.room)) === machine;
         const payload = {
-          id: m.id, ts: m.ts, from: m.from, fromSession: m.fromSession || '', target: mine ? addr.target : '',
+          id: m.id, uid, replyToUid: m.replyTo ? keyOf(bridgeDb, bridgeDb.getMessageById(m.replyTo)) : '', ts: m.ts, from: m.from, fromSession: m.fromSession || '', target: mine ? addr.target : '',
           // Said to the room, or to someone not on that machine: it lands in the room there.
-          room: !box && m.room && sharedSince(bridgeDb, m.room, machine) !== null ? m.room : '',
+          room: !box && m.room && sharedSince(bridgeDb, m.room, machine) !== null ? bridgeDb.remoteRoom(m.room) : '',
           // Said to everyone in that machine's letterbox: it lands in this machine's letterbox there.
           // with the windows of that machine the letterbox here holds, so they are its readers there.
           letterbox: box ? (bridgeDb.getRoom(m.room).members || []).map(x => parseAddress(x.card))
@@ -466,11 +563,21 @@ async function pump(deps) {
         const where = { machine, peer, target: payload.target || payload.room };
         let r;
         try { r = await request(peer, 'POST', '/api/peer/deliver', payload); }
-        catch (e) { waiting(deps, m, where, e.message); continue; }
+        catch (e) { if (!relay) waiting(deps, m, where, e.message); continue; }
         if (r.status === 200 && r.json.id) {
-          setRef(bridgeDb, m.id, machine, r.json.id, 'sent');
+          setRef(bridgeDb, m.id, machine, r.json.id, 'sent', uid);
+        } else if (r.status === 404 && r.json.gone && bridgeDb.roomOrigin(m.room) === machine) {
+          // The machine that made this room has it no more: it is this board's own now, and is shared with it again.
+          adopt(bridgeDb, machine, m.room);
+        } else if (r.status === 404 && payload.room && !again.has(m.id + '@' + machine) && (r.json.gone || /^room ".*" is not shared with /.test(String(r.json.error)))) {
+          // This board holds the room and that one does not know it (set up anew since it was shared): the room is sent again,
+          // and the letter goes with the next round, once.
+          again.add(m.id + '@' + machine);
+          bridgeDb.getDb().prepare("UPDATE peer_rooms SET hash = '' WHERE room = ? AND machine = ? AND hash <> 'letterbox'").run(m.room, machine);
+          setRef(bridgeDb, m.id, machine, 0, 'waiting');
         } else {
           setRef(bridgeDb, m.id, machine, 0, 'refused');
+          if (relay) continue;
           notice(deps, m, `Machine "${machine}" did not take #${m.id}: ${r.json.error || 'answered ' + r.status}. ` +
             'It was not delivered. Its windows and projects: list_cards({machine: "' + machine + '"}).');
         }
@@ -536,18 +643,24 @@ function deliver(deps, machine, p) {
   ensureTable(bridgeDb);
   const remoteId = Number(p.id) || 0;
   if (!remoteId || !String(p.message || '').trim()) return { status: 400, json: { error: 'a message needs an id and a text' } };
+  // By its key: the same letter, whatever its number and whichever machine passed it on.
+  const uid = /^[0-9a-f]{8,64}:\d+:\d+$/.test(String(p.uid || '')) ? String(p.uid) : '';
+  const got = uid ? byKey(bridgeDb, uid) : null;
+  if (got) return { status: 200, json: { id: got.id, duplicate: true } };
+  // A letter without a key, or one first received before keys were kept: by number and time.
   const dup = bridgeDb.getDb().prepare(
-    "SELECT local_id, at FROM peer_refs WHERE machine = ? AND remote_id = ? AND state = 'received' ORDER BY at DESC").get(machine, remoteId);
+    "SELECT local_id, at FROM peer_refs WHERE machine = ? AND remote_id = ? AND state = 'received' AND uid = '' ORDER BY at DESC").get(machine, remoteId);
   if (dup && !renumbered(p.ts, dup.at)) return { status: 200, json: { id: dup.local_id, duplicate: true } };
   // That board started its numbers over (a new database): the old letter gives the number up.
   if (dup) bridgeDb.getDb().prepare('UPDATE peer_refs SET remote_id = 0 WHERE machine = ? AND remote_id = ? AND at <= ?').run(machine, remoteId, dup.at);
 
   const target = String(p.target || '').trim();
   // A room both machines hold: said there, it is put there.
-  const sharedRoom = p.room ? bridgeDb.getRoom(String(p.room)) : null;
+  const roomHere = p.room ? bridgeDb.copyOf(machine, p.room) || String(p.room) : '';
+  const sharedRoom = roomHere ? bridgeDb.getRoom(roomHere) : null;
   const shared = sharedRoom && ((sharedRoom.members || []).some(x => (parseAddress(x.card) || {}).machine === machine) ||
                                 bridgeDb.roomOrigin(sharedRoom.id) === machine) ? sharedRoom : null;
-  if (!target && !shared && !p.letterbox) return { status: 404, json: { error: `room "${p.room || ''}" is not shared with ${machine} here` } };
+  if (!target && !shared && !p.letterbox) return { status: 404, json: { error: `room "${p.room || ''}" is not shared with ${machine} here`, gone: Boolean(p.room && !sharedRoom) } };
   const toRoom = !target;
   // Said in a shared room to a person: this machine's owner only when his address says so (or he is the target). A bare
   // "human/web" is the owner of the machine that sent it. Until 23.12.2026 it was taken for the owner here, and what a
@@ -561,10 +674,13 @@ function deliver(deps, machine, p) {
     return { status: 404, json: { error: `"${target}" is no window and no project on this machine` } };
   }
   const agent = human || !win ? '' : (router.agentOf(win) || '');
-  const parent = Number(p.replyToRemote) ? bridgeDb.getMessageById(Number(p.replyToRemote)) : null;
+  // What it answers: by the key; from an older board by this board's number, and only a message that board has seen.
+  const byNumber = !uid && Number(p.replyToRemote) && ref(bridgeDb, Number(p.replyToRemote), machine) ? bridgeDb.getMessageById(Number(p.replyToRemote)) : null;
+  const parent = uid ? byKey(bridgeDb, p.replyToUid) : byNumber;
   const room = shared ? shared.id
     : human ? ((parent && parent.room) || '') : ((parent && parent.room) || roomFor(bridgeDb, machine, win, agent));
-  const sender = `${String(p.fromSession || 'unknown')}@${machine}`;
+  const said = String(p.fromSession || 'unknown');
+  const sender = /@/.test(said) ? said : `${said}@${machine}`;      // passed on from a third machine: it is named already
   // Said to everyone in this machine's letterbox there: its windows named there read it here.
   if (toRoom && !shared && room && Array.isArray(p.letterbox)) {
     const r = bridgeDb.getRoom(room);
@@ -615,6 +731,8 @@ function deliver(deps, machine, p) {
       created: String(doc.created || new Date().toISOString()), readBy: [], ackedBy: [], room: room || ''
     });
   }
+  if (shared && shared.id !== String(p.room)) text = text.split(String(p.room)).join(shared.id);     // the room's id here (an invitation names it)
+  text += numbersHere(bridgeDb, text, machine, room);
   const rec = bridgeDb.addMessage({
     ts: new Date().toISOString(), from: String(p.from || '?'), fromSession: sender,
     to: human ? (readConfig().adminName || 'all') : elsewhere ? (String(p.toName || '').trim() || `owner @ ${machine}`) : (agent || 'all'),
@@ -622,7 +740,7 @@ function deliver(deps, machine, p) {
     replyTo: parent ? parent.id : null, topic: String(p.topic || ''), priority: ['P0', 'fyi', 'wake'].includes(p.priority) ? p.priority : 'normal',
     status: String(p.status || 'info'), progress: String(p.progress || ''), message: text, file, readBy: []
   });
-  setRef(bridgeDb, rec.id, machine, remoteId, 'received');
+  setRef(bridgeDb, rec.id, machine, remoteId, 'received', uid);
   try { bridgeDb.touchRoom(room); } catch (_) {}
   return { status: 200, json: { id: rec.id } };
 }
@@ -640,13 +758,13 @@ function readBody(req, limit) {
 // Serves /api/peer/*. The caller has already let the request in (admits).
 async function handle(req, res, deps) {
   const send = (status, json) => {
-    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.writeHead(status, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, boardHeader()));
     res.end(JSON.stringify(json));
   };
   try {
     const url = new URL(req.url, 'http://x');
     const from = req.socket.remoteAddress;
-    const peer = peerAt(from) || (isLoopback(from) ? peerByName(req.headers['x-board-machine']) : null);
+    const peer = peerAt(from, undefined, req.headers['x-board-machine']) || (isLoopback(from) ? peerByName(req.headers['x-board-machine']) : null);
     const what = url.pathname.replace(/^\/api\/peer\//, '');
     if (what === 'hello' && req.method === 'GET') {
       return send(200, { machine: machineName(), version: readConfig().installedVersion || '', knowsYou: peer ? peer.name : '' });
@@ -655,6 +773,7 @@ async function handle(req, res, deps) {
       return send(200, await knocked(from, await readBody(req, 4000), req.headers['x-board-machine']));
     }
     if (!peer) return send(403, { error: 'this machine is not linked to yours — link the two boards first (Machines on the board page)' });
+    try { knowBoard(deps.bridgeDb, peer.name, req.headers['x-board-db']); } catch (_) {}
     // A file sent to a window here (file-transfer.js): its own door, streamed, never read as JSON.
     if (what.startsWith('file/')) {
       if (!deps.files) return send(404, { error: 'no such door' });
@@ -980,5 +1099,5 @@ module.exports = {
   isPrivate, isTailnet, parseTailnet, tailnetPeers, listenHost, myPort, knocked, linkTo, allow, refuse, setTrust, find, overview, localApi, myAddresses, writeConfig,
   machineName, readConfig, peers, enabled, peerByName, parseAddress, isLoopback, admits, peerAt,
   request, ask, pump, handle, deliver, roomFor, ensureTable, ref, link, unlink, knownProject,
-  refreshCards, neighbourCards, syncRooms, changeMember, machinesOf, membersFor, sharedRoom
+  refreshCards, neighbourCards, syncRooms, changeMember, machinesOf, membersFor, sharedRoom, knowBoard, keyOf, byKey
 };

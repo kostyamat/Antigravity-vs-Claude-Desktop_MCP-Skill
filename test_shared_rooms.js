@@ -114,7 +114,11 @@ const cardsOf = (s, room) => (s.db.getRoom(room).members || []).map(m => m.card)
     });
     await t('a copy is never written over a room of the machine itself', async () => {
       B.db.createRoom('Mine', [{ card: 'local_b5', agent: 'Claude' }], '');
-      assert.throws(() => B.db.mirrorRoom('mine', 'Mine', [], 'alpha'), /already exists/);
+      const c = B.db.mirrorRoom('mine', 'Mine', [{ card: 'local_b6', agent: 'Claude' }], 'alpha');
+      assert.strictEqual(c.id, 'mine-alpha', 'it stands beside it');
+      assert.deepStrictEqual(cardsOf(B, 'mine'), ['local_b5']);
+      assert.strictEqual(B.db.mirrorRoom('mine', 'Mine', [], 'alpha').id, 'mine-alpha', 'the next time it is the same copy');
+      assert.strictEqual(B.db.remoteRoom('mine-alpha'), 'mine');
     });
     // 23.12.2026: vpc was installed anew, its letters were numbered from 1 again, and this side threw them away as
     // "already received" because a letter of 04.12 had the same number.

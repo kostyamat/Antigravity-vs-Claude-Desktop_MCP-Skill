@@ -31,6 +31,7 @@ let DOCS = [];
 let ROOM = null;        // null until the first choice; SQUARE ('') is a real place
 let DOC_ROOM = null;    // the documents panel filtered to one room
 let REPLY = null, EDIT = null, FILE = null;
+let BOARD = '';        // the database the numbers in DATA belong to
 let SEEN = store.get('seen', null);   // room id -> last message id the human has seen
 const OPEN = new Set();
 
@@ -984,9 +985,19 @@ async function load(full) {
   try { j = await (await fetch(top ? '/api/board?since=' + top : '/api/board?limit=' + PAGE_FIRST)).json(); } catch (_) { return; }
   if (j.error) return;
   const incoming = j.messages || [];
-  // The board's numbers start over with a new database (an update set up anew). A page left open since before asked for "after
-  // 900" while the new messages were 7 and 8, and showed nothing, the owner's own words included (23.12.2026, vpc).
-  if (top && typeof j.last === 'number' && j.last < top) { for (const k of Object.keys(COMPLETE)) delete COMPLETE[k]; SEEN = {}; return load(true); }
+  // Every number the page keeps - what it has drawn, what was seen in each room - belongs to one database. Another one (the
+  // board was set up anew, or restored) and all of it is dropped: a page asked for "after 900" while the new messages were 7
+  // and 8, and showed nothing, the owner's own words included (23.12.2026).
+  const known = store.get('board', '');
+  if (j.board && j.board !== known) {
+    store.set('board', j.board);
+    // The first time the page learns a name: what it kept is of this database unless a number is higher than any there is.
+    const newest = incoming.reduce((n, m) => Math.max(n, m.id), top);
+    if (known || Object.values(SEEN || {}).some(n => n > newest)) { SEEN = {}; store.set('seen', SEEN); for (const k of Object.keys(COMPLETE)) delete COMPLETE[k]; }
+  }
+  // The room list is read again first: it carries each room's last number too.
+  if (top && j.board && BOARD && j.board !== BOARD) { BOARD = j.board; DATA = []; await loadRooms(); if (ROOM && !roomById(ROOM)) enterRoom(ROOMS[0] ? ROOMS[0].id : SQUARE); await load(true); return loadRooms(); }
+  BOARD = j.board || BOARD;
   if (!top) {
     DATA = incoming.sort((a, b) => a.id - b.id);
     renderFeed(true);

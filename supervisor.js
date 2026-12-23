@@ -64,10 +64,16 @@ function createSupervisor({ bridgeDb, cardsLib, router, home, wake, launch }) {
   let timer = null;
 
   const readAll = () => { try { return JSON.parse(fs.readFileSync(configFile, 'utf8')) || {}; } catch (_) { return {}; } };
-  const config = () => Object.assign({}, DEFAULTS, readAll().supervisor || {});
+  // What it has handled is marked by message number: marks of another database are no marks (bridge-db.js boardId).
+  const boardNow = () => { try { return bridgeDb.boardId(); } catch (_) { return ''; } };
+  const config = () => {
+    const c = Object.assign({}, DEFAULTS, readAll().supervisor || {});
+    if (c.board && c.board !== boardNow()) c.handled = {};
+    return c;
+  };
   function save(patch) {
     const all = readAll();
-    all.supervisor = Object.assign({}, DEFAULTS, all.supervisor || {}, patch);
+    all.supervisor = Object.assign({}, DEFAULTS, config(), patch, { board: boardNow() });
     fs.writeFileSync(configFile, JSON.stringify(all, null, 2), 'utf8');
     return all.supervisor;
   }

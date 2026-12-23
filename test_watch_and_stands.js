@@ -61,6 +61,14 @@ const ok = name => { n++; console.log('ok ' + name); };
     assert.strictEqual(second.code, null, 'not woken again for the same message: ' + second.err);
     ok('a window is not woken twice for the same message');
 
+    // The board set up anew: the mark in run/ outlives the database, and its number is higher than any new message.
+    const run = path.join(dir, 'run'), mark = path.join(run, fs.readdirSync(run).find(f => /^woken_/.test(f)));
+    assert.strictEqual(JSON.parse(fs.readFileSync(mark, 'utf8')).board, db.boardId(), 'the mark names its database');
+    fs.writeFileSync(mark, JSON.stringify({ id: 900000, board: 'another0database' }));
+    const afresh = await watch(7000);
+    assert.strictEqual(afresh.code, 2, 'a mark of another database keeps nobody asleep: ' + afresh.err);
+    ok('the wake mark of an old database does not silence the new one');
+
     assert.ok(stands.take({ stand: '198', holder: OTHER, agent: 'Claude', room: '' }).ok);
     assert.strictEqual(stands.done({ stand: '198', holder: OTHER }).free, true);
     assert.strictEqual(db.takeStandWaiters('198').length, 0, 'no one left waiting');
@@ -69,5 +77,5 @@ const ok = name => { n++; console.log('ok ' + name); };
     try { db.getDb().close(); } catch (_) {}
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
   }
-  console.log(n + '/5 passed');
+  console.log(n + '/6 passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

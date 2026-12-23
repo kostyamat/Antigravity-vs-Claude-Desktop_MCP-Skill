@@ -378,7 +378,10 @@ function watch(input) {
   // for again (woken_<window>.json), so a window that will not read is not woken in a loop.
   const wokenFile = path.join(RUN_DIR, `woken_${safe}.json`);
   let woken = 0;
-  try { woken = Number(JSON.parse(fs.readFileSync(wokenFile, 'utf8')).id) || 0; } catch (_) {}
+  // The mark names its database: a number of an old one would keep a window asleep for every message of the new one.
+  const boardName = (() => { try { return bridgeDb.boardId(); } catch (_) { return ''; } })();
+  try { const w = JSON.parse(fs.readFileSync(wokenFile, 'utf8')); if (!w.board || w.board === boardName) woken = Number(w.id) || 0; } catch (_) {}
+  try { if (woken > bridgeDb.getDb().prepare('SELECT COALESCE(MAX(id), 0) n FROM messages').get().n) woken = 0; } catch (_) {}
   let newest = 0;
   try { newest = bridgeDb.getDb().prepare('SELECT COALESCE(MAX(id), 0) n FROM messages').get().n; } catch (_) {}
   let read = null;
@@ -432,7 +435,7 @@ function watch(input) {
     if (list.length && busyNow()) { looked = -1; return; }
     if (list.length) {
       try { fs.unlinkSync(lock); } catch (_) {}
-      try { fs.writeFileSync(wokenFile, JSON.stringify({ id: Math.max(...list.map(m => Number(m.id) || 0)) })); } catch (_) {}
+      try { fs.writeFileSync(wokenFile, JSON.stringify({ id: Math.max(...list.map(m => Number(m.id) || 0)), board: boardName })); } catch (_) {}
       try { require('./listening').markBusy(win, RUN_DIR); } catch (_) {}
       left = true;
       watchLog(win, 'woke the window for ' + list.map(m => '#' + m.id).join(', '));

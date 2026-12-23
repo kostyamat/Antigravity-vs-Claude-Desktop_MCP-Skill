@@ -205,6 +205,13 @@ function initSchema(db) {
       machine TEXT NOT NULL,
       at TEXT
     );
+    -- Which database this is: a name given once, when it is made. Message numbers count within one database only; a board
+    -- set up anew counts from 1 again, and whatever remembers a number remembers whose number it is (boardId).
+    CREATE TABLE IF NOT EXISTS board_identity (
+      one INTEGER PRIMARY KEY CHECK (one = 1),
+      board TEXT NOT NULL,
+      at TEXT
+    );
     -- A post_message given an idempotency key: the same key from the same sender within a day is the
     -- same message, returned instead of written twice (a client that retries after its own time-out).
     CREATE TABLE IF NOT EXISTS idempotency (
@@ -1586,26 +1593,70 @@ function removedFromRoom(room, card) {
   return rows.some(r => mine.has(String(r.card).toLowerCase()));
 }
 
+// The name of this database (board_identity), the same for every process that opens it and for its copies.
+let _boardId = '';
+function boardId() {
+  if (_boardId) return _boardId;
+  const db = getDb();
+  db.prepare('INSERT OR IGNORE INTO board_identity (one, board, at) VALUES (1, ?, ?)')
+    .run(require('crypto').randomBytes(8).toString('hex'), new Date().toISOString());
+  _boardId = db.prepare('SELECT board FROM board_identity WHERE one = 1').get().board;
+  return _boardId;
+}
+
+// The id a copied room has on the machine that made it. The same as here, unless this board already had a room of that
+// id (ids come from names: two boards both have a "test"); then the copy stands here under an id of its own.
+function originColumn(db) {
+  if (originColumn.done === db) return;
+  try { db.exec("ALTER TABLE room_origin ADD COLUMN remote TEXT DEFAULT ''"); } catch (_) {}
+  originColumn.done = db;
+}
+function remoteRoom(id) {
+  const db = getDb();
+  originColumn(db);
+  const r = db.prepare('SELECT remote FROM room_origin WHERE room = ?').get(String(id));
+  return (r && r.remote) || String(id);
+}
+// The room here that is `machine`'s room `remote`, or ''.
+function copyOf(machine, remote) {
+  const db = getDb();
+  originColumn(db);
+  const r = db.prepare("SELECT room FROM room_origin WHERE machine = ? AND (remote = ? OR (COALESCE(remote, '') = '' AND room = ?))")
+    .get(String(machine), String(remote), String(remote));
+  return r ? r.room : '';
+}
+// The machine that made these rooms no longer has them (its database is new): the copies are this board's own from now on,
+// and are shared with that machine again like any room with a window of its in it (peer-link.js syncRooms).
+function adoptRooms(machine, room) {
+  const db = getDb();
+  if (room) db.prepare('DELETE FROM room_origin WHERE machine = ? AND room = ?').run(String(machine), String(room));
+  else db.prepare('DELETE FROM room_origin WHERE machine = ?').run(String(machine));
+}
+
 // The machine a room was made on, when it was made on another one; '' for a room of this board.
 function roomOrigin(id) {
   try { const r = getDb().prepare('SELECT machine FROM room_origin WHERE room = ?').get(String(id)); return r ? r.machine : ''; }
   catch (_) { return ''; }
 }
 
-// The copy of a room another machine shares with this one: same id and name, and exactly the
-// members that machine holds. A room of this board under the same id is never overwritten.
+// The copy of a room another machine shares with this one: its name, and exactly the members that machine holds, under the
+// same id when it is free here. A room of this board under that id is never overwritten: the copy takes "<id>-<machine>".
+// Until 23.12.2026 it was refused, and the other side asked again every ten minutes without a word to anybody.
 function mirrorRoom(id, name, members, machine) {
   const db = getDb();
-  const rid = String(id || '').trim();
-  if (!rid || !machine) throw new Error('a shared room needs an id and its machine');
+  const remote = String(id || '').trim();
+  if (!remote || !machine) throw new Error('a shared room needs an id and its machine');
+  let rid = copyOf(machine, remote);
+  if (!rid) {
+    rid = remote;
+    for (let n = 1; db.prepare('SELECT 1 FROM rooms WHERE id = ?').get(rid); n++) rid = `${remote}-${machine}` + (n > 1 ? '-' + n : '');
+  }
   const had = db.prepare('SELECT 1 FROM rooms WHERE id = ?').get(rid);
-  const origin = roomOrigin(rid);
-  if (had && origin !== machine) throw new Error(`room "${rid}" already exists on this machine and is not ${machine}'s`);
   const now = new Date().toISOString();
   if (had) db.prepare('UPDATE rooms SET name = ? WHERE id = ?').run(String(name || rid), rid);
   else db.prepare('INSERT INTO rooms (id, name, account, created_at, last_activity) VALUES (?, ?, ?, ?, ?)')
     .run(rid, String(name || rid), '', now, now);
-  db.prepare('INSERT OR REPLACE INTO room_origin (room, machine, at) VALUES (?, ?, ?)').run(rid, String(machine), now);
+  db.prepare('INSERT OR REPLACE INTO room_origin (room, machine, at, remote) VALUES (?, ?, ?, ?)').run(rid, String(machine), now, remote);
   db.prepare('DELETE FROM room_members WHERE room = ?').run(rid);
   const ins = db.prepare('INSERT OR IGNORE INTO room_members (room, card, agent) VALUES (?, ?, ?)');
   for (const m of members || []) {
@@ -1879,6 +1930,7 @@ module.exports = {
   rememberIdempotent,
   retryBusy,
   roomOrigin,
+  boardId, remoteRoom, copyOf, adoptRooms,
   mirrorRoom,
   boardPaused,
   setBoardPaused,

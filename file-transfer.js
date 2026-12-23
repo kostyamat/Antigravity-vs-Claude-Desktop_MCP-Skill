@@ -212,7 +212,9 @@ async function pump(deps) {
       if (st.size !== t.size) { set(t.id, { state: 'failed', error: 'the file changed' }); tell(t, `📦 #${t.id}: ${t.path} changed size while queued; send it again.`, 'blocked'); continue; }
       let sha = t.sha256;
       if (!sha) { sha = await sha256Of(t.path); set(t.id, { sha256: sha }); }
-      const key = `${deps.machineName()}-${t.id}`.replace(/[^\w.-]/g, '_');
+      // Transfer numbers count within one database, like messages: a board set up anew sends its "#1" again, and it must not
+      // be taken for the old "#1" (peer-link.js knowBoard). A transfer already under way keeps the key it began with.
+      const key = t.remote_key || `${bridgeDb.boardId()}-${t.id}`;
       const head = { 'X-Board-Machine': deps.machineName(), 'X-File-Name': encodeURIComponent(t.name), 'X-File-Size': String(t.size),
         'X-File-Sha256': sha, 'X-File-Target': encodeURIComponent(t.target), 'X-File-From': encodeURIComponent(t.from_session),
         'X-File-Agent': encodeURIComponent(t.from_agent || ''), 'X-File-Note': encodeURIComponent(t.note || '') };
@@ -275,8 +277,9 @@ async function handle(req, res, deps, machine) {
   if (!(size >= 0) || !/^[0-9a-f]{64}$/.test(sha)) return send(400, { error: 'size and SHA-256 are required' });
   if (size > maxBytes(deps.cfg)) return send(413, { error: `the file is ${human(size)}; this machine takes ${human(maxBytes(deps.cfg))} at most` });
   const box = inboxDir(machine, deps.cfg && deps.cfg.fileInbox ? deps.cfg : null);
-  const part = path.join(EXCHANGE_DIR, 'partial', cleanName(machine) + '_' + key + '.part');
-  const done = bridgeDb.getDb().prepare("SELECT path FROM file_transfers WHERE dir = 'in' AND machine = ? AND remote_key = ?").get(machine, key);
+  const part = path.join(EXCHANGE_DIR, 'partial', cleanName(machine) + '_' + key + '_' + sha.slice(0, 12) + '.part');
+  // The same transfer AND the same file: a board of 3.1.2 or older names it by its number alone.
+  const done = bridgeDb.getDb().prepare("SELECT path FROM file_transfers WHERE dir = 'in' AND machine = ? AND remote_key = ? AND sha256 = ?").get(machine, key, sha);
   if (done) return send(200, { done: true, have: size, path: done.path });
   let have = 0;
   try { have = fs.statSync(part).size; } catch (_) {}
