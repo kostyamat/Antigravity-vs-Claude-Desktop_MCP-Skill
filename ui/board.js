@@ -984,6 +984,9 @@ async function load(full) {
   try { j = await (await fetch(top ? '/api/board?since=' + top : '/api/board?limit=' + PAGE_FIRST)).json(); } catch (_) { return; }
   if (j.error) return;
   const incoming = j.messages || [];
+  // The board's numbers start over with a new database (an update set up anew). A page left open since before asked for "after
+  // 900" while the new messages were 7 and 8, and showed nothing, the owner's own words included (23.12.2026, vpc).
+  if (top && typeof j.last === 'number' && j.last < top) { for (const k of Object.keys(COMPLETE)) delete COMPLETE[k]; SEEN = {}; return load(true); }
   if (!top) {
     DATA = incoming.sort((a, b) => a.id - b.id);
     renderFeed(true);

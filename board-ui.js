@@ -196,8 +196,12 @@ function apiBoard(options = {}) {
   if (board === null) return { error: 'Failed to read board' };
   let cursors = {};
   try { cursors = bridgeDb.readCursors(); } catch (_) {}
+  // The newest number of this database: a page left open over a fresh database holds higher ones and must start over (ui/board.js load).
+  let last = null;
+  try { last = Number(bridgeDb.getDb().prepare('SELECT MAX(id) n FROM messages').get().n) || 0; } catch (_) {}
   return {
     cursors,
+    last,
     messages: board.map(m => ({
       id: m.id, ts: m.ts, from: m.from, fromSession: m.fromSession || '',
       to: m.to || 'all', toSession: m.toSession || '', room: m.room || '', replyTo: m.replyTo || null,
