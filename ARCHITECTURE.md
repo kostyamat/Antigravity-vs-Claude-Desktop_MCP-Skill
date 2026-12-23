@@ -154,6 +154,14 @@ A board of 3.1.2 or older sends no key; for it a number counts as the same lette
 first received. Tests: `test_two_boards.js` (two and three boards as separate processes, databases replaced under them, a board of
 3.1.2), `test_shared_rooms.js`.
 
+### People of other machines
+
+The person at a linked machine's board is `human/web@<machine>` here (`people.js`). He is a room member like a window, and that alone
+shares the room with his machine. What his word weighs is kept per room by the board whose agents hear it (`room_people`): *guest*
+by default, or *owner*. Every "is this the owner speaking" is asked of `hasOwnersWord` (in that room) or `isOwnerHere` (the owner of
+this machine himself: leave to use a helper, the supervisor's room, "resume" after a quota stop). A guest's P0 and Wake become ordinary
+mail at the door (`peer-link.js deliver`); a person the owner took out of a room is not heard in it. Test: `test_people.js`.
+
 ### Waking: only on a command
 
 Owner, 13.12.2026: no tool wakes a session on its own, only the owner's or a lead's command. A session at work

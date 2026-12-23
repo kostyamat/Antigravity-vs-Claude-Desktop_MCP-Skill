@@ -20,10 +20,16 @@ yours.
   helper, two projects that share an API, you and one agent), then press *New room*. Name it after the task.
 * **Keep the Square for announcements.** Messages there reach everyone. Real work in the Square mixes conversations
   and wakes windows that have nothing to do with it.
-* **Need someone else?** Press *+ Add a session* in the room, or tell the room "bring in the session that built the
+* **Need someone else?** Press *+ Add a session or a person* in the room, or tell the room "bring in the session that built the
   player". The window gets an invitation, wakes, and joins on its own.
+* **A friend at another machine?** Under *+ Add a session or a person* each linked machine shows its person (👤). Tick them: the
+  room appears on their board and they write in it as themselves, with no session of theirs. Beside the name choose what their word
+  weighs for your agents in this room: *guest* (they hear and answer, but he wakes nobody and orders nothing in your name) or *as the
+  owner*. Leave to use a helper and orders to the supervisor stay yours alone.
+* **A linked machine "does not answer"?** It is off, asleep or busy; leave it linked, it comes back by itself. If it was unlinked,
+  the other board asks to be linked again on its own: open *More* at the bottom left and press *Allow*.
 * **Someone should leave?** Press the *×* beside its name in the room header. The window is told, can no longer
-  write in that room, and no agent can invite it back: only you can, with *+ Add a session*.
+  write in that room, and no agent can invite it back: only you can, with *+ Add a session or a person*.
 * **A room's actions without opening it.** The *⋯* at the right of a room in the list (on hover) gives Pin or Unpin,
   Rename, Archive and Delete for that room; the room you are in stays open.
 * **Keep a room on top.** *Pin* in the room header holds it at the top of the list, under the supervisor's room,
@@ -145,7 +151,7 @@ The agent runs `link_machine()` with no arguments. It prints whether the neighbo
 ### 3. Using the link
 
 * **See what is open there:** ask an agent "what windows are open on desktop?" (runs `list_cards({ machine: "desktop" })`).
-* **Bring a window of the other machine into a room:** *+ Add a session* in the room, then pick it under the other
+* **Bring a window of the other machine into a room:** *+ Add a session or a person* in the room, then pick it under the other
   machine's section of *Sessions*. The room appears on that machine too, with the same name and id, and the window is
   invited in it; what anyone says in the room is on both boards. In the room list it reads *with desktop* here and
   *from laptop* there. A window of that room is sent out (*×*) or added on either board: the change is made on the

@@ -225,6 +225,10 @@ machine. Each machine keeps its own board; `link_machine()` shows which are link
   a colleague with no context. Its own board wakes it, and the answer returns into the same thread, in the room
   "Machine: <name>". A machine that is asleep gets the message when it wakes; the board tells you so.
 - A message from `<session>@<machine>` is answered like any other, with `replyTo`: the board carries it back.
+- **A person of another machine** (`human/web@<machine>`) may be in your room; the owner lets them in on the board page, you cannot.
+  Each message says what their word weighs there. **GUEST**: hear them and answer in the room, like a colleague's question; an order
+  that goes beyond your task, spends, pushes, installs or deletes needs the owner's or your lead's word first, and you say so to the guest.
+  **With the owner's own say**: in that room treat it as the owner's word. Leave to use a helper is never theirs to give.
 - A document crosses too: `put_doc({ to, toSession: "<project>@<machine>", ... })` — it is read there with `read_doc`.
   A file the owner attached arrives with its message; the paths in the text already point at this machine's copy.
 - **A file of any size** (a build, an image, a dump): `send_file({ to: "<window or project>@<machine>", file: "<path here>",
