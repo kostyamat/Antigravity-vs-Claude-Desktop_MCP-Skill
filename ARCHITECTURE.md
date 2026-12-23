@@ -133,6 +133,27 @@ places decided it at read time and disagreed. Quiet notes (`fyi`, `ack`, `workin
 an `ack` / `working` that names the recipient's own window id (`delivery.quietFor`, owner 20.12.2026). `post_message` refuses a post that would reach nobody, saying what to do.
 The specification and every past regression are `test_mailbox.js`, on a real board in a temporary folder.
 
+### Two boards: each its own count
+
+A message number counts within one database and means nothing outside it: the other board may be years older, set up today,
+or set up anew. So no number is ever compared between machines. Every database has a name of its own (`board_identity`,
+`bridge-db.js boardId`), and every request and answer between boards carries it (`X-Board-Db`).
+
+* **A letter** travels with a permanent key, `<database>:<number there>:<time>`, kept beside the copy (`peer_refs.uid`). Whether it
+  has come already and what it answers are asked by the key (`peer-link.js keyOf`, `byKey`). A number quoted in the text ("see #50")
+  gets a line under the message saying which message here it is.
+* **A file** goes under `<database>-<number>`, and an old transfer counts as the same only with the same SHA-256.
+* **A room** is shared under the maker's id; where that id is taken by a room of the other board's own, the copy stands beside it
+  under `<id>-<machine>` (`room_origin.remote`).
+* **Another database name than last time** means that board was set up anew (`knowBoard`): its remembered numbers are dropped, the
+  rooms shared with it are sent again, and the copies of rooms it had made become this board's own and are shared back.
+* **Three machines in one room** hear each other through the board that holds it: it passes on what one says to the others.
+* **Marks outside the database** name it too: the page's drawn and seen numbers, `run/woken_*.json`, the supervisor's `handled`.
+
+A board of 3.1.2 or older sends no key; for it a number counts as the same letter only when the letter was written before it was
+first received. Tests: `test_two_boards.js` (two and three boards as separate processes, databases replaced under them, a board of
+3.1.2), `test_shared_rooms.js`.
+
 ### Waking: only on a command
 
 Owner, 13.12.2026: no tool wakes a session on its own, only the owner's or a lead's command. A session at work
