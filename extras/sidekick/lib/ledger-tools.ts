@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import { KINDS, accept, brief, find, line, locate, nextId, readArchive, readList, reject, section, stamp, statusFor, writeList } from './ledger'
+import { Changed, KINDS, accept, brief, find, line, locate, nextId, readArchive, readList, reject, section, stamp, statusFor, writeList } from './ledger'
 import type { Where } from './ledger'
 import type { Candidate, Entry } from './ledger'
 
@@ -57,7 +57,7 @@ export async function ledgerAdd($: EngineInterface, a: Record<string, unknown>):
     id: nextId([...list, ...inbox, ...arch.flatMap(x => x.list)]), at: now(), kind: a.kind as Entry['kind'], keys: Array.isArray(a.keys) ? a.keys.map(String) : [], text: String(a.text),
     ...(a.quote ? { quote: String(a.quote) } : {}), ...(a.ref ? { ref: String(a.ref) } : {}), ...(a.due ? { due: String(a.due) } : {}), status: statusFor(String(a.kind)),
   }
-  await writeList($, where.ledger, [...list, entry], { noShrink: true })
+  await writeList($, where.ledger, [...list, entry], { isLedger: true })
 
   return { result: `recorded ${line(entry)}` }
 }
@@ -82,7 +82,7 @@ export async function ledgerClose($: EngineInterface, a: Record<string, unknown>
   const upd: Entry = { ...(f.list[i] as Entry), status: a.status === 'superseded' ? 'superseded' : 'done', how: String(a.how), closed_at: now() }
   const copy = f.list.slice()
   copy[i] = upd
-  await writeList($, f.file, copy, { noShrink: true })
+  await writeList($, f.file, copy, { isLedger: true })
 
   return { result: `closed ${line(upd)}` }
 }
@@ -96,7 +96,7 @@ export async function ledgerAccept($: EngineInterface, a: Record<string, unknown
   if (!ids.length) return { deny: 'name the inbox ids' }
   const done = accept(await readList<Entry>($, where.ledger), await readList<Candidate>($, where.inbox), ids, now())
   if (done.taken.length) {
-    await writeList($, where.ledger, done.ledger, { noShrink: true })
+    await writeList($, where.ledger, done.ledger, { isLedger: true })
     await writeList($, where.inbox, done.inbox)
   }
 
@@ -124,7 +124,15 @@ export async function ledgerInbox($: EngineInterface): Promise<R> {
 }
 
 // One entry point for the five tools (the module that calls it passes `$` only into a function declaration, as the static analysis wants).
+// A ledger that changed between the read and the write (another session, the secretary) is read again and the step repeated.
 export async function ledgerRun($: EngineInterface, name: string, a: Record<string, unknown>): Promise<R> {
+  for (let i = 1; ; i++) {
+    try { return await ledgerOnce($, name, a) }
+    catch (e) { if (!(e instanceof Changed) || i >= 8) throw e }
+  }
+}
+
+async function ledgerOnce($: EngineInterface, name: string, a: Record<string, unknown>): Promise<R> {
   switch (name) {
     case 'ledger_add': return ledgerAdd($, a)
     case 'ledger_find': return ledgerFind($, a)

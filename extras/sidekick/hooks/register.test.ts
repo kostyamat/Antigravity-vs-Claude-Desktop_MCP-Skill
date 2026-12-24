@@ -113,6 +113,7 @@ test("ledger: the secretary's candidates become entries only when accepted; a re
 
 test('ledger tools: they work on the project files and refuse a project without the folder', async ($, on) => {
   const files = new Map<string, string>()
+  const emptied = new Set<string>() // files another program has just emptied and is still writing
   let tick = 1
   mock.env(on, { TEMP: 'C:/T' })
   mock.clock(on)
@@ -120,13 +121,22 @@ test('ledger tools: they work on the project files and refuse a project without 
   // The engine hands paths in the platform's style: compare them slash-normalised.
   const p = (e: unknown): string => String((e as { path: string }).path).replace(/\\/g, '/')
   on('fs.exists', (_, e) => ({ value: p(e) === 'C:/proj/.agents/ledger' }))
-  on('fs.stat', (_, e) => ({ value: { kind: 'file', size: 1, mtimeMs: files.has(p(e)) ? tick : 0, isLink: false } }))
-  on('fs.read', (_, e) => ({ value: files.get(p(e)) ?? '' }))
-  on('fs.write', (_, e) => {
-    files.set(p(e), String((e as unknown as { text: string }).text))
+  on('fs.stat', (_, e) => ({ value: { kind: 'file', size: emptied.has(p(e)) ? 0 : files.get(p(e))?.length ?? 0, mtimeMs: files.has(p(e)) ? tick : 0, isLink: false } }))
+  on('fs.read', (_, e) => ({ value: emptied.has(p(e)) ? '' : files.get(p(e)) ?? '' }))
+  // tools/save.js as it behaves: a ledger is replaced only when it is still the file that was read
+  let conflicts = 0
+  on('process.run', (_, e) => {
+    const { argv, init } = e as unknown as { argv: string[]; init?: { stdin?: string } }
+    const file = String(argv[2]).replace(/\\/g, '/')
+    expect(argv[1]?.endsWith('/tools/save.js')).toBe(true)
+    if (argv[3]) {
+      emptied.delete(file) // the other program has finished its write by now
+      if (argv[3] !== `${files.get(file)?.length ?? 0}:${files.has(file) ? tick : 0}`) { conflicts += 1; return { value: { exitCode: 9, stdout: '', stderr: '' } } }
+    }
+    files.set(file, String(init?.stdin))
     tick += 1
 
-    return { value: undefined }
+    return { value: { exitCode: 0, stdout: '', stderr: '' } }
   })
 
   const added = said(await $.tool.call({ tool: 'mcp__sidekick__ledger_add', kind: 'decision', text: 'Use Haiku for screens', keys: ['haiku', 'screens'], quote: 'not Fable on the head unit' }))
@@ -140,6 +150,14 @@ test('ledger tools: they work on the project files and refuse a project without 
   expect(files.get('C:/proj/.agents/ledger/INBOX.jsonl')?.trim()).toBe('')
   expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_close', id: 6, status: 'done', how: 'proof #14471' }))).toContain('[done: proof #14471]')
   expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_add', kind: 'nonsense', text: 'x', keys: [] }))).toContain('kind must be one of')
+
+  // 24.12.2026: a ledger read in the moment another program had emptied it was taken for an empty one, and the add wrote one line over it
+  const ledger = 'C:/proj/.agents/ledger/LEDGER.jsonl'
+  tick += 1
+  emptied.add(ledger)
+  expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_add', kind: 'todo', text: 'after the race', keys: ['race'] }))).toContain('recorded #7 todo')
+  expect(conflicts).toBe(1)
+  expect(files.get(ledger)?.trim().split('\n').length).toBe(3)
 })
 
 test('tool schemas on demand: rarely used tools wait behind ToolSearch, the working tools and the machine\'s own never do', () => {

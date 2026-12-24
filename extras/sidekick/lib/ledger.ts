@@ -1,5 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
+import { toolFile } from './paths'
+
 // A session's memory: one JSON-lines ledger per project, at <project>/.agents/ledger/LEDGER.jsonl, and a second file INBOX.jsonl beside it where a
 // secretary (a scheduled job of your own, if you run one) may leave CANDIDATES that the session accepts or rejects. "Owner" in the texts below is
 // the person the session works for. The file is the project's; the tools exist only in a project that has the ledger folder, so a session
@@ -257,12 +259,16 @@ export async function locate($: EngineInterface): Promise<Where | undefined> {
   return undefined
 }
 
-const cache = new Map<string, { mtime: number; list: unknown[] }>()
+const cache = new Map<string, { mtime: number; size: number; list: unknown[] }>() // size -1: the file is not there
 
 // 13.12.2026: the lead's ledger passed 4 MiB, $.fs.read refused it, the old read swallowed the refusal as an EMPTY file, and
 // the next add wrote a ledger of one line (7094 entries gone from the working copy; restored from git). So: a file that exists is
-// read whole, by ranges past the engine's 4 MiB cap, and a read that fails THROWS; a write past the cap goes through node; and a
-// ledger write that would shrink the file to under half is refused.
+// read whole, by ranges past the engine's 4 MiB cap, and a read that fails THROWS; and a ledger write that would shrink the file to
+// under half is refused.
+// 24.12.2026: it happened again (6388 entries became one): the file looked empty or missing for a moment, most likely because another
+// program was writing it, and both the reader and the shrink check believed it. So: every write goes through tools/save.js (a temporary
+// file, then a rename, under a lock), and a ledger is written only over the very file that was read; otherwise Changed is thrown and
+// the tool starts over from a fresh read.
 const CAP = 4 * 1024 * 1024 - 4096
 
 export function utf8Bytes(s: string): number {
@@ -293,13 +299,14 @@ async function readWhole($: EngineInterface, file: string, size: number): Promis
 // A missing file is an empty list; a file that is there but cannot be read is an error, never an empty list.
 export async function readList<T>($: EngineInterface, file: string): Promise<T[]> {
   const st = await $.fs.stat(file).catch(() => undefined)
-  if (!st) { cache.set(file, { mtime: 0, list: [] }); return [] }
+  if (!st) { cache.set(file, { mtime: 0, size: -1, list: [] }); return [] }
   const mtime = st.mtimeMs ?? 0
+  const size = st.size ?? 0
   const hit = cache.get(file)
-  if (hit && hit.mtime === mtime) return hit.list as T[]
-  const raw = await readWhole($, file, st.size ?? 0)
+  if (hit && hit.mtime === mtime && hit.size === size) return hit.list as T[]
+  const raw = await readWhole($, file, size)
   const list = parseLines<T>(raw)
-  cache.set(file, { mtime, list })
+  cache.set(file, { mtime, size, list })
 
   return list
 }
@@ -316,20 +323,24 @@ export async function readArchive($: EngineInterface, where: Pick<Where, 'archiv
   return out
 }
 
-export async function writeList($: EngineInterface, file: string, list: readonly unknown[], opts: { noShrink?: boolean } = {}): Promise<void> {
+// The file on disk is no longer the one that was read: nothing was written.
+export class Changed extends Error {}
+const CONFLICT = 9 // tools/save.js
+
+export async function writeList($: EngineInterface, file: string, list: readonly unknown[], opts: { isLedger?: boolean } = {}): Promise<void> {
   const text = toLines(list)
   const bytes = utf8Bytes(text)
-  if (opts.noShrink) {
+  const read = cache.get(file)
+  if (opts.isLedger) {
     const st = await $.fs.stat(file).catch(() => undefined)
     if (st && (st.size ?? 0) > 65536 && bytes < (st.size ?? 0) / 2) {
       throw new Error(`writeList: refused, ${file} would shrink from ${st.size} to ${bytes} bytes (a failed read?)`)
     }
   }
-  if (bytes <= CAP) await $.fs.write(file, text)
-  else {
-    const ran = await $.process.run(['node', '-e', 'require("fs").writeFileSync(process.argv[1], require("fs").readFileSync(0))', file], { stdin: text, timeoutMs: 60000 })
-    if (ran.exitCode !== 0) throw new Error(`writeList: node write failed: ${(ran.stderr || '').slice(0, 300)}`)
-  }
-  const st = await $.fs.stat(file).catch(() => undefined)
-  cache.set(file, { mtime: st?.mtimeMs ?? -1, list: list.slice() })
+  const argv = ['node', toolFile($, 'save.js'), file]
+  if (opts.isLedger) argv.push(!read || read.size < 0 ? 'absent' : `${read.size}:${read.mtime}`)
+  const ran = await $.process.run(argv, { stdin: text, timeoutMs: 60000 })
+  cache.delete(file) // the next read takes it from the disk: another program may have written since
+  if (ran.exitCode === CONFLICT) throw new Changed(`${file} changed since it was read`)
+  if (ran.exitCode !== 0) throw new Error(`writeList: save.js failed: ${(ran.stderr || '').slice(0, 300)}`)
 }

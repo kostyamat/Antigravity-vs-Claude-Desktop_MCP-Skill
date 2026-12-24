@@ -13,11 +13,12 @@
 
 const fs = require('fs');
 const path = require('path');
+const { save } = require('./save');
 
 const RECORD_KINDS = new Set(['decision', 'fact', 'result', 'event', 'device', 'idea']);
 
 const read = file => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(l => l.trim()).map(l => JSON.parse(l)) : []);
-const write = (file, list) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, list.map(x => JSON.stringify(x)).join('\n') + (list.length ? '\n' : '')); };
+const write = (file, list, expected) => { fs.mkdirSync(path.dirname(file), { recursive: true }); if (!save(file, list.map(x => JSON.stringify(x)).join('\n') + (list.length ? '\n' : ''), expected)) throw new Error(`${file} changed meanwhile: run it again`); };
 const stamp = d => new Date(d.getTime() + 3600e3).toISOString().slice(0, 16).replace('T', ' ') + ' CET';
 
 // Words of a quote as they must stand in the context (case, spaces, quotes and dashes of either kind do not matter).
@@ -75,6 +76,7 @@ function main() {
   const days = Number(opt('--days') || 3);
   const at = stamp(new Date());
   const cutoff = stamp(new Date(Date.now() - days * 86400e3)).slice(0, 10);
+  const st = fs.existsSync(file) ? fs.statSync(file) : undefined;
   const list = read(file);
   const verdicts = process.argv.flatMap((a, i) => (a === '--verdicts' ? read(process.argv[i + 1]) : []));
   const context = process.argv.flatMap((a, i) => (a === '--context' ? [fs.readFileSync(process.argv[i + 1], 'utf8')] : [])).join('\n');
@@ -99,7 +101,7 @@ function main() {
   if (live.length + archAfter - archBefore !== before) throw new Error(`count mismatch: ${before} before, ${live.length} live + ${archAfter - archBefore} new in the archive`);
   if (!process.argv.includes('--go')) { console.log('dry run: nothing written (--go writes)'); return; }
   for (const [f, l] of merged) write(f, l);
-  write(file, live);
+  write(file, live, st ? `${st.size}:${st.mtimeMs}` : 'absent');
   console.log(`written: ${file} (${live.length}) and ${merged.size} archive file(s)`);
 }
 
