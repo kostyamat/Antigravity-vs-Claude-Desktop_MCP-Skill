@@ -46,25 +46,41 @@ function isSame(file, expected) {
   return Boolean(now) && now.size === size && Math.abs(now.mtimeMs - mtime) < 1; // the engine may round the time
 }
 
-function replace(file, text) {
+function writeTemp(file, text) {
   const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(tmp, text);
-    for (let i = 0; ; i++) {
-      try { fs.renameSync(tmp, file); return; }
-      catch (e) { if (i >= 100 || !BUSY.includes(e.code)) throw e; pause(50); }
-    }
-  } catch (e) { try { fs.unlinkSync(tmp); } catch (_) { /* not made */ } throw e; }
+  try { fs.writeFileSync(tmp, text); return tmp; }
+  catch (e) { drop(tmp); throw e; }
 }
 
-// true when written, false when the file is no longer the expected one
+function drop(tmp) {
+  try { fs.unlinkSync(tmp); } catch (_) { /* renamed already, or not made */ }
+}
+
+function rename(tmp, file) {
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(tmp, file); return; }
+    catch (e) { if (i >= 100 || !BUSY.includes(e.code)) throw e; pause(50); }
+  }
+}
+
+function replace(file, text) {
+  const tmp = writeTemp(file, text);
+  try { rename(tmp, file); } finally { drop(tmp); }
+}
+
+// true when written, false when the file is no longer the expected one.
+// The slow part (the temporary file) comes before the lock: on a PC out of memory it took minutes, the lock went stale, another
+// writer saved in between, and the late rename lost its row (24.12.2026). The check sits right before the rename.
 function save(file, text, expected) {
-  const free = lock(file);
+  const tmp = writeTemp(file, text);
   try {
-    if (expected && !isSame(file, expected)) return false;
-    replace(file, text);
-    return true;
-  } finally { free(); }
+    const free = lock(file);
+    try {
+      if (expected && !isSame(file, expected)) return false;
+      rename(tmp, file);
+      return true;
+    } finally { free(); }
+  } finally { drop(tmp); }
 }
 
 module.exports = { save, lock, replace };
