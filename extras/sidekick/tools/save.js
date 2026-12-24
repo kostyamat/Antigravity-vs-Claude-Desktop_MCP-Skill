@@ -4,8 +4,8 @@
 // With a second argument the file must still be the one that was read (its size and mtime, or not there at all); else nothing is
 // written and the exit code is 9 (read again and repeat). Every writer holds FILE.lock meanwhile, so check and rename are one step.
 //
-// 24.12.2026: a ledger of 6388 entries became one line. A plain write empties the file first; a session that read it in that moment
-// (or whose stat failed) took it for an empty ledger, and its own write kept only the new entry.
+// 24.12.2026: a ledger of 6388 entries became one line. A session took the file for an empty or missing one (a plain write by
+// another program empties it first, a stat may fail), and its own write kept only the new entry.
 const fs = require('fs');
 
 const LOCK_STALE_MS = 10000; // a holder needs far less: its rename gives up after 5 s

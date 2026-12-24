@@ -265,8 +265,8 @@ const cache = new Map<string, { mtime: number; size: number; list: unknown[] }>(
 // the next add wrote a ledger of one line (7094 entries gone from the working copy; restored from git). So: a file that exists is
 // read whole, by ranges past the engine's 4 MiB cap, and a read that fails THROWS; and a ledger write that would shrink the file to
 // under half is refused.
-// 24.12.2026: it happened again (6388 entries became one): the file looked empty or missing for a moment, most likely because another
-// program was writing it, and both the reader and the shrink check believed it. So: every write goes through tools/save.js (a temporary
+// 24.12.2026: it happened again (6388 entries became one): in one long session the file looked empty or missing, and both
+// the reader and the shrink check believed it (twice that day; not reproduced in a fresh session, the cause is not proven). So: every write goes through tools/save.js (a temporary
 // file, then a rename, under a lock), and a ledger is written only over the very file that was read; otherwise Changed is thrown and
 // the tool starts over from a fresh read.
 const CAP = 4 * 1024 * 1024 - 4096
