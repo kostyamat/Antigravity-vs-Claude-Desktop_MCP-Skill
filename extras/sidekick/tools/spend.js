@@ -40,7 +40,7 @@ function read() {
 function record(tool, model, usd, note) {
   if (!(usd >= 0)) return;
   fs.mkdirSync(DIR, { recursive: true });
-  fs.appendFileSync(FILE, JSON.stringify({ at: new Date().toISOString(), tool, model, usd: Number(usd.toFixed(6)), ...(note ? { note: String(note).slice(0, 120) } : {}) }) + '\n');
+  fs.appendFileSync(FILE, JSON.stringify({ at: new Date().toISOString(), tool, model, usd: Number(usd.toFixed(6)), from: path.basename(process.cwd()), ...(note ? { note: String(note).slice(0, 120) } : {}) }) + '\n');
 }
 
 function status(now) {
@@ -54,6 +54,9 @@ function status(now) {
   const by = {};
   for (const r of cyc) { const k = `${r.tool} / ${r.model}`; by[k] = (by[k] || 0) + (Number(r.usd) || 0); }
 
+  const todayBy = {};
+  for (const r of cyc) if (r.at.startsWith(today)) todayBy[`${r.tool} / ${r.model}`] = (todayBy[`${r.tool} / ${r.model}`] || 0) + (Number(r.usd) || 0);
+
   // Where the money goes, day by day (owner, 13.12.2026): the last seven days, by tool.
   const days = {};
   const since = new Date(t - 7 * 864e5).toISOString();
@@ -62,7 +65,7 @@ function status(now) {
     days[d] = days[d] || {};
     days[d][r.tool] = (days[d][r.tool] || 0) + (Number(r.usd) || 0);
   }
-  return { limit: c.limit, reserve: c.reserve, start, cycle: sum(cyc), today: sum(cyc.filter(r => r.at.startsWith(today))), left: c.limit - sum(cyc), by, days };
+  return { limit: c.limit, reserve: c.reserve, start, cycle: sum(cyc), today: sum(cyc.filter(r => r.at.startsWith(today))), left: c.limit - sum(cyc), by, days, todayBy };
 }
 
 // Refuse a run that would take the cycle past the limit minus the reserve (the reserve is for the leads' own high-value calls).

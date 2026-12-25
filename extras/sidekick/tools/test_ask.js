@@ -60,6 +60,20 @@ fs.writeFileSync(photo, Buffer.from([0xff, 0xd8, 0xff, 0, 9]));
     await assert.rejects(ask([shot], 'q', 'haiku', 400000, async () => ({ ok: false, status: 400, json: async () => ({ error: { message: 'bad image' } }) })), /API 400: .*bad image/);
     assert.deepStrictEqual(Object.keys(spend.status(Date.now()).by), ['ask / ' + t.model]);
     assert.ok(spend.status(Date.now()).cycle > 0);
+    // A dearer model: never for a picture, only after Haiku has answered about the file, and within the day's money.
+    const code = path.join(dir, 'code.txt');
+    fs.writeFileSync(code, 'mov r0, r1');
+    const n = sent.length;
+    await assert.rejects(ask([shot], 'q', 'sonnet', 400000, api), /a picture goes to Haiku/);
+    await assert.rejects(ask([code], 'q', 'sonnet', 400000, api), /ask Haiku about these files first/);
+    assert.strictEqual(sent.length, n);
+    await ask([code], 'q', 'haiku', 400000, api);
+    await ask([code], 'q', 'sonnet', 400000, api);
+    assert.match(sent[sent.length - 1].body.model, /sonnet/);
+    spend.record('ask', t.model, 5, 'a cheap model does not count');
+    await ask([code], 'q', 'sonnet', 400000, api);
+    spend.record('ask', sent[sent.length - 1].body.model, 0.98, 'the day is nearly spent');
+    await assert.rejects(ask([code], 'q', 'sonnet', 400000, api), /1 USD a day/);
     console.log('ok ask');
   } finally {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}

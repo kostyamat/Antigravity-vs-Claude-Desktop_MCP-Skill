@@ -123,10 +123,12 @@ async function grep(file, re, ctx, cap, pids) {
   return hits;
 }
 
-async function ask(digest, question, model) {
+async function ask(digest, question, model, source) {
   const prices = require('./prices');
   const spend = require('./spend');
+  const dear = require('./dear');
   model = prices.resolve(model || 'haiku');
+  dear.gate(model, [source], false, 0.25);
   spend.guard(0.25);
   const file = process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt');
   let key = ''; try { key = fs.readFileSync(file, 'utf8').trim(); } catch (_) {}
@@ -139,6 +141,7 @@ async function ask(digest, question, model) {
   if (!res.ok) throw new Error(`API ${res.status}: ${JSON.stringify(body).slice(0, 200)}`);
   const u = body.usage;
   spend.record('logdigest', model, prices.cost(model, u.input_tokens, u.output_tokens, false));
+  dear.answered(model, [source]);
   return { text: body.content.filter(c => c.type === 'text').map(c => c.text).join(''), cost: prices.cost(model, u.input_tokens, u.output_tokens, false), model, tin: u.input_tokens, tout: u.output_tokens };
 }
 
@@ -161,7 +164,7 @@ async function main() {
   if (opt('--ask')) {
     // With a question the caller gets the answer, not the digest and the cut lines it was built from: those are the log the
     // caller must not carry in its window (--out keeps all of it in a file).
-    const r = await ask(text, opt('--ask'), opt('--ask-model'));
+    const r = await ask(text, opt('--ask'), opt('--ask-model'), file);
     const answer = `## answer (${r.model}, ${r.tin} in / ${r.tout} out tokens = ${r.cost.toFixed(5)} USD)\n${r.text}`;
     if (opt('--out')) fs.writeFileSync(opt('--out'), text + '\n\n' + answer + '\n');
     console.log(text.split('\n')[0] + '\n\n' + answer);

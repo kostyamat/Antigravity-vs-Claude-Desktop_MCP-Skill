@@ -16,6 +16,7 @@ const os = require('os');
 const path = require('path');
 const prices = require('./prices');
 const spend = require('./spend');
+const dear = require('./dear');
 
 const SYSTEM =
   'You read files for an engineer who must not spend time reading them himself. Answer the question from the files only. ' +
@@ -60,6 +61,7 @@ async function ask(files, question, model, maxChars, fetchImpl) {
   const content = (pictures.length ? pictures.map(readImage) : []).concat([filesBlock, { type: 'text', text: `=== QUESTION ===\n${question}` }]);
   const estIn = Math.ceil(body.length / 3.5) + pictures.length * IMAGE_TOKENS;
   const est = prices.cost(model, estIn, 2000, false);
+  dear.gate(model, files, pictures.length > 0, est);
   spend.guard(est);
   const keyFile = process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt');
   let key = '';
@@ -84,6 +86,7 @@ async function ask(files, question, model, maxChars, fetchImpl) {
   if (out.stop_reason === 'refusal') throw new Error(`the model declined this question (${(out.stop_details || {}).category || 'no category'}, ${cost.toFixed(4)} USD spent): ask it in other words or with another --model`);
   const text = out.content.filter(c => c.type === 'text').map(c => c.text).join('');
   if (!text) throw new Error(`no text in the answer (stop_reason ${out.stop_reason}, ${u.output_tokens} out tokens, ${cost.toFixed(4)} USD spent): raise ASK_MAX_TOKENS or set ASK_THINKING=off`);
+  dear.answered(model, files);
   return { text, model, cost, tin: u.input_tokens, tout: u.output_tokens };
 }
 
