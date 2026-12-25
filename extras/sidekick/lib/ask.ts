@@ -25,7 +25,7 @@ export const ASK_DESCRIPTION =
   'attached image (do not look at a picture yourself when a question about it is enough). files: absolute paths (text, or png / jpg / webp / gif up ' +
   'to 3.7 MB); question: what you need, ' +
   'precise. logcat: true digests a logcat first (tools/logdigest.js) and asks over the digest plus the lines it is about: focus (a regex of tags, ' +
-  'packages or words; a package also keeps every line of its pids), else the package names and `quoted` words of the question. model: haiku (default) or sonnet (only with why, after Haiku has answered about the file, never for a picture, 1 USD a day in all) for harder ' +
+  'packages or words; a package also keeps every line of its pids), else the package names and `quoted` words of the question. model: haiku (default) or sonnet (only with why, after Haiku has answered about the file, never for a picture, 1 USD a day in all; a machine may close it and name whom to ask instead) for harder ' +
   'reasoning. Returns only the answer with quoted lines and the cost. Nothing else leaves the machine.'
 
 export const TRANSLATE_DESCRIPTION =

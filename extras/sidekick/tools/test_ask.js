@@ -74,6 +74,9 @@ fs.writeFileSync(photo, Buffer.from([0xff, 0xd8, 0xff, 0, 9]));
     await ask([code], 'q', 'sonnet', 400000, api);
     spend.record('ask', sent[sent.length - 1].body.model, 0.98, 'the day is nearly spent');
     await assert.rejects(ask([code], 'q', 'sonnet', 400000, api), /1 USD a day/);
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ dearPerDay: 0, dearInstead: 'Ask the helper.' }));
+    await assert.rejects(ask([code], 'q', 'sonnet', 400000, api), /is closed on this machine\. Ask the helper\./);
+    await ask([code], 'q', 'haiku', 400000, api);
     console.log('ok ask');
   } finally {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
