@@ -38,16 +38,15 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       assert.strictEqual(claudeQuota.shouldAsk('acc-1'), false);
       assert.strictEqual(claudeQuota.shouldAsk(''), false, 'no account, nobody to ask about');
     });
-    await t('two measurements give the pace, and the figure is read as what it has become', () => {
+    await t('two measurements give the pace; what is left is what was measured, not a guess from the pace', () => {
       const all = JSON.parse(fs.readFileSync(path.join(home, 'run', 'claude_usage.json'), 'utf8'));
       const ago = m => new Date(Date.now() - m * 60000).toISOString();
       all.accounts['acc-r'] = { at: ago(10), windows: [{ label: '5-hour limit', used: 60, resetsAt: soon }],
                                 prev: { at: ago(20), windows: [{ label: '5-hour limit', used: 50, resetsAt: soon }] } };
       fs.writeFileSync(path.join(home, 'run', 'claude_usage.json'), JSON.stringify(all));
       const w = claudeQuota.read().find(x => x.account === 'acc-r').worst;
-      assert.strictEqual(w.measured, 40);
       assert.strictEqual(w.rate, 1, 'one per cent a minute');
-      assert.strictEqual(w.left, 30, 'ten minutes later at that pace');
+      assert.strictEqual(w.left, 40, 'as the application showed it');
     });
     await t('the limit message names the reset; the same exhaustion seen twice is one event', () => {
       assert.match(claudeQuota.resetFromText("You've hit your 5-hour limit · resets 10pm (Europe/Madrid)", new Date(2026, 10, 17, 21, 7)),
@@ -292,6 +291,23 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
       await watch.tick('supervisor');
       assert.match(to('c:/work/app').pop().text, /limit is back — go on/);
       assert.strictEqual(cfg.paused.claude, undefined);
+    });
+    await t('after a stop, a measurement above the threshold sets the leads going, and the real stop is told again', async () => {
+      said.length = 0;
+      cfg.quotaLevel = {}; cfg.paused = {};
+      const at = left => [{ account: 'acc-1', stale: false, ageMin: 7, at: new Date(Date.now() + 1000).toISOString(),
+                            worst: { label: '5-hour limit', left, rate: 0, resetsAt: soon } }];
+      claudeNow = at(3);
+      await watch.tick('supervisor');
+      assert.match(to('c:/work/app').pop().text, /at 3 % \(5-hour limit, measured 7 min ago\) — STOP/);
+      claudeNow = at(8);                                 // low, but above the threshold of 5
+      await watch.tick('supervisor');
+      assert.match(to('c:/work/app').pop().text, /go on/);
+      assert.ok(!(cfg.paused || {}).claude);
+      claudeNow = at(4);
+      await watch.tick('supervisor');
+      assert.match(to('c:/work/app').pop().text, /at 4 % .*STOP/);
+      cfg.quotaLevel = {}; cfg.paused = {};
     });
     await t('an old measurement is not acted on', async () => {
       said.length = 0;

@@ -147,13 +147,13 @@ function read(now) {
       .filter(w => !(w.resetsAt && Date.parse(w.resetsAt) <= t))
       .map(w => {
         const measured = Math.max(0, Math.round(100 - w.used));
-        // Per cent spent per minute between the last two measurements, and what is left by now at
-        // that pace: a figure twelve minutes old is acted on as what it has become, not as it was.
+        // `left` is what the application itself showed, never a guess of what it has become since: one step of a
+        // rounded per cent (94 to 95 in nine minutes), carried on for 35 minutes, made 1 % of a measured 5 % and
+        // stopped eleven lines (25.12). The pace is told beside it and decides nothing (owner, 06.12).
         const p = prevOf(w);
         const span = p && a.prev ? (Date.parse(a.at) - Date.parse(a.prev.at)) / 60000 : 0;
         const rate = p && span >= 1 && w.used > p.used ? (w.used - p.used) / span : 0;
-        const left = Math.max(0, Math.round(measured - rate * (Number.isFinite(ageMin) ? ageMin : 0)));
-        return { label: w.label, left, measured, rate: Math.round(rate * 100) / 100, resetsAt: w.resetsAt };
+        return { label: w.label, left: measured, rate: Math.round(rate * 100) / 100, resetsAt: w.resetsAt };
       })
       .sort((x, y) => x.left - y.left);
     // An exhausted mark stands until its reset time, when the limit message named one; else until a

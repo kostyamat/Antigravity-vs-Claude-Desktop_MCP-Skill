@@ -103,6 +103,8 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
     return quotaPlans.level(w.left, stopsOf('claude', account)[kind]);
   }
   const claudeStopAt = (w, account) => stopsOf('claude', account)[limitKind(w.label)] || 0;
+  // How old the figure is, said wherever somebody is stopped by it. A turn that ended on the limit is of this moment.
+  const measuredAgo = a => (!a.exhausted && a.ageMin >= 1 && Number.isFinite(a.ageMin) ? `, measured ${a.ageMin} min ago` : '');
   // The limit that matters now: the highest level, the least left among equals.
   function claudeTop(a) {
     const list = (a.windows && a.windows.length ? a.windows : [a.worst]).filter(Boolean);
@@ -270,9 +272,10 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
       const w = a.exhausted ? { label: a.exhausted.why || 'usage limit', left: 0, rate: 0, resetsAt: a.exhausted.resetsAt || '' } : claudeTop(a);
       const pc = (config().paused || {}).claude;
       // Back: the stopped account's limit refilled (its reset time passed, or a measurement after
-      // the stop shows enough) — the leads are told to go on without waiting for the owner's word.
+      // the stop is above the threshold) — the leads are told to go on without waiting for the owner's word.
+      // A limit merely low again (level 1) counts too: while the stop stood, its mark would hide the real one.
       if (pc && pc.account === a.account && !a.exhausted) {
-        const fresh = w && !a.stale && Date.parse(a.at) > Date.parse(pc.at) && claudeLevel(w, a.account) === 0;
+        const fresh = w && !a.stale && Date.parse(a.at) > Date.parse(pc.at) && claudeLevel(w, a.account) < 2;
         const reset = pc.resetsAt && Date.parse(pc.resetsAt) <= Date.now();
         if (fresh || reset) out.push({ account: a.account, recovered: resume('claude', room, null, 'the Claude limit is back') });
       }
@@ -311,7 +314,7 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
       } else {
         for (const l of leads) {
           say({ to: 'Claude', toSession: l.line, room, status: 'blocked', topic: 'quota',
-            text: `Supervisor, for the owner: the Claude quota of this account is at ${w.left} % (${w.label}) — STOP. Finish only the step ` +
+            text: `Supervisor, for the owner: the Claude quota of this account is at ${w.left} % (${w.label}${measuredAgo(a)}) — STOP. Finish only the step ` +
               'you are in, commit it, rewrite .agents/HANDOFF.md now (state, the exact next step, what your helpers hold), then end the ' +
               'turn and wait. Your helpers keep working on what you gave them. The board tells this project when to go on. Do not answer this.' });
         }
@@ -328,7 +331,7 @@ function createQuotaWatch({ bridgeDb, cardsLib, router, say, alert, gemini, clau
         if (leads.length) lines.push(alert.t('leads', { n: leads.length, names }));
         lines.push(alert.t('switch', { who: 'Claude' }));
         say({ to: 'all', toSession: 'human/web', room, status: 'blocked',
-          text: `Supervisor: Claude quota is ${w.left ? 'at ' + w.left + ' %' : 'used up'} for account ${acc} (${w.label}; resets ${w.resetsAt || 'time unknown'}). ` +
+          text: `Supervisor: Claude quota is ${w.left ? 'at ' + w.left + ' %' : 'used up'} for account ${acc} (${w.label}${measuredAgo(a)}; resets ${w.resetsAt || 'time unknown'}). ` +
             (leads.length ? `I told ${leads.length} lead(s) to save and stop: ${names}. ` : 'No lead of that account worked in the last hours. ') +
             'Their helpers go on working. When the limit is back I tell the leads to go on myself; if you switch the Claude account ' +
             'sooner, write here: resume.' });
