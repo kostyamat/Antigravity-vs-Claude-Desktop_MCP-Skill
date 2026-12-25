@@ -859,7 +859,7 @@ function messageHTML(m, prev, prevShown) {
     '</div>' +
     '<div class="msg-tools">' +
       '<button type="button" data-act="reply">Reply</button>' +
-      '<button type="button" data-act="quote" title="Put this message (or the text selected in it) into your message as a quote. It does not become a reply and does not change the addressee.">Quote</button>' +
+      '<button type="button" data-act="quote" title="Put this message (or the text selected in it) into your message as a quote. It goes to whoever you quote, unless you pick another in To. It does not become a reply.">Quote</button>' +
       '<button type="button" data-act="copy">Copy</button>' +
       (isHuman(m) && !String(m.fromSession || '').includes('@') ? '<button type="button" data-act="edit">Edit</button>' : '') +      // his own words, not those of a person at another machine
     '</div>' +
@@ -1106,12 +1106,16 @@ function fillTo(keep) {
       [...new Set(CARDS.filter(c => c.machine).map(c => c.machine))].sort().map(m =>
         '<optgroup label="Machine ' + esc(m) + '">' + CARDS.filter(c => c.machine === m).map(opt).join('') + '</optgroup>').join('');
   }
+  // `keep` is what stands chosen now, '' (the room itself) included; undefined when the room was just entered. The author
+  // of a quoted or answered message may be nobody's member here: chosen once, it stays in the list.
+  const kept = keep && [...sel.options].find(o => o.value === keep), label = kept ? kept.textContent : '';
   sel.innerHTML = html;
-  if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
+  if (keep && label && ![...sel.options].some(o => o.value === keep)) sel.insertAdjacentHTML('beforeend', '<option value="' + esc(keep) + '">' + esc(label) + '</option>');
+  if (keep !== undefined && [...sel.options].some(o => o.value === keep)) sel.value = keep;
+  // Nothing chosen yet: the room, whoever leads it. The lead used to be put here by itself, on entering, after sending and
+  // even over the room he had picked, so words meant for a line went to the lead (owner, 25.12.2026).
   // One window in the room: there is nobody else to mean.
   else if (r && ms.length === 1 && !(r.people || []).length) sel.selectedIndex = 1;
-  // The room has a lead: what the owner writes here goes to the lead unless he picks somebody else.
-  else if (r && ms.some(m => m.lead)) sel.selectedIndex = 1 + ms.findIndex(m => m.lead);
   $('#text').placeholder = r ? T('Message {room}', { room: short(r.name, 60) }) : T('Write a message');
   sendButtons();
 }
@@ -1165,8 +1169,20 @@ $('#chips').addEventListener('click', e => {
   renderChips();
 });
 
-// A quote of one message as the start of a message to anyone: what one agent
-// said, carried to another. It is not a reply — no thread, no addressee change.
+// The author of a quoted or answered message becomes the addressee; the owner may still pick another in the list.
+function addressAuthor(m) {
+  if (isHuman(m) || !m.fromSession) return;
+  const v = 'card:' + m.fromSession + '|' + m.from, sel = $('#to');
+  if (![...sel.options].some(o => o.value === v)) {
+    if (/^board\/|\/board$/.test(m.fromSession)) return;   // a notice of the board itself: nobody reads an answer to it
+    sel.insertAdjacentHTML('beforeend', '<option value="' + esc(v) + '">' + esc(short(senderName(m), 48)) + '</option>');
+  }
+  sel.value = v;
+  sendButtons();
+}
+
+// A quote of one message as the start of a message. It is not a reply — no thread — but it goes to the one quoted
+// (owner, 25.12.2026); to carry the words to another agent, pick that one in the list after quoting.
 // Whose words are quoted in the message being written. Two agents quoted in one answer:
 // the answer goes to both, not to whichever was picked first or last.
 const QUOTED = new Map();      // message id → { card, agent, name }
@@ -1188,6 +1204,7 @@ function quoteInto(m, selected, comment) {
     (comment ? comment.trim() + '\n\n' : '\n');
   grow();
   t.scrollTop = t.scrollHeight;
+  if (!EDIT) addressAuthor(m);
   renderChips();
   // The message box takes the keyboard in every case. After a quote with its answer the keyboard used to be nowhere (the
   // line of the quote had just closed), so the next Enter sent nothing and the message went only by the button
@@ -1268,14 +1285,7 @@ function startReply(m, quote) {
     t.value = quote.split(/\r?\n/).map(l => '> ' + l).join('\n') + '\n\n' + t.value.replace(/^\s+/, '');
     grow();
   }
-  if (!isHuman(m) && m.fromSession) {
-    const v = 'card:' + m.fromSession + '|' + m.from;
-    const sel = $('#to');
-    if (![...sel.options].some(o => o.value === v)) {
-      sel.insertAdjacentHTML('beforeend', '<option value="' + esc(v) + '">' + esc(short(senderName(m), 48)) + '</option>');
-    }
-    sel.value = v;
-  }
+  addressAuthor(m);
   renderChips();
   $('#text').focus();
 }

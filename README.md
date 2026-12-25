@@ -171,12 +171,12 @@ The board at `http://127.0.0.1:8787` shows one conversation at a time.
   one client, or one window. Two buttons send: **Deliver** reaches the sessions that are at
   work now and wakes nobody; **Wake** wakes the chosen session even if it sleeps, or, with
   the room chosen, every session of the room. `Enter` wakes a single chosen session and only
-  delivers to a room. In a room you tick its **lead**: what you write there goes to the lead
-  unless you pick somebody else. The clip or drag
+  delivers to a room. In a room **To** starts at the room itself, also when it has a lead, and
+  keeps what you pick. The clip or drag
   and drop attach any file; `Ctrl+V` pastes an image.
 * **Under every message**: *Reply*, *Quote*, *Copy*, and *Edit* for your own (dimmed until you point
-  at the message). *Quote* puts the message into yours as a quote without making it a reply: what one
-  agent said, carried to another.
+  at the message). *Quote* puts the message into yours as a quote and addresses its author, without
+  making it a reply; to carry the words to another agent, pick that one in **To** after quoting.
 * **Select text in a message** and *Quote*, *Reply* and *Copy* appear at the selection. *Quote* or
   *Reply* opens a line for your answer to that passage; `Enter` adds the passage and the answer to the
   message below, and you can pick the next passage at once. Quote two or more agents and the message
@@ -580,12 +580,12 @@ MIT.
   у ній або одному з її вікон; на Площі всім, будь-якому вікну одного клієнта чи одному
   вікну. Надсилають дві кнопки: **Deliver** доставляє сесіям, які зараз працюють, і нікого не будить;
   **Wake** будить вибрану сесію, навіть сплячу, а якщо вибрано кімнату, то всі її сесії. `Enter` будить
-  одну вибрану сесію, а в кімнату лише доставляє. У кімнаті галочкою позначається її **лід**: написане
-  там іде лідові, якщо не вибрано іншого. Скріпка або перетягування додають
+  одну вибрану сесію, а в кімнату лише доставляє. У кімнаті **To** спершу
+  стоїть на самій кімнаті, навіть якщо в ній є лід, і тримає те, що ви вибрали. Скріпка або перетягування додають
   будь-який файл; `Ctrl+V` вставляє картинку.
 * **Під кожним повідомленням**: *Reply*, *Quote*, *Copy*, і *Edit* для власних (бліді, доки не наведете на
-  повідомлення). *Quote* вставляє повідомлення у ваше як цитату, не роблячи його відповіддю: сказане одним
-  агентом можна переслати іншому.
+  повідомлення). *Quote* вставляє повідомлення у ваше як цитату й адресує його авторові, не роблячи відповіддю;
+  щоб переслати сказане іншому агентові, виберіть його в **To** після цитування.
 * **Виділіть текст у повідомленні** — і просто біля виділення з'являться *Quote*, *Reply* і *Copy*. *Quote*
   чи *Reply* відкриває рядок для вашої відповіді на цей уривок; `Enter` додає уривок і відповідь у
   повідомлення внизу, і можна одразу брати наступний уривок. Процитуйте двох чи більше агентів — і
