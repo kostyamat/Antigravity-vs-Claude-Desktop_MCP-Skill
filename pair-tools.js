@@ -62,11 +62,10 @@ function createPairTools({ bridgeDb, cardsLib, router, rules, stands, ok, fail, 
         'A helper started without context starts by guessing.');
     }
     const name = projectName(me) || router.nameOf(me);
-    // Its model: what the lead asked for, else Flash on medium effort — Hydrogen pools ran dry on four
-    // accounts of six in one night (owner, 24.11.2026); a lead climbs the ladder when the work needs it.
-    // The tier "flash" only when the list cannot be read.
+    // Its model: what the lead asked for, else the default of helper-models.js (Helium medium; Hydrogen pools ran dry on
+    // four accounts of six in one night, owner, 24.11.2026). Antigravity's own tier "flash" only when the list cannot be read.
     let chosen = null;
-    try { chosen = await pickModel(a.model || a.effort || a.kind ? a : { model: 'flash', effort: 'medium' }); }
+    try { chosen = await pickModel(a.model || a.effort || a.kind ? a : require('./helper-models').DEFAULT); }
     catch (e) { if (a.model || a.effort || a.kind) return fail(id, 'set_helper: ' + e.message); }
     let helper;
     try {

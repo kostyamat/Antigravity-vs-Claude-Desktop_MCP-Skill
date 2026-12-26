@@ -17,6 +17,10 @@ const configs = [
   cfg('Gemini 3.8 Flash (High)', 'gemini-3.8-flash-high', 'M318'),
   cfg('Gemini 3.8 Flash (Medium)', 'gemini-3.8-flash-medium', 'M319'),
   cfg('Gemini 3.8 Flash (Low)', 'gemini-3.8-flash-low', 'M320'),
+  cfg('Gemini Helium (High)', 'gemini-helium-high', 'M601'),
+  cfg('Gemini Helium (XHigh)', 'gemini-helium-xhigh', 'M602'),
+  cfg('Gemini Helium (Medium)', 'gemini-helium-medium', 'M603'),
+  cfg('Gemini Helium (Low)', 'gemini-helium-low', 'M604'),
   cfg('Claude Opus 4.6 (Thinking)', 'claude-opus-4-6-thinking', 'M26'),
   cfg('Gemini 4 Argon', 'gemini-4-argon-disabled', 'M421', { disabled: true })
 ];
@@ -28,7 +32,7 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
   const pick = w => { const r = models.resolve(list, w); return r.error ? 'ERR ' + r.error : r.model.id; };
 
   await t('the list: usable models only, family and effort from the label', () => {
-    assert.strictEqual(list.length, 7, 'a disabled model is left out, and so is one not of Google\'s own');
+    assert.strictEqual(list.length, 11, 'a disabled model is left out, and so is one not of Google\'s own');
     assert.deepStrictEqual(models.parseLabel('Gemini 4 Hydrogen (XHigh)'), { family: 'gemini 4 hydrogen', effort: 'xhigh' });
     assert.deepStrictEqual(models.parseLabel('Claude Opus 4.6 (Thinking)'), { family: 'claude opus 4.6 (thinking)', effort: '' });
   });
@@ -40,17 +44,13 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
     assert.strictEqual(pick({ model: 'gemini-3.8-flash-low' }), 'gemini-3.8-flash-low', 'an exact id stays as it is');
     assert.strictEqual(pick({ model: 'gemini-3.8-flash-low', effort: 'high' }), 'gemini-3.8-flash-high', 'an id with an effort: its family');
   });
-  await t('the owner\'s kinds of work (24.11): taps least, translation Flash medium, code and analysis medium, big analysis high', () => {
-    assert.strictEqual(pick({ kind: 'ui' }), 'gemini-3.8-flash-low');
-    assert.strictEqual(pick({ kind: 'translate' }), 'gemini-3.8-flash-medium');
-    assert.strictEqual(pick({ kind: 'code' }), 'gemini-4-hydrogen-low', 'code by a clear spec: Hydrogen low, not Flash');
-    assert.strictEqual(pick({ kind: 'complex' }), 'gemini-4-hydrogen-medium');
-    assert.strictEqual(pick({ kind: 'research' }), 'gemini-4-hydrogen-xhigh', 'very deep research only');
-    assert.strictEqual(pick({ kind: 'analysis' }), 'gemini-4-hydrogen-medium');
-    assert.strictEqual(pick({ kind: 'deep' }), 'gemini-4-hydrogen-high');
-    assert.strictEqual(pick({ kind: 'translate', effort: 'minimal' }), 'gemini-3.8-flash-low', 'a short translation');
-    assert.strictEqual(pick({ kind: 'code', model: 'flash' }), 'gemini-3.8-flash-low', 'the lead\'s model wins over the kind\'s');
-    assert.match(models.describe(list), /Flash never writes code that ships.*why "deep" is not enough/, 'the ladder comes with the list');
+  await t('the owner\'s kinds of work (26.12): all on Helium, the effort climbs; Hydrogen only when named', () => {
+    const want = { ui: 'low', translate: 'low', routine: 'low', code: 'medium', complex: 'medium', analysis: 'medium', deep: 'high', research: 'xhigh' };
+    assert.deepStrictEqual(Object.keys(models.KINDS), Object.keys(want));
+    for (const [k, e] of Object.entries(want)) assert.strictEqual(pick({ kind: k }), 'gemini-helium-' + e, k);
+    assert.strictEqual(pick(models.DEFAULT), 'gemini-helium-medium', 'nobody chose');
+    assert.strictEqual(pick({ kind: 'code', model: 'hydrogen' }), 'gemini-4-hydrogen-medium', 'the lead\'s model wins over the kind\'s');
+    assert.match(models.describe(list), /starts at Helium medium.*Hydrogen runs only when you name it.*why "deep" is not enough/, 'the ladder comes with the list');
   });
   await t('what is not there is refused with the list, never guessed', () => {
     assert.match(pick({ model: 'neon' }), /^ERR no usable model "neon".*Hydrogen \(low, medium, high, xhigh\), 80 % quota left/);
@@ -61,10 +61,10 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
     assert.ok(!/Claude|GPT/.test(models.describe(list)), 'nor offered in the list a lead sees');
     assert.match(pick({ model: 'hydrogen', effort: 'turbo' }), /^ERR unknown effort/);
     assert.match(pick({ kind: 'poetry' }), /^ERR unknown kind/);
-    assert.match(models.describe(list), /Kinds of work: ui = flash minimal/);
+    assert.match(models.describe(list), /Kinds of work: ui = helium low/);
   });
 
-  await t('a pair is checked: a helper found on Claude is recorded on Flash medium, one on Flash kept', async () => {
+  await t('a pair is checked: a helper found on Claude is recorded on Helium medium, one on Flash kept', async () => {
     const quota = require('./antigravity-quota');
     const realCall = quota.call, realLast = api.lastModel;
     const all = configs.concat([cfg('Claude Sonnet 4.6 (Thinking)', 'claude-sonnet-4-6', 'M35')]);
@@ -73,15 +73,15 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
     api.lastModel = async () => on;
     try {
       let c = await models.check('conv-x');
-      assert.strictEqual(c.id, 'gemini-3.8-flash-medium');
+      assert.strictEqual(c.id, 'gemini-helium-medium');
       assert.strictEqual(c.seen, 'Claude Sonnet 4.6 (Thinking)');
-      assert.match(c.note, /not a Google model .* Gemini 3\.8 Flash \(Medium\) from now on/);
+      assert.match(c.note, /not a Google model .* Gemini Helium \(Medium\) from now on/);
       on = 'M319';
       c = await models.check('conv-x');
       assert.deepStrictEqual([c.id, c.own], ['gemini-3.8-flash-medium', 'gemini-3.8-flash-medium']);
       on = '';
       c = await models.check('conv-x');
-      assert.strictEqual(c.id, 'gemini-3.8-flash-medium', 'no answer yet: Flash medium');
+      assert.strictEqual(c.id, 'gemini-helium-medium', 'no answer yet: Helium medium');
     } finally { quota.call = realCall; api.lastModel = realLast; }
   });
 
@@ -141,7 +141,7 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
         assert.strictEqual(wake.modelFor('not-a-helper', {}), null, 'nobody\'s helper: its own model');
         db.setHelper('conv-c', 'c:/work/app', 'r2');
         db.setHelperModel('conv-c', 'claude-sonnet-4-6', 'claude-sonnet-4-6');
-        assert.deepStrictEqual(wake.modelFor('conv-c', {}), { model: 'flash', effort: 'medium' }, 'begun on Claude: answered on Flash medium');
+        assert.deepStrictEqual(wake.modelFor('conv-c', {}), { model: 'helium', effort: 'medium' }, 'begun on Claude: answered on Helium medium');
         try { db.getDb().close(); } catch (_) {}
       } finally {
         try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
@@ -150,16 +150,16 @@ const t = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok 
   } finally {
     srv.close();
   }
-  await t('no Flash offered (owner, 29.11: only Hydrogen, four efforts): "flash" and the Flash kinds stand on the cheapest Hydrogen', () => {
-    const only = models.fromConfigs(configs.filter(c => !/flash/i.test(c.label)));
-    const r = w => models.resolve(only, w);
-    assert.strictEqual(r({ kind: 'ui' }).model.id, 'gemini-4-hydrogen-low', 'taps: the least Hydrogen has');
-    assert.strictEqual(r({ kind: 'routine' }).model.id, 'gemini-4-hydrogen-low', 'Flash medium becomes Hydrogen low');
-    assert.strictEqual(r({ kind: 'translate' }).model.id, 'gemini-4-hydrogen-low');
-    assert.strictEqual(r({ model: 'flash' }).model.id, 'gemini-4-hydrogen-low');
-    assert.strictEqual(r({ model: 'flash', effort: 'high' }).model.id, 'gemini-4-hydrogen-high', 'an effort that is named is kept');
-    assert.match(r({ kind: 'routine' }).note, /Flash is not offered now/);
-    assert.strictEqual(r({ kind: 'code' }).note, undefined, 'a Hydrogen kind has nothing to explain');
+  await t('a family not offered now: Helium stands in for Flash, the cheapest Hydrogen for Helium, and it is said', () => {
+    const without = rx => { const l = models.fromConfigs(configs.filter(c => !rx.test(c.label))); return w => models.resolve(l, w); };
+    const noFlash = without(/flash/i), onlyHydrogen = without(/flash|helium/i);
+    assert.strictEqual(noFlash({ model: 'flash', effort: 'medium' }).model.id, 'gemini-helium-low', 'Flash medium is a Helium low');
+    assert.strictEqual(noFlash({ model: 'flash', effort: 'high' }).model.id, 'gemini-helium-high', 'an effort that is named is kept');
+    assert.match(noFlash({ model: 'flash' }).note, /Flash is not offered now: Helium stands in/);
+    assert.strictEqual(noFlash({ kind: 'code' }).note, undefined, 'a Helium kind has nothing to explain');
+    for (const k of ['ui', 'translate', 'routine', 'code', 'analysis']) assert.strictEqual(onlyHydrogen({ kind: k }).model.id, 'gemini-4-hydrogen-low', k);
+    assert.strictEqual(onlyHydrogen({ model: 'flash' }).model.id, 'gemini-4-hydrogen-low');
+    assert.match(onlyHydrogen({ kind: 'code' }).note, /Helium is not offered now: Hydrogen stands in/);
     assert.strictEqual(models.resolve(models.fromConfigs([]), { model: 'flash' }).error.slice(0, 20), 'no usable model "fla', 'no list at all: still an error');
   });
   await t('high effort takes a reason (owner 13.12: a translation on maximum emptied the pool)', () => {

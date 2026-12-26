@@ -527,7 +527,7 @@ const TOOLS = [
         progress: { type: 'string', description: 'Current progress description, e.g. "step 3 of 5" or "awaiting build".' },
         kind: { type: 'string', enum: Object.keys(require('./helper-models').KINDS), description: 'To an Antigravity helper: the kind of work this message asks for, answered on the model that suits it — ' + require('./helper-models').kindsLine() + '. For this message only. The ladder: skill agent-workflow.' },
         effort: { type: 'string', enum: require('./helper-models').EFFORTS, description: 'To an Antigravity helper: the effort for this message only (minimal = the least the model has). Alone it keeps the helper\'s model.' },
-        model: { type: 'string', description: 'To an Antigravity helper: the model for this message only — "hydrogen", "flash" or an exact id (set_helper({models: true}) lists them).' },
+        model: { type: 'string', description: 'To an Antigravity helper: the model for this message only — "helium", "hydrogen" or an exact id (set_helper({models: true}) lists them).' },
         why: { type: 'string', description: 'To an Antigravity helper, with effort high / xhigh (kind deep or research): why the lower rung is not enough. Refused without it.' }
       },
       required: ['sender']
@@ -830,7 +830,7 @@ const TOOLS = [
       'that context, pairs it and makes the room. A lead keeps few helpers (three unless configured): release one whose task is done before starting another. ' +
       'Pick a helper by what the work needs, and its effort to spare the quota: set_helper({models: true}) lists what Antigravity offers now; ' +
       'start with model/effort or kind; change a helper you have with set_helper({helper, model?, effort?, kind?}); one task only: post_message with ' +
-      'kind / effort / model. Least effort for simple actions, medium for analysis and code, high for big analytical work; Flash for translations and routine. ' +
+      'kind / effort / model. Least effort for simple actions, medium for analysis and code, high for big analytical work. The kinds run on Helium; Hydrogen only when you name it. ' +
       'Leave for ANOTHER lead to consult your helper or give it a task: set_helper({helper: "<your helper>", allow: "<that lead or project>", hours?}); ' +
       'take it back with revoke. When the helper\'s lead is away, the owner can give the leave: pass approval: <id of his message saying so>.',
     inputSchema: {
@@ -842,8 +842,8 @@ const TOOLS = [
         start: { type: 'boolean', description: 'Lead only: start a new helper (an Antigravity conversation) instead of naming an existing window.' },
         brief: { type: 'string', description: 'With start: the context the new helper begins with.' },
         task: { type: 'string', description: 'With start, required: two to five words naming what this helper is for. The conversation and the room are named after it.' },
-        model: { type: 'string', description: 'The helper\'s model: "hydrogen" (Gemini 4 Hydrogen, the stronger), "flash" (Gemini 3.8 Flash, cheaper) or an exact id. With start: the one it begins on (default Hydrogen, medium effort). With helper, by its lead: the one it answers every message on from now on.' },
-        effort: { type: 'string', enum: require('./helper-models').EFFORTS, description: 'With model or alone: the effort — minimal (the least the model has) for simple actions, medium for analysis and code, high / xhigh for big analytical work. Less effort spares the quota.' },
+        model: { type: 'string', description: 'The helper\'s model: "helium" (Gemini Helium, what every kind runs on), "hydrogen" (Gemini Hydrogen, only when Helium fell short: it empties the quota) or an exact id. With start: the one it begins on (default Helium, medium effort). With helper, by its lead: the one it answers every message on from now on.' },
+        effort: { type: 'string', enum: require('./helper-models').EFFORTS, description: 'With model or alone: the effort — low for simple actions, medium for analysis and code, high / xhigh for big analytical work. Less effort spares the quota.' },
         kind: { type: 'string', enum: Object.keys(require('./helper-models').KINDS), description: 'Instead of model and effort: the kind of work — ' + require('./helper-models').kindsLine() + '. The ladder: skill agent-workflow.' },
         why: { type: 'string', description: 'With effort high / xhigh (kind deep or research): why the lower rung is not enough. Refused without it.' },
         models: { type: 'boolean', description: 'true = list the models a helper can run on now, their efforts and quota, and the model each of your helpers is on.' },
@@ -1635,7 +1635,7 @@ function doPost(id, a) {
     want.effort = String(a.effort).toLowerCase();
   }
   if (a.model) {
-    if (!/^[A-Za-z0-9_. -]{2,60}$/.test(String(a.model))) return fail(id, 'post_message: model is "hydrogen", "flash" or an exact model id. Message NOT recorded.');
+    if (!/^[A-Za-z0-9_. -]{2,60}$/.test(String(a.model))) return fail(id, 'post_message: model is "helium", "hydrogen" or an exact model id. Message NOT recorded.');
     want.model = String(a.model).trim();
   }
   { const refused = models.reasonNeeded(want, a.why); if (refused) return fail(id, `post_message: ${refused} Message NOT recorded.`); }

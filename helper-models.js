@@ -10,7 +10,7 @@
 // The owner, 24.11.2026: a lead picks its helper by what the work needs, and its effort to spare
 // the quota — simple actions (tapping a screen) on the least effort, analysis and code on medium,
 // high for big analytical work; the same for Flash (a translation does not need high, a short
-// one not even medium). KINDS below is that rule; a lead may always name family and effort itself.
+// one not even medium). KINDS below is that rule on today's models; a lead may always name family and effort itself.
 
 const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh'];
 
@@ -19,26 +19,28 @@ const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh'];
 // Claude Sonnet in Antigravity: Google's own models are to be used).
 const isGoogle = m => /^gemini\b/i.test(m.label) || /^gemini-/i.test(m.id);
 
-// Kind of work → family and effort: the ladder, cheapest rung first. The owner, 24.11.2026: Flash
-// often gets code wrong, so code goes to Hydrogen (low, medium for hard code); Hydrogen at its
-// highest is as strong as Fable and eats the quota fast, so it is for very deep research only. Argon
-// is gone (owner, 28.11.2026): no lead consults it. Neither everything on
-// Flash nor everything on the strongest.
+// Kind of work → family and effort: the ladder, cheapest rung first. The owner, 26.12.2026: Helium takes the place of
+// Sonnet, and from medium up its code is no worse than Sonnet's on high effort. So every kind is Helium and only the
+// effort climbs. Hydrogen, which at its highest eats a pool like Fable, runs only when a lead names it.
 const KINDS = {
-  ui:        { family: 'flash',    effort: 'minimal', what: 'simple actions: tapping a screen, running a known command, copying files' },
-  translate: { family: 'flash',    effort: 'medium',  what: 'translation (a short one: effort "minimal")' },
-  routine:   { family: 'flash',    effort: 'medium',  what: 'logs, searches, renames by a known recipe — no code that ships' },
-  code:      { family: 'hydrogen', effort: 'low',     what: 'code by a clear spec: a known change, a pattern already in the project' },
-  complex:   { family: 'hydrogen', effort: 'medium',  what: 'hard code: a new mechanism, threads, native or smali patches, a bug Flash got wrong' },
-  analysis:  { family: 'hydrogen', effort: 'medium',  what: 'analysis: reading code or firmware, finding a cause' },
-  deep:      { family: 'hydrogen', effort: 'high',    what: 'big analytical work: a subsystem, a protocol, a long investigation' },
-  research:  { family: 'hydrogen', effort: 'xhigh',   what: 'very deep research, as strong as Fable and as costly: only when "deep" fell short' }
+  ui:        { family: 'helium', effort: 'low',    what: 'simple actions: tapping a screen, running a known command, copying files' },
+  translate: { family: 'helium', effort: 'low',    what: 'translation' },
+  routine:   { family: 'helium', effort: 'low',    what: 'logs, searches, renames by a known recipe — no code that ships' },
+  code:      { family: 'helium', effort: 'medium', what: 'code by a clear spec: a known change, a pattern already in the project' },
+  complex:   { family: 'helium', effort: 'medium', what: 'hard code: a new mechanism, threads, native or smali patches' },
+  analysis:  { family: 'helium', effort: 'medium', what: 'analysis: reading code or firmware, finding a cause' },
+  deep:      { family: 'helium', effort: 'high',   what: 'big analytical work: a subsystem, a protocol, a long investigation' },
+  research:  { family: 'helium', effort: 'xhigh',  what: 'very deep research: only when "deep" fell short' }
 };
+// What a helper runs on when nobody chose: at its start, or when it was found on a model not offered to helpers.
+const DEFAULT = { model: 'helium', effort: 'medium' };
+// Who stands in for a family Antigravity does not offer now: models come and go with its updates.
+const STAND_IN = { flash: ['helium', 'hydrogen'], helium: ['hydrogen'] };
 
 // How a lead climbs it; said with the list every time a lead asks for the models.
 const LADDER = 'Start on the lowest kind that fits; go one rung up only after a wrong or shallow result, and back ' +
-  'down once the hard part is done. Flash never writes code that ships. "research" (Hydrogen xhigh) burns the ' +
-  'quota fastest: say in the task why "deep" is not enough.';
+  'down once the hard part is done. Code that ships starts at Helium medium, never on low. Hydrogen runs only when you name ' +
+  'it, and burns the quota fastest: name it when Helium on the same effort fell short. For "research" say in the task why "deep" is not enough.';
 
 // "Gemini 4 Hydrogen (Medium)" → { family: 'gemini 4 hydrogen', effort: 'medium' }; no effort in
 // the label → effort ''.
@@ -58,7 +60,7 @@ function fromConfigs(configs) {
 }
 
 // { model?, effort?, kind? } → { model: <one entry of the list> } or { error }.
-// model: an exact id (gemini-4-hydrogen-medium) or a word of the family ("hydrogen", "flash").
+// model: an exact id (gemini-4-hydrogen-medium) or a word of the family ("helium", "hydrogen").
 // effort: minimal | low | medium | high | xhigh; "minimal" is the least the family has, and an
 // effort the family lacks is the nearest below it, else the nearest above.
 function resolve(list, want) {
@@ -68,9 +70,9 @@ function resolve(list, want) {
   const asked = String(w.model || (kind && kind.family) || '').trim().toLowerCase();
   let effort = String(w.effort || (kind && kind.effort) || '').trim().toLowerCase();
   if (effort && !EFFORTS.includes(effort)) return { error: `unknown effort "${w.effort}" — one of ${EFFORTS.join(', ')}` };
-  if (!asked) return { error: 'name the model ("hydrogen", "flash" or an exact id) or the kind of work' };
+  if (!asked) return { error: 'name the model ("helium", "hydrogen" or an exact id) or the kind of work' };
   if (/claude|sonnet|opus|haiku|gpt|oss/.test(asked)) {
-    return { error: `"${asked}" is not a Google model: a helper runs only on Google's own (Hydrogen, Flash) — Antigravity ` +
+    return { error: `"${asked}" is not a Google model: a helper runs only on Google's own (Helium, Hydrogen) — Antigravity ` +
       'gives very little quota for the others' };
   }
   const exact = list.find(m => m.id.toLowerCase() === asked);
@@ -78,15 +80,16 @@ function resolve(list, want) {
   const fam = exact ? exact.family : asked;
   const inFamily = f => list.filter(m => m.family === f || m.family.split(/\s+/).includes(f) || m.family.endsWith(' ' + f));
   let mine = inFamily(fam);
-  // "flash" means the cheap family. Antigravity no longer offers Flash (owner, 29.11.2026: only Hydrogen, four efforts): the cheapest
-  // Hydrogen is then what "flash" asks for, at one effort lower than Flash would have had (medium → low), and the answer says so.
+  // A family that is not offered: the next one stands in, at one effort lower for a plain "medium" (a Flash medium is a Helium
+  // low, a Helium medium the cheapest Hydrogen), and the answer says so. A named low or high effort is kept.
   let stood = '';
-  if (!mine.length && fam === 'flash') {
-    mine = inFamily('hydrogen');
-    if (mine.length) {
-      stood = 'Flash is not offered now: the cheapest Hydrogen stands in for it.';
-      if (!effort || effort === 'medium') effort = 'low';
-    }
+  for (const f of mine.length ? [] : STAND_IN[fam] || []) {
+    mine = inFamily(f);
+    if (!mine.length) continue;
+    const cap = x => x[0].toUpperCase() + x.slice(1);
+    stood = `${cap(fam)} is not offered now: ${cap(f)} stands in for it.`;
+    if (!effort || effort === 'medium') effort = 'low';
+    break;
   }
   if (!mine.length) return { error: `no usable model "${asked}" in Antigravity now — ${families(list)}` };
   const fams = [...new Set(mine.map(m => m.family))];
@@ -134,7 +137,7 @@ async function catalogue() {
 
 // What a helper conversation really runs on, and what the board is to answer it on from now.
 // Read from its latest step. A model of Google's own that is offered → kept as it is; anything else
-// (Claude, GPT-OSS, a model no longer offered, or none yet) → Hydrogen medium, and `note` says so.
+// (Claude, GPT-OSS, a model no longer offered, or none yet) → DEFAULT, and `note` says so.
 // → { seen: label or '', id: what to record as standing, own: what it was on, note }.
 async function check(conversationId, where) {
   const list = await catalogue();
@@ -143,7 +146,7 @@ async function check(conversationId, where) {
   const all = (await allLabels().catch(() => ({}))) || {};
   const hit = list.find(m => m.name === name);
   if (hit) return { seen: hit.label, id: hit.id, own: hit.id, note: `It runs on ${hit.label}.` };
-  const fallback = resolve(list, { model: 'flash', effort: 'medium' });
+  const fallback = resolve(list, DEFAULT);
   if (fallback.error) return { seen: all[name] || name, id: '', own: '', note: '' };
   const was = all[name] || name;
   return { seen: was, id: fallback.model.id, own: was ? String(all[name] ? all[name] : name) : '',
@@ -163,7 +166,7 @@ async function allLabels() {
   return out;
 }
 
-// "ui = flash minimal, …": the kinds in one line, for the tool schema.
+// "ui = helium low, …": the kinds in one line, for the tool schema.
 function kindsLine() { return Object.entries(KINDS).map(([k, v]) => `${k} = ${v.family} ${v.effort}`).join(', '); }
 
 // The top of the ladder costs like Fable and empties the pool (owner, 13.12.2026: "when I say take a helper, the session turns it
@@ -182,4 +185,4 @@ function reasonNeeded(want, why) {
     'A translation, a search, a log read, a known change do not: kind translate, routine, ui or code. ' + LADDER;
 }
 
-module.exports = { EFFORTS, KINDS, LADDER, kindsLine, isGoogle, parseLabel, fromConfigs, resolve, families, describe, catalogue, check, reasonNeeded };
+module.exports = { EFFORTS, KINDS, DEFAULT, LADDER, kindsLine, isGoogle, parseLabel, fromConfigs, resolve, families, describe, catalogue, check, reasonNeeded };
