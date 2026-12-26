@@ -246,24 +246,27 @@ The user is above both; you, the lead, keep design, review, decisions and the ta
   helper you already have before starting another; the board refuses a fourth. When its task is
   merged, release it with `set_helper({ helper: "<id>", release: true })` and tell the user its
   conversation can be closed.
-- **Choose its model by the work: the ladder** (owner, 24.11.2026). Cheapest rung that fits first:
+- **Choose its model by the work: the ladder** (owner, 26.12.2026). Cheapest rung that fits first:
 
   | kind | model | for |
   |---|---|---|
-  | `ui` | Flash minimal | tapping a screen, a known command, copying files |
-  | `translate` | Flash medium (minimal if short) | translation |
-  | `routine` | Flash medium | logs, searches, renames by a known recipe; no code that ships |
-  | `code` | Hydrogen low | code by a clear spec: a known change, a pattern already in the project |
-  | `complex` | Hydrogen medium | hard code: a new mechanism, threads, native/smali patches, a bug Flash got wrong |
-  | `analysis` | Hydrogen medium | reading code or firmware, finding a cause |
-  | `deep` | Hydrogen high | a subsystem, a protocol, a long investigation |
-  | `research` | Hydrogen xhigh | very deep research, as strong as Fable and as costly |
+  | `ui` | Helium low | tapping a screen, a known command, copying files |
+  | `translate` | Helium low | translation |
+  | `routine` | Helium low | logs, searches, renames by a known recipe; no code that ships |
+  | `code` | Helium medium | code by a clear spec: a known change, a pattern already in the project |
+  | `complex` | Helium medium | hard code: a new mechanism, threads, native/smali patches |
+  | `analysis` | Helium medium | reading code or firmware, finding a cause |
+  | `deep` | Helium high | a subsystem, a protocol, a long investigation |
+  | `research` | Helium xhigh | very deep research, when `deep` fell short |
 
-  - Flash often gets code wrong: it never writes code that ships. Code starts at Hydrogen low.
+  - Helium takes the place of Sonnet: from medium up its code is no worse than Sonnet's on high effort. Code that ships starts
+    at medium, never on low.
   - One rung up only after a wrong or shallow result, and back down once the hard part is done.
-  - `research` burns the quota fastest: the task says why `deep` is not enough. The owner has several
-    accounts, so it is allowed, for the work that needs it, not as a default.
-  - Neither everything on Flash nor everything on the strongest model.
+  - High and xhigh take a written reason (`why`): what the lower rung got wrong, or why this work needs it.
+  - Hydrogen runs only when you name it (`model: "hydrogen"`), after Helium on the same effort fell short: on its highest it
+    empties a pool in a few requests.
+  - A family Antigravity does not offer now is stood in for by the next one (Flash by Helium, Helium by the cheapest
+    Hydrogen), and the answer says so.
 
   Start with `kind` or `model` + `effort`; change a helper you have with
   `set_helper({ helper, model?, effort?, kind? })`, or one task only with `post_message` `kind` / `effort`.

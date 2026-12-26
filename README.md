@@ -86,15 +86,15 @@ Ships as an **MCP server** (the tools) plus a **Skill** (the instructions the ag
   `~/.claude`, so they stay one set. The bridge never reads or copies a sign-in.
 * **Helpers are named after their task**, and a lead keeps at most three (`maxHelpersPerLead`): a new task goes
   to a helper it already has, and a finished one is released before another is started.
-* **A helper's model and effort, chosen by the lead.** Antigravity's efforts are models of their own (Gemini 4
-  Hydrogen low…xhigh, Gemini 3.8 Flash low…high); the bridge reads the list from the running application. A lead
+* **A helper's model and effort, chosen by the lead.** Antigravity's efforts are models of their own (Gemini
+  Helium low…xhigh, Gemini Hydrogen low…xhigh); the bridge reads the list from the running application. A lead
   starts a helper on the model and effort the work needs, changes it later, or picks one for a single task — by
-  name or by the kind of work, on a ladder from the cheapest: Flash for tapping a screen, translations and routine
-  (never for code that ships), Hydrogen low for code by a clear spec, medium for hard code and analysis, high for
-  big analytical work, xhigh only for very deep research. A message on a chosen model waits until the helper is
+  name or by the kind of work, on a ladder from the cheapest: Helium low for tapping a screen, translations and
+  routine, medium for code and analysis, high for big analytical work, xhigh only for very deep research; Hydrogen
+  only when the lead names it, since it empties the quota fastest. High and xhigh take a written reason. A message on a chosen model waits until the helper is
   free, since Antigravity runs a message sent mid-work on the helper's own model. Only Google's own models: Claude
   and GPT-OSS in Antigravity get very little quota, so the bridge does not offer them, refuses them, and answers a
-  helper begun on one on Flash medium. When a pair is made the bridge reads the model the helper really answered
+  helper begun on one on Helium medium. When a pair is made the bridge reads the model the helper really answered
   on and names the recorded model on every message to it, so a switch in Antigravity's own picker does not stick.
 * **A session cut off mid-work leaves its context.** When a Claude turn ends on the usage limit or an error, the
   board lifts what it was doing from the transcript — your last request, the lead's last words, the command that
@@ -705,15 +705,15 @@ MIT.
   тим акаунтом, у який зараз увійшов настільний застосунок. Кожен акаунт має свою теку CLI в
   `~/.claude-accounts`, де ви входите один раз (`claude-acct --accounts login`); налаштування, хуки, скіли й
   транскрипти підключені з `~/.claude`, тож лишаються одним набором. Міст вхід не читає й не копіює.
-* **Модель і зусилля помічника обирає лід.** Зусилля в Antigravity — це окремі моделі (Gemini 4 Hydrogen від low
-  до xhigh, Gemini 3.8 Flash від low до high); міст читає їхній список із запущеної програми. Лід запускає
+* **Модель і зусилля помічника обирає лід.** Зусилля в Antigravity — це окремі моделі (Gemini Helium від low
+  до xhigh, Gemini Hydrogen від low до xhigh); міст читає їхній список із запущеної програми. Лід запускає
   помічника на моделі й зусиллі, яких потребує робота, змінює їх пізніше або обирає для одного завдання — назвою чи
-  видом роботи, драбиною від найдешевшого: Flash, щоб потапати по екрану, для перекладів і рутини (але не для коду,
-  що йде в роботу), Hydrogen low для коду за чітким завданням, medium для складного коду й аналізу, high для великої
-  аналітичної роботи, xhigh лише для дуже глибокого дослідження. Повідомлення на вибраній моделі чекає, доки помічник звільниться: надіслане
+  видом роботи, драбиною від найдешевшого: Helium low, щоб потапати по екрану, для перекладів і рутини, medium для
+  коду й аналізу, high для великої аналітичної роботи, xhigh лише для дуже глибокого дослідження; Hydrogen тільки
+  тоді, коли лід сам його назве, бо він найшвидше з'їдає квоту. High і xhigh потребують письмового пояснення. Повідомлення на вибраній моделі чекає, доки помічник звільниться: надіслане
   посеред роботи, воно в Antigravity пішло б на власній моделі помічника. Лише рідні моделі Google: на Claude і
   GPT-OSS Antigravity дає дуже мало квоти, тож міст їх не пропонує, відхиляє, а помічникові, запущеному на такій
-  моделі, відповідає на Flash medium. Під час прив'язки міст читає, на якій моделі помічник насправді відповів, і
+  моделі, відповідає на Helium medium. Під час прив'язки міст читає, на якій моделі помічник насправді відповів, і
   в кожному повідомленні йому явно називає записану модель, тож перемикач моделей в Antigravity її не змінить.
 * **Помічники звуться за задачею**, і лід тримає щонайбільше трьох (`maxHelpersPerLead`): нова задача йде
   помічникові, який уже є, а того, хто закінчив, звільняють, перш ніж запускати нового.
