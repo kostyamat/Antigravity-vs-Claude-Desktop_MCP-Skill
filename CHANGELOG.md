@@ -8,6 +8,14 @@ never overwritten.
 
 ---
 
+## v3.1.6 — 2026-12-27
+
+**"A hook didn't answer in time" is gone from ordinary work.** Before every action a session asks the board whether an urgent message (P0) of yours waits for it. On a loaded computer the board was busy reading its own database and answered too late, so Claude Code showed that notice. A separate thread now answers, on a port of its own (the board's port + 2, so 8789). On a busy computer the longest answer went from 2.7 seconds to 0.04. No work was harmed before: a late answer let the action go on, and the P0 was looked for again at the next one.
+
+**The board itself is lighter.** The page, the sleep marks and the status line of each session read far less of the database.
+
+**After the update** close and open Claude Desktop once: sessions already open ask at the old address until then. If port 8789 is taken on your computer, set `stepPort` in `bridge_config.json` to a free one and run the installer again.
+
 ## v3.1.5 — 2026-12-26
 
 **Helpers run on Gemini Helium.** Every kind of work given to an Antigravity helper now runs on Helium: low for translations, searches and simple actions, medium for code and analysis, high and xhigh for deep work. Hydrogen, which empties the quota fastest, runs only when a lead names it. If Antigravity does not offer Helium, the cheapest Hydrogen stands in and the answer says so.
