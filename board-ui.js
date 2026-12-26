@@ -791,7 +791,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/api/receipts') {
     let out = {};
     // Receipts look at the owner's messages of the last day and what answered them: the last two days of the table, not all of it.
-    try { out = ownerWaiting.receipts(bridgeDb.readAllMessages({ sinceTs: new Date(Date.now() - 48 * 3600e3).toISOString() })); } catch (e) { out = { error: e.message }; }
+    try { out = ownerWaiting.receipts(bridgeDb.readAllMessages({ brief: true, sinceTs: new Date(Date.now() - 48 * 3600e3).toISOString() })); } catch (e) { out = { error: e.message }; }
     return send(res, 200, 'application/json; charset=utf-8', JSON.stringify(out));
   }
   if (req.method === 'GET' && req.url.startsWith('/api/cards')) {
@@ -1008,6 +1008,7 @@ const server = http.createServer((req, res) => {
   }
   // Before every action of a Claude session (claude-plugin.js "step"): go on, or stop for the owner's P0 (halt.js). Answered at once,
   // and with "go on" whatever goes wrong: the board is never the reason a session cannot work.
+  // Sessions opened since 3.1.6 ask step-door.js, on a thread of its own; this is for those opened before.
   if (req.url === '/api/hook/step' && req.method === 'POST') {
     const chunks = []; let size = 0;
     req.on('data', c => { size += c.length; if (size < 4e6) chunks.push(c); });
@@ -1020,7 +1021,7 @@ const server = http.createServer((req, res) => {
         if (!/^local_[\w-]+$/.test(win)) { const w = j.session_id ? cardsLib.claudeWindowOfCli(j.session_id) : null; win = w ? w.id : ''; }
         if (win && !bridgeDb.boardPaused()) {
           const why = halt.step({ bridgeDb, mailbox: stepMailbox() }, win, j);
-          if (why) out = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } };
+          if (why) out = halt.refusal(why);
         }
       } catch (_) { out = {}; }
       send(res, 200, 'application/json; charset=utf-8', JSON.stringify(out));
@@ -1346,6 +1347,11 @@ function listen(port, retries = 30) {
     if (!process.argv.includes('--no-open')) {
       openAppWindow(url);
     }
+    try {
+      const door = require('./step-door');
+      door.start({ port: door.portOf(port, peerLink.readConfig()), note: (win, at) => halt.acts(bridgeDb, win, at),
+        windowOf: run => { const w = cardsLib.claudeWindowOfCli(run); return w ? w.id : ''; }, onSay: text => tellOwner('blocked', 'Board: ' + text) });
+    } catch (e) { console.error('The P0 door did not start: ' + e.message); }
     try { supervisor.start(); } catch (e) { console.error('Supervisor did not start: ' + e.message); }
     try { updater.start(); } catch (e) { console.error('Update check did not start: ' + e.message); }
   });

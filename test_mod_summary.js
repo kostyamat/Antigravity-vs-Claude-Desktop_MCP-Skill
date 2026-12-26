@@ -7,19 +7,21 @@ const { summary } = require('./mod-summary');
 
 const WIN = 'local_' + 'a'.repeat(8) + '-0000-4000-8000-' + '1'.repeat(12);
 const hourAgo = new Date(Date.now() - 90 * 60e3).toISOString();
+let reads = 0;
 const deps = {
   bridgeDb: {
     boardPaused: () => true,
     readStands: () => [{ stand: '198', holder: WIN, since: new Date(Date.now() - 5 * 60e3).toISOString(), note: 'install  and test' },
                        { stand: '77', holder: 'other', since: new Date(Date.now() - 7 * 3600e3).toISOString(), note: '' }],
     readHelpers: () => [{}, {}],
+    lastMessageId: () => 14,
+    readAllMessages: o => { reads++; assert.deepStrictEqual(o, { since: 10, brief: true }, 'counted from what the window has read, without the words');
+      return [1, 2, 3, 4].map(i => ({ id: 10 + i, from: 'Claude', status: 'question', topic: 'stand' })); },
     getDb: () => ({ prepare: () => ({ all: () => [{ result: 'relayed to local_x' }, { result: 'rate limit' }, { result: 'not found' }] }) })
   },
   router: { nameOf: w => (w === WIN ? 'repos' : 'qfplayer  fork'), same: (a, b) => a === b },
   mailbox: {
-    open: () => ({}), ownCursor: () => 10,
-    urgentFor: (_r, _s, _c, after) => { assert.strictEqual(after, 10, 'counted from what the window has read');
-      return [1, 2, 3, 4].map(i => ({ id: 10 + i, from: 'Claude', status: 'question', topic: 'stand' })); }
+    open: () => ({ isUrgent: () => true, isForMe: () => true, isMail: () => true, isMyOwn: () => false }), ownCursor: () => 10
   },
   listening: w => w === WIN ? false : null,
   settings: { get: () => '' },
@@ -28,6 +30,8 @@ const deps = {
 };
 
 const s = summary(deps, WIN);
+summary(deps, WIN);
+assert.strictEqual(reads, 1, 'nothing written and nothing read since: the figures are kept');
 assert.strictEqual(s.paused, true);
 assert.deepStrictEqual([s.window.name, s.window.unread, s.window.listening], ['repos', 4, false]);
 assert.deepStrictEqual(s.window.urgent.map(u => u.id), [12, 13, 14], 'the last three are named');

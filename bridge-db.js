@@ -280,6 +280,10 @@ function initSchema(db) {
     db.exec('CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(room)');
     db.exec('CREATE INDEX IF NOT EXISTS idx_messages_room_ts ON messages(room, ts, id)');
     db.exec('CREATE INDEX IF NOT EXISTS idx_messages_from_session ON messages(from_session, from_agent)');
+    // "When did this window last write" (delivery.js lastActive, every few seconds for every member of an open room) and "the P0s of the
+    // last hours" (halt.js, twice a second) are answered from the index alone, not by reading every message of that window.
+    db.exec('CREATE INDEX IF NOT EXISTS idx_messages_from_session_ts ON messages(from_session, ts)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_messages_priority_ts ON messages(priority, ts)');
   } catch (_) {}
 
   // Who works for whom. A lead hands a task to its helper and the helper reports
@@ -654,9 +658,11 @@ function readSenderStats() {
   return out;
 }
 
+// options.brief: everything but the words of the messages, for those who only count or match them (a long message lies on pages of its own).
+const BRIEF = 'id, ts, from_agent, from_session, to_agent, to_session, reply_to, topic, priority, status, progress, file, read_by, edited_at, room, recipients';
 function readAllMessages(options = {}) {
   const db = getDb();
-  let sql = 'SELECT * FROM messages WHERE 1=1';
+  let sql = `SELECT ${options.brief ? BRIEF : '*'} FROM messages WHERE 1=1`;
   const params = [];
 
   if (typeof options.since === 'number') {
@@ -701,6 +707,8 @@ function readAllMessages(options = {}) {
   const rows = db.prepare(sql).all(...params);
   return rows.map(rowToMessage);
 }
+
+function lastMessageId() { return Number(getDb().prepare('SELECT COALESCE(MAX(id), 0) n FROM messages').get().n) || 0; }
 
 function getMessageById(id) {
   const db = getDb();
@@ -859,10 +867,24 @@ function readCursors() {
 //                a message to the line reaches every window on it. Read cursors
 //                do not: see getCursor.
 // What resolveSessionAliases reads, taken once: the window <-> conversation file and the sessions, aliases and line members tables.
+// Kept while nothing was written to the database, by this process (total_changes) or another (data_version), and the file is the same:
+// one look at one window asks for it a dozen times. Never longer than two seconds.
+let snap = { key: '', at: 0, db: null, value: null };
 function aliasSnapshot() {
   const db = getDb();
-  let convs = {};
   const convsFile = path.join(SCRIPTS_DIR, 'gemini_convs.json');
+  let key = '';
+  try {
+    let file = 0; try { file = fs.statSync(convsFile).mtimeMs; } catch (_) {}
+    if (!db.isTransaction) key = db.prepare('PRAGMA data_version').get().data_version + ':' + db.prepare('SELECT total_changes() n').get().n + ':' + file;
+  } catch (_) { key = ''; }
+  if (key && snap.key === key && snap.db === db && Date.now() - snap.at < 2000) return snap.value;
+  const value = readAliases(db, convsFile);
+  snap = { key, at: Date.now(), db, value };
+  return value;
+}
+function readAliases(db, convsFile) {
+  let convs = {};
   try {
     if (fs.existsSync(convsFile)) convs = JSON.parse(fs.readFileSync(convsFile, 'utf8')) || {};
   } catch (_) { convs = {}; }
@@ -1891,6 +1913,7 @@ module.exports = {
   DB_PATH,
   getDb,
   readAllMessages,
+  lastMessageId,
   readSenderStats,
   aliasSnapshot,
   getMessageById,

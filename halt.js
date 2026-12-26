@@ -31,15 +31,22 @@ function table(bridgeDb) {
 const ownersP0 = (m, bridgeDb) => m.priority === 'P0' &&
   (people.hasOwnersWord(m, bridgeDb) || (/^supervisor\//.test(String(m.fromSession || '')) && !m.room && !m.toSession));
 
-// The owner's P0s of the last hours. Asked before every action of every session: once a second is enough.
-let cache = { at: 0, list: [], db: null };
+// The owner's P0s of the last hours. Asked before every action of every session: once a second is enough. step-door.js refreshes them
+// aside (refresh) and then an answer never waits for the reading: kept = true.
+let cache = { at: 0, list: [], db: null, kept: false };
 function current(bridgeDb) {
   const db = bridgeDb.getDb();
-  if (cache.db === db && Date.now() - cache.at < 1000) return cache.list;
+  if (cache.db === db && (cache.kept || Date.now() - cache.at < 1000)) return cache.list;
+  return read(bridgeDb, false);
+}
+const refresh = bridgeDb => read(bridgeDb, true);
+const waits = () => cache.list.length > 0;
+function read(bridgeDb, kept) {
+  const db = bridgeDb.getDb();
   const since = new Date(Date.now() - HALT_HOURS * 3600e3).toISOString();
   const list = db.prepare("SELECT id FROM messages WHERE priority = 'P0' AND ts > ? ORDER BY id").all(since)
     .map(r => bridgeDb.getMessageById(r.id)).filter(m => m && ownersP0(m, bridgeDb));
-  cache = { at: Date.now(), list, db };
+  cache = { at: Date.now(), list, db, kept };
   return list;
 }
 
@@ -68,17 +75,21 @@ function words(list, win, sub) {
     'Then do what it says. If it does not say to go on with your work, end your turn and wait for the owner\'s word.';
 }
 
-// Before an action of a session: null to go on, or the reason it may not. input: what the hook sent.
+// Before an action of a session: null to go on, or the reason it may not. input: what the hook sent. deps.note: who writes down that
+// the window acts, when it is not to be done here.
 function step(deps, win, input) {
   const db = table(deps.bridgeDb), now = Date.now();
-  noteStep(db, win, now);
+  (deps.note || ((w, at) => noteStep(db, w, at)))(win, now);
   if (!current(deps.bridgeDb).length || FREE.test(String((input || {}).tool_name || ''))) return null;
   const list = waitingFor(deps, win).filter(m => timesTold(db, m.id, win) < MAX_REFUSALS);
   if (!list.length) return null;
   const sub = Boolean(input && input.agent_id);
-  if (!sub) for (const m of list) tell(db, m.id, win, 'stopped');
+  try { if (!sub) for (const m of list) tell(db, m.id, win, 'stopped'); } catch (_) {}   // a busy database does not undo the stop
   return words(list, win, sub);
 }
+// The same as Claude Code's hook wants to hear it.
+const refusal = why => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } });
+
 // The turn ends with the P0 unread: it is heard here, not half a minute later. Once per P0.
 function atStop(deps, win) {
   const db = table(deps.bridgeDb);
@@ -156,4 +167,4 @@ function stateOf(deps, card) {
   return { state: best, at: at > 1e12 ? new Date(at).toISOString() : '' };
 }
 
-module.exports = { step, stateOf, atStop, status, waitingFor, ownersP0, HALT_HOURS, MAX_REFUSALS, forget: () => { cache = { at: 0, list: [], db: null }; } };
+module.exports = { step, refresh, waits, refusal, acts: (bridgeDb, win, at) => noteStep(table(bridgeDb), win, at), stateOf, atStop, status, waitingFor, ownersP0, HALT_HOURS, MAX_REFUSALS, forget: () => { cache = { at: 0, list: [], db: null, kept: false }; } };

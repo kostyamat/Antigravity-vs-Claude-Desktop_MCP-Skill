@@ -401,7 +401,7 @@ try {
   // is written beside the skill in step 4c. Here only the copies earlier
   // installs put into settings.json are taken out, or every hook would run twice.
   pluginHooks = claudePlugin.bridgeHooks({ nodeExe: process.execPath, scriptsDir: SCRIPTS_DIR, pyCmd,
-    port: (() => { try { return require('./config-file').readNow(CONFIG_FILE).uiPort; } catch (_) { return 8787; } })(), steps: knowsHttpHooks() });
+    ...(() => { try { const c = require('./config-file').readNow(CONFIG_FILE); return { port: c.uiPort, stepPort: c.stepPort }; } catch (_) { return { port: 8787 }; } })(), steps: knowsHttpHooks() });
 
   const claudeSettingsPath = path.join(USER_PROFILE, '.claude', 'settings.json');
   let settings = null;

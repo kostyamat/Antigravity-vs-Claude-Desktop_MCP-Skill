@@ -22,6 +22,26 @@ function staleQuota(q, now) {
   return q.pools.some(p => p && p.reset && Date.parse(p.reset) < t);
 }
 
+// A window's unread figures, kept until a message is written or the window reads: every session's status line asks three times a minute,
+// and a window that has not read for a week made the board read that week each time.
+const figures = new Map();
+const KEEP_MS = 60000;
+function figuresOf({ bridgeDb, mailbox }, win) {
+  const cur = mailbox.ownCursor('Claude', win);
+  if (cur === null) return { unread: 0, urgent: [], rooms: 0 };       // never read: nothing is counted against it
+  const key = cur + ':' + bridgeDb.lastMessageId(), was = figures.get(win);
+  if (was && was.key === key && Date.now() - was.at < KEEP_MS) return was.value;
+  const box = mailbox.open('Claude', win, win);
+  const since = bridgeDb.readAllMessages({ since: cur, brief: true });
+  const list = since.filter(box.isUrgent);
+  const value = { unread: list.length,
+    urgent: list.slice(-3).map(m => ({ id: m.id, from: norm(m.from).slice(0, 24), status: m.status, topic: norm(m.topic).slice(0, 24) })),
+    // What was said in its rooms since it last read and is not its mail: a quiet figure for the status line.
+    rooms: since.filter(m => box.isForMe(m) && !box.isMail(m) && !box.isMyOwn(m)).length };
+  figures.set(win, { key, at: Date.now(), value });
+  return value;
+}
+
 function summary(deps, win) {
   const { bridgeDb, router, mailbox, listening } = deps;
   const out = { at: new Date().toISOString(), paused: false, window: null, stands: [], helpers: 0, courier: { lastHour: 0, failed: 0 }, quota: null };
@@ -29,15 +49,7 @@ function summary(deps, win) {
 
   if (/^local_[\w-]+$/.test(String(win || ''))) {
     let unread = 0, urgent = [], rooms = 0;
-    try {
-      const box = mailbox.open('Claude', win, win);
-      const cur = mailbox.ownCursor('Claude', win);
-      const list = mailbox.urgentFor('Claude', win, win, cur === null ? Number.MAX_SAFE_INTEGER : cur);
-      urgent = list.slice(-3).map(m => ({ id: m.id, from: norm(m.from).slice(0, 24), status: m.status, topic: norm(m.topic).slice(0, 24) }));
-      unread = list.length;
-      // What was said in its rooms since it last read and is not its mail: a quiet figure for the status line.
-      if (cur !== null) rooms = bridgeDb.readAllMessages({ since: cur }).filter(m => box.isForMe(m) && !box.isMail(m) && !box.isMyOwn(m)).length;
-    } catch (_) {}
+    try { ({ unread, urgent, rooms } = figuresOf(deps, win)); } catch (_) {}
     out.window = { id: win, name: norm(router.nameOf(win)).slice(0, 60), unread, rooms, urgent, listening: listening(win) };
   }
 

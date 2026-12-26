@@ -13,7 +13,7 @@ const hooks = cp.bridgeHooks({ nodeExe: 'C:/node/node.exe', scriptsDir: path.joi
 
 t('the question before every action goes over HTTP to this machine\'s board, and is left out for a Claude Code that does not know such hooks', () => {
   const s = cp.bridgeHooks({ nodeExe: 'n', scriptsDir: 'X:', pyCmd: 'python', port: 9001 }).find(h => h.needle === '/api/hook/step');
-  assert.deepStrictEqual([s.event, s.matcher, s.hook.type, s.hook.url, s.hook.timeout], ['PreToolUse', undefined, 'http', 'http://127.0.0.1:9001/api/hook/step', 2]);
+  assert.deepStrictEqual([s.event, s.matcher, s.hook.type, s.hook.url, s.hook.timeout], ['PreToolUse', undefined, 'http', 'http://127.0.0.1:9003/api/hook/step', 2]);
   assert.deepStrictEqual(s.hook.allowedEnvVars, ['CLAUDE_CODE_HOST_SESSION_ID']);
   assert.ok(!cp.bridgeHooks({ nodeExe: 'n', scriptsDir: 'X:', pyCmd: 'python', steps: false }).some(h => h.hook.type === 'http'));
 });
