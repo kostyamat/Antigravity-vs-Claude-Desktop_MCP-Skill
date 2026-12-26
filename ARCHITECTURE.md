@@ -164,8 +164,12 @@ mail at the door (`peer-link.js deliver`); a person the owner took out of a room
 
 ### The owner's P0: heard now
 
-`halt.js`. Before every action of a Claude session Claude Code asks `POST /api/hook/step` on this machine's board (an http hook written by
-`claude-plugin.js`; about a millisecond, no process started). The answer is "go on", unless the owner's P0 waits for that window
+`halt.js`. Before every action of a Claude session Claude Code asks `POST /api/hook/step` on this machine (an http hook written by
+`claude-plugin.js`; about a millisecond, no process started). `step-door.js` answers on a thread and a port of its own (the board's port
++ 2, or `stepPort` in `bridge_config.json`), from P0s kept in memory, so an answer never waits for what the board is doing: with the PC at
+86 % CPU the worst answer was 30 ms, the board's own thread needed 905 ms in the same minute. An answer later than the hook's 2 seconds
+lets the action go on, and Claude Code says "A hook didn't answer in time" (no hook option silences that); the P0 is looked for again at the
+next action. The board answers the same question on its own port for sessions opened before. The answer is "go on", unless the owner's P0 waits for that window
 unread: then the action is refused with his words, until the session has read or answered it (at most six refusals, so that a session
 that cannot reach the board is not held for ever). The Stop hook asks the same once at the end of a turn. To one session a P0 also wakes
 it (`mailbox.js wakesDormant`), and if it is deaf the courier asks any session that hears to ring it, at once (`courier.js ringerFor`).
