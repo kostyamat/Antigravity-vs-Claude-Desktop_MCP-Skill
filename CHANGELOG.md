@@ -8,6 +8,16 @@ never overwritten.
 
 ---
 
+## v3.1.5 — 2026-12-26
+
+**Helpers run on Gemini Helium.** Every kind of work given to an Antigravity helper now runs on Helium: low for translations, searches and simple actions, medium for code and analysis, high and xhigh for deep work. Hydrogen, which empties the quota fastest, runs only when a lead names it. If Antigravity does not offer Helium, the cheapest Hydrogen stands in and the answer says so.
+
+**No more false stop on the Claude quota.** The supervisor added a guess of what had been spent since the last measurement, and once stopped eleven sessions at "1 %" while 5 % was left. It now stops only on the figure Claude itself showed and says how old that figure is. A stop is lifted as soon as a newer figure is above the threshold.
+
+**A message goes where you mean it.** In a room with a lead the page kept putting the lead into *To*, even over your own choice. Now a room starts at the room itself and your choice stays. *Quote* addresses the one you quote, as *Reply* does. Press Ctrl+F5 on the board page once after the update.
+
+**sidekick 0.1.8: the ledger cannot be wiped by a write.** It is written through a temporary file, and a file that changed meanwhile is read again first. Models dearer than Haiku can be closed for *ask* altogether.
+
 ## v3.1.4 — 2026-12-23
 
 **P0: a tick beside the message field.** It goes to whoever is chosen in *To* and is for one message. One session: it stops before its next action and reads you; if it sleeps, it is woken. The whole room: everybody there who is at work stops and reads, the sleeping sleep on. Under the message you see what became of it, session by session. A command already running is not broken off. Restart Claude Desktop once after the update: sessions opened before it hear a P0 only when their turn ends.
