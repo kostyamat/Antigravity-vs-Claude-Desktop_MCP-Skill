@@ -8,6 +8,16 @@ never overwritten.
 
 ---
 
+## v3.1.7 — 2026-12-27
+
+**"New room" always makes a new room of your own.** Before, if a linked computer had shared a room with you in which exactly the same sessions sat, the board opened that room instead of making a new one. Now the button never returns an existing room, and agents who ask for a room are never given the copy of another computer's room.
+
+**Your own sessions join a shared room even when the other computer is off.** This holds for Claude and Antigravity sessions, for adding and for sending out. The change is made on your board at once, and the computer that holds the room is told when it is back.
+
+**The page says why a session was not added.** A refusal used to be silent; now it shows "Not added" with the reason.
+
+After the update press Ctrl+F5 on the board's page.
+
 ## v3.1.6 — 2026-12-27
 
 **"A hook didn't answer in time" is gone from ordinary work.** Before every action a session asks the board whether an urgent message (P0) of yours waits for it. On a loaded computer the board was busy reading its own database and answered too late, so Claude Code showed that notice. A separate thread now answers, on a port of its own (the board's port + 2, so 8789). On a busy computer the longest answer went from 2.7 seconds to 0.04. No work was harmed before: a late answer let the action go on, and the P0 was looked for again at the next one.
