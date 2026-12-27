@@ -1,13 +1,13 @@
 import type { Register } from 'claude-code'
 
-import { ledgerMatches, ledgerRun, ledgerSection, registerLedgerTools } from '../lib/ledger-tools'
+import { forgetShown, ledgerMatches, ledgerRun, ledgerSection, registerLedgerTools } from '../lib/ledger-tools'
 import { ASK_DESCRIPTION, TRANSLATE_DESCRIPTION, runAsk, runTranslate } from '../lib/ask'
 import type { AskArgs, TranslateArgs } from '../lib/ask'
 import { afterCompactBlock, beforeCompact } from '../lib/guard'
 import { deferList, heldBy, holdList, isDeferredByList, noteHead, noteSeen } from '../lib/hold'
-import { focusSection, nowSection } from '../lib/focus'
+import { focusSection, forgetTold, nowSection } from '../lib/focus'
 import { toolName } from '../lib/paths'
-import { noteBoard, noteBoardReply, noteIncoming, noteReply, waitsOn } from '../lib/waits'
+import { isWait, noteBoard, noteBoardReply, noteIncoming, noteReply, waitsOn } from '../lib/waits'
 
 // sidekick: what a long Claude Code session loses or wastes, kept or saved by a mod instead of by the session's own quota.
 //   - a compaction guard: before the conversation is summarised, a cheap model writes the person's decisions, the session's promises and
@@ -87,19 +87,23 @@ export const register: Register = on => {
   on('tool.run', { tool: 'mcp__sidekick__ask' }, ($, e) => runAsk($, e as unknown as AskArgs)).catch(() => ({ deny: 'sidekick: ask failed, nothing was sent' }))
   on('tool.run', { tool: 'mcp__sidekick__translate' }, ($, e) => runTranslate($, e as unknown as TranslateArgs)).catch(() => ({ deny: 'sidekick: translate failed' }))
 
-  // What an incoming message touches in the ledger rides beside it; after a compaction, the open items in full, once.
+  // What a person's message touches in the ledger rides beside it; after a compaction, the open items, once. Everything put here stays in the
+  // conversation until the next compaction, so nothing is said twice (27.12.2026).
   on('prompt.submit', async ($, e, next) => {
     if ((e as { command?: unknown }).command) return next(e)
     // Another session's message as a turn of its own: the same wait judgement as at session.receive (one entry per message: lib/waits.ts).
     const kind = String((e as { origin?: { kind?: string } }).origin?.kind ?? '')
     if ((kind === 'peer' || kind === 'peer-send-message') && (await waitsOn($).catch(() => false))) await noteIncoming($, String((e as { text?: string }).text ?? '')).catch(() => undefined)
-    const after = await afterCompactBlock($).catch(() => undefined)
-    const block = await ledgerMatches($, String((e as { text?: string }).text ?? ''))
-    // Who waits on this session and the owner's open orders of today, with every prompt (lib/focus.ts nowBlock, owner 15.12).
-    const now = await nowSection($).catch(() => '')
-    const add = [now, after, block].filter(Boolean) as string[]
+    const withWaits = await waitsOn($).catch(() => false)
+    const after = await afterCompactBlock($, x => withWaits && isWait(x)).catch(() => undefined)
+    const block = await ledgerMatches($, String((e as { text?: string }).text ?? ''), kind).catch(() => '')
+    // Who waits on this session and the owner's open orders of today: whole once, then only what changed (lib/focus.ts nowBlock).
+    const now = await nowSection($, after?.ids).catch(() => undefined)
+    const add = [now?.text, after?.text, block].filter(Boolean) as string[]
+    const out = await (add.length ? next({ ...e, context: [...((e as { context?: string[] }).context ?? []), ...add] } as typeof e) : next(e))
+    if (!(out as { drop?: unknown }).drop) now?.sent()
 
-    return add.length ? next({ ...e, context: [...((e as { context?: string[] }).context ?? []), ...add] } as typeof e) : next(e)
+    return out
   }).catch(($, e, next) => next(e))
 
   // Lines waiting on the lead (lib/waits.ts), only where the project's ledger folder holds WAITS. The delivery and the send go on first;
@@ -175,6 +179,8 @@ export const register: Register = on => {
   // The compaction guard (lib/guard.ts): main conversation only; never blocks a compaction.
   on('session.compact', async ($, e, next) => {
     if (e.agentId || e.trigger === 'precompute') return next(e)
+    forgetTold()
+    forgetShown()
 
     return next({ ...e, instructions: await beforeCompact($, e.messages as unknown as unknown[], e.instructions) })
   }).catch(($, e, next) => next(e))

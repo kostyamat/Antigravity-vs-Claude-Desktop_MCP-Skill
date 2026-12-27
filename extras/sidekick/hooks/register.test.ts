@@ -1,10 +1,11 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { accept, brief, find, months, nextId, ownerQueue, ownSteps, reject, section, split, statusFor, stems } from '../lib/ledger'
+import { accept, brief, cutLine, find, months, nextId, ownerQueue, ownSteps, rareMatches, reject, section, split, statusFor, stems } from '../lib/ledger'
 import type { Candidate, Entry } from '../lib/ledger'
 import { DEFAULT_DEFER, isDeferredByList } from '../lib/hold'
 import { homeFrom } from '../lib/paths'
 import { nowBlock } from '../lib/focus'
+import { isPerson } from '../lib/ledger-tools'
 import { atMs, boardNotes, isEcho, msgKey, parseSender, waitEntry, waitsBlock, waitsOf } from '../lib/waits'
 
 // A refusal served at tool.run reaches the caller as the tool's error; an answer, as its result.
@@ -146,6 +147,9 @@ test('ledger tools: they work on the project files and refuse a project without 
   files.set('C:/proj/.agents/ledger/INBOX.jsonl', JSON.stringify({ id: 5, at: 'x', kind: 'result', keys: ['gps'], text: 'GPS proof done', ref: 'board #14470' }) + '\n')
   tick += 1
   expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_find', q: 'haiku screens' }))).toContain('#1 decision')
+  // a candidate of the inbox is whole by its id too; an unknown id is said to be unknown
+  expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_find', id: 5 }))).toContain('not accepted yet: #5 result — GPS proof done')
+  expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_find', id: 77 }))).toBe('no entry #77')
   expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_accept', ids: [5] }))).toContain('#6 result')
   expect(files.get('C:/proj/.agents/ledger/INBOX.jsonl')?.trim()).toBe('')
   expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_close', id: 6, status: 'done', how: 'proof #14471' }))).toContain('[done: proof #14471]')
@@ -158,6 +162,42 @@ test('ledger tools: they work on the project files and refuse a project without 
   expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_add', kind: 'todo', text: 'after the race', keys: ['race'] }))).toContain('recorded #7 todo')
   expect(conflicts).toBe(1)
   expect(files.get(ledger)?.trim().split('\n').length).toBe(3)
+
+  // 27.12.2026: an answer is the best 5, each cut to 400 characters; nothing is lost, the id gives the whole entry
+  const long = `sleep ${'word '.repeat(300)}THE END`
+  files.set(ledger, Array.from({ length: 9 }, (_, i) => JSON.stringify(E(20 + i, 'fact', long, ['sleep'], { status: 'kept' }))).join('\n') + '\n')
+  tick += 1
+  const few = said(await $.tool.call({ tool: 'mcp__sidekick__ledger_find', q: 'sleep' }))
+  expect(few.split('\n').length).toBe(6)
+  expect(few.length).toBeLessThan(2300)
+  expect(few).toContain('5 of 9 matches')
+  expect(few).toContain('id=<number>')
+  expect(few).not.toContain('THE END')
+  expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_find', q: 'sleep', limit: 9 })).split('\n').length).toBe(10)
+  expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_find', id: 20 }))).toContain('THE END')
+  // what the writer has just said does not come back whole
+  expect(said(await $.tool.call({ tool: 'mcp__sidekick__ledger_add', kind: 'fact', text: long, keys: ['x'] })).length).toBeLessThan(150)
+})
+
+test('ledger: a message matches by two rare key words of an entry; short ones and those of machines match nothing', () => {
+  const list = [
+    ...Array.from({ length: 40 }, (_, i) => E(100 + i, 'fact', `head unit note ${i}`, ['unit', 'build'])),
+    E(1, 'decision', 'One press of the held wheel key gives one step', ['wheel', 'volume', 'unit']),
+    E(2, 'fact', 'The steering wheel is mentioned here, about the volume of a tank', ['tank']),
+    E(3, 'todo', `Long\ntext ${'z'.repeat(500)}`, ['wheel', 'volume', 'hold'], { how: 'h'.repeat(500), status: 'done' }),
+  ]
+  expect(rareMatches(list, 'the wheel volume steps too slowly on the unit').map(e => e.id).sort()).toEqual([1, 3])
+  expect(rareMatches(list, 'wheel volume')).toEqual([])
+  expect(rareMatches(list, 'another build for this head unit please tonight')).toEqual([])
+  expect(brief(list[42] as Entry, 160)).not.toContain('\n')
+  const cut = cutLine(list[42] as Entry)
+  expect(cut.length).toBe(400)
+  expect(cut).toContain('#3 todo')
+  expect(cutLine(list[40] as Entry).endsWith('…')).toBe(false)
+  expect(isPerson('sdk', 'what about the wheel volume?')).toBe(true)
+  expect(isPerson('', 'what about it?')).toBe(true)
+  for (const k of ['peer', 'peer-send-message', 'task-notification', 'scheduled-trigger', 'plugin']) expect(isPerson(k, 'x')).toBe(false)
+  expect(isPerson('sdk', 'Another Claude session sent a message:\n<cross-session-message from="a">x</cross-session-message>')).toBe(false)
 })
 
 test('tool schemas on demand: rarely used tools wait behind ToolSearch, the working tools and the machine\'s own never do', () => {
@@ -227,7 +267,9 @@ test('waits: the sender from the envelope, echoes skipped, one key per message, 
   expect(block).toContain('LINES WAITING ON YOU (2)')
   const rows = block.split('\n').slice(1)
   expect(rows[0]).toContain('OVERDUE #2 Player waits')
-  expect(rows[0]).toContain('100 min')
+  // the moment it began, never the minutes passed: the row stays the same until the wait itself changes
+  expect(rows[0]).toContain('since 12-13 15:00')
+  expect(waitsBlock(list, Date.parse('2026-12-13T15:50:00Z'))).toBe(block)
   expect(rows[1]).toContain('#1 wDSP waits')
   expect(rows[1]).not.toContain('OVERDUE')
   expect(waitsBlock([], Date.now())).toBe('')
@@ -271,10 +313,59 @@ test('focus: the NOW block holds the waits and the owner\'s open orders of the l
   const mk = (id: number, at: string, extra: Partial<Entry> = {}): Entry => ({ id, at, kind: 'todo', status: 'open', text: `order ${id}`, keys: [], ...extra }) as Entry
   const list = [mk(1, '2026-12-13 10:00 CET'), mk(2, '2026-12-15 20:00 CET'), mk(3, '2026-12-15 20:30 CET', { status: 'done' } as Partial<Entry>),
     mk(4, '2026-12-15 20:40 CET', { kind: 'ask', keys: ['wait', 'from:local_x'], text: 'repair waits: install w154' } as Partial<Entry>)]
-  const b = nowBlock(list, now, true)
+  const first = nowBlock(list, now, true)
+  const b = first.text
   expect(b).toContain('LINES WAITING ON YOU (1)')
   expect(b).toContain('#2 order 2')
   expect(b).not.toContain('#1 order 1')
   expect(b).not.toContain('#3 order 3')
-  expect(nowBlock([mk(1, '2026-12-13 10:00 CET')], now, true)).toBe('')
+  expect(nowBlock([mk(1, '2026-12-13 10:00 CET')], now, true).text).toBe('')
+
+  // the next prompt: nothing changed (time alone is no change) = nothing at all
+  const later = now + 5 * 60000
+  expect(nowBlock(list, later, true, first.seen).text).toBe('')
+  // a wait becomes overdue: that row once, and not again
+  const over = nowBlock(list, now + 40 * 60000, true, first.seen)
+  expect(over.text).toContain('OVERDUE #4 repair waits')
+  expect(over.text).not.toContain('#2 order 2')
+  expect(nowBlock(list, now + 90 * 60000, true, over.seen).text).toBe('')
+  // a new order: only its row; a closed one: its id
+  const more = [...list.map(e => (e.id === 2 ? { ...e, status: 'done' as const } : e)), mk(5, '2026-12-15 21:02 CET')]
+  const d = nowBlock(more, later, true, first.seen)
+  expect(d.text).toContain('#5 order 5')
+  expect(d.text).toContain('Closed since they were last shown: #2')
+  expect(d.text).not.toContain('#4 repair')
+  // an order that only grew older than 18 h is not called closed
+  expect(nowBlock(list, now + 17.5 * 3600_000, false, first.seen).text).toBe('')
+  // what the block after a compaction already holds is not repeated, and counts as shown
+  const beside = nowBlock(list, now, true, undefined, new Set([2]))
+  expect(beside.text).not.toContain('order 2')
+  expect(beside.text).toContain('LINES WAITING ON YOU')
+  expect(nowBlock(list, later, true, beside.seen).text).toBe('')
+  // more than 8: the newest 8 and where the rest is; the rest is not dribbled out later
+  const many = Array.from({ length: 12 }, (_, i) => mk(30 + i, '2026-12-15 20:00 CET'))
+  const m = nowBlock(many, now, true)
+  expect(m.text).toContain('4 older of today: ledger_find status=open')
+  expect(nowBlock(many, now, true, m.seen).text).toBe('')
+})
+
+test('prompt: the NOW block rides once, again after a refused prompt, never with every prompt', async ($, on) => {
+  mock.env(on, { TEMP: 'C:/T' })
+  on('session.cwd', () => ({ value: 'C:/proj' }))
+  on('session.id', () => ({ value: 's1' }))
+  const at = new Date(Date.now() + 3600_000).toISOString().slice(0, 16).replace('T', ' ') + ' CET'
+  const raw = JSON.stringify(E(1, 'todo', 'fix the sleep', ['sleep'], { at })) + '\n'
+  const p = (e: unknown): string => String((e as { path: string }).path).replace(/\\/g, '/')
+  const isLedger = (e: unknown) => p(e) === 'C:/proj/.agents/ledger/LEDGER.jsonl'
+  on('fs.exists', (_, e) => ({ value: p(e) === 'C:/proj/.agents/ledger' }))
+  on('fs.stat', (_, e) => ({ value: { kind: 'file', size: isLedger(e) ? raw.length : 0, mtimeMs: 7, isLink: false } }))
+  on('fs.read', (_, e) => ({ value: isLedger(e) ? raw : '' }))
+  const got: string[] = []
+  let refuse = true
+  on('prompt.submit', (_, e) => { got.push((e.context ?? []).join('\n')); return refuse ? { drop: 'no' } : { text: e.text } })
+  await $.prompt.submit({ text: 'go on' })
+  refuse = false
+  await $.prompt.submit({ text: 'go on' })
+  await $.prompt.submit({ text: 'go on' })
+  expect(got.map(g => g.includes('#1 fix the sleep'))).toEqual([true, true, false])
 })

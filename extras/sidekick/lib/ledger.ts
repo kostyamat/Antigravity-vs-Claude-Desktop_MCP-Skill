@@ -6,7 +6,7 @@ import { toolFile } from './paths'
 // secretary (a scheduled job of your own, if you run one) may leave CANDIDATES that the session accepts or rejects. "Owner" in the texts below is
 // the person the session works for. The file is the project's; the tools exist only in a project that has the ledger folder, so a session
 // without one pays nothing for them. What rides in the context is short on purpose (full lines once grew a session's context from 30 to 48 %):
-// a line of 170 characters, an entry shown once per process, at most five matches, nothing at all on a quiet day.
+// a line of 170 characters, an entry shown once, at most three matches, nothing at all on a quiet day.
 
 export const KINDS = ['decision', 'todo', 'next', 'event', 'fact', 'result', 'promise', 'ask', 'device', 'defect', 'idea', 'reminder'] as const
 export type Kind = (typeof KINDS)[number]
@@ -73,8 +73,8 @@ export function stems(text: string): string[] {
 
 export function score(e: Pick<Entry, 'text' | 'quote' | 'keys' | 'ref'>, qs: readonly string[]): number {
   if (qs.length === 0) return 0
-  const hay = stems([e.text, e.quote ?? '', e.keys.join(' '), e.ref ?? ''].join(' '))
-  const keyStems = new Set(stems(e.keys.join(' ')))
+  const hay = stems([e.text, e.quote ?? '', (e.keys ?? []).join(' '), e.ref ?? ''].join(' '))
+  const keyStems = new Set(stems((e.keys ?? []).join(' ')))
   let s = 0
   for (const q of qs) {
     if (keyStems.has(q)) s += 3
@@ -91,10 +91,20 @@ export function line(e: Entry): string {
   return `#${e.id} ${e.kind} ${e.at}${st}${due} — ${e.text}${e.quote ? ` (owner: «${e.quote}»)` : ''}${e.ref ? ` -> ${e.ref}` : ''}`
 }
 
+// An answer's form: the whole entry when it is short, else its first `max` characters; the id is the way to the rest (ledger_find id).
+// The words of the entry come before how it was closed, so a long closing note never pushes them out.
+export function cutLine(e: Entry, max = 400): string {
+  const whole = `#${e.id} ${e.kind} ${e.at}${e.status === 'open' || e.status === 'kept' ? '' : ` [${e.status}]`}${e.due ? ` (due ${e.due})` : ''} — ${e.text}` +
+    `${e.quote ? ` (owner: «${e.quote}»)` : ''}${e.ref ? ` -> ${e.ref}` : ''}${e.how ? ` [how: ${e.how}]` : ''}`
+
+  return whole.length > max ? `${whole.slice(0, max - 1)}…` : whole
+}
+
 // The short form that rides in the context on its own; the full entry is one ledger_find away.
 export function brief(e: Pick<Entry, 'id' | 'kind' | 'text' | 'status'>, max = 170): string {
   const st = e.status === 'open' || e.status === 'kept' ? '' : ` [${e.status}]`
-  const t = e.text.length > max ? e.text.slice(0, max - 1) + '…' : e.text
+  const own = e.text.replace(/\s+/g, ' ')
+  const t = own.length > max ? own.slice(0, max - 1) + '…' : own
 
   return `#${e.id} ${e.kind}${st} — ${t}`
 }
@@ -111,6 +121,34 @@ export function find(list: readonly Entry[], q: string, o: { kind?: string; stat
     .sort((a, b) => b.s - a.s || b.e.id - a.e.id)
     .slice(0, o.limit ?? 12)
     .map(x => x.e)
+}
+
+// What a person's message touches in the ledger, for the note beside it (27.12.2026: with every match on one key word, five entries rode with
+// nearly every message). A match counts by how rare its words are in this ledger: two of its words among the entry's KEYS (what the
+// entry is about; a rare word in the text is mostly chance), both of them held by few entries; a message of a few words matches nothing. The stems of an entry are kept: the list objects live as long as the file is unchanged.
+const stemsOf = new WeakMap<object, { all: Set<string>; keys: Set<string> }>()
+function entryStems(e: Entry): { all: Set<string>; keys: Set<string> } {
+  let s = stemsOf.get(e)
+  if (!s) stemsOf.set(e, s = { all: new Set(stems([e.text, e.quote ?? '', (e.keys ?? []).join(' '), e.ref ?? ''].join(' '))), keys: new Set(stems((e.keys ?? []).join(' '))) })
+
+  return s
+}
+export const MIN_WORDS = 4
+const RARE = 60
+export function rareMatches(list: readonly Entry[], text: string, max = 3): Entry[] {
+  const qs = stems(text)
+  if (qs.length < MIN_WORDS || !list.length) return []
+  const df = new Map<string, number>(qs.map(q => [q, 0]))
+  for (const e of list) { const { keys } = entryStems(e); for (const q of qs) if (keys.has(q)) df.set(q, df.get(q)! + 1) }
+  const rareAt = Math.max(5, Math.min(RARE, Math.floor(list.length / 100)))
+  const weight = (q: string): number => Math.log((list.length + 1) / (df.get(q)! || 1))
+
+  return list.map(e => {
+    const { all, keys } = entryStems(e)
+    const hit = qs.filter(q => keys.has(q))
+
+    return { e, isReal: hit.filter(q => df.get(q)! <= rareAt).length >= 2, s: hit.reduce((n, q) => n + weight(q), 0) + qs.filter(q => all.has(q)).length / 10 }
+  }).filter(x => x.isReal).sort((a, b) => b.s - a.s || b.e.id - a.e.id).slice(0, max).map(x => x.e)
 }
 
 export const nextId = (list: readonly { id: number }[]): number => list.reduce((m, x) => Math.max(m, x.id), 0) + 1
@@ -183,7 +221,7 @@ export function section(ledger: readonly Entry[], inbox: readonly Candidate[], n
   const parts = [
     `# Ledger (file ${file})`,
     'Search it (ledger_find) before asking the owner or a line anything, and before saying "unknown". Record every new owner request at once',
-    '(ledger_add, kind todo, his words in quote); close what is finished (ledger_close). Lines are cut; the full entry: ledger_find with its words.',
+    '(ledger_add, kind todo, his words in quote); close what is finished (ledger_close). Lines are cut; the whole entry: ledger_find id=<number>.',
   ]
   if (shown.length) {
     parts.push(`## The owner's queue, oldest first (${queue.length} open): work through it in this order; new work never pushes these down`,

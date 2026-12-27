@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import { locate, readList } from './ledger'
+import { cutLine, locate, readList } from './ledger'
 import { dataHome, toolFile } from './paths'
 import type { Entry } from './ledger'
 
@@ -8,7 +8,7 @@ import type { Entry } from './ledger'
 //  1. before the main conversation is compacted, tools/guard.js (a cheap model on the person's API credits) reads what is about to be
 //     summarised and appends the person's decisions, promises, next steps, open to-dos, defects, questions and unfinished work to the ledger;
 //  2. the summariser is told what to keep and where the saved items are;
-//  3. the first prompt after the compaction carries the open items in full, once.
+//  3. the first prompt after the compaction carries the open items, once.
 // It never blocks a compaction: with no API key, no budget or no network the conversation is compacted as it would be without the plugin.
 
 export const KEEP_LINE =
@@ -71,16 +71,28 @@ export async function beforeCompact($: EngineInterface, messages: readonly unkno
   return [instructions, `${KEEP_LINE}${file ? ` Ledger: ${file}.` : ''}`].filter(Boolean).join('\n\n')
 }
 
-// The first prompt after a compaction: the open items in full (not cut to one line), once.
-export async function afterCompactBlock($: EngineInterface): Promise<string | undefined> {
+// The first prompt after a compaction: the open items, newest first, once; a long one is cut and whole by its id. `ids`: what the block holds,
+// so the NOW block beside it does not repeat them. `skip`: entries said there (the lines that wait).
+export const AFTER_MAX = 12000
+export async function afterCompactBlock($: EngineInterface, skip: (e: Entry) => boolean = () => false): Promise<{ text: string; ids: Set<number> } | undefined> {
   if (!pending) return undefined
   const file = pending
   pending = undefined
   const list = await readList<Entry>($, file).catch(() => [] as Entry[])
-  const open = list.filter(e => e.status === 'open' && !/^backfill /.test(e.ref ?? '')).slice(-40)
+  const open = list.filter(e => e.status === 'open' && !/^backfill /.test(e.ref ?? '') && !skip(e)).reverse()
   if (!open.length) return undefined
-  const lines = open.map(e => `#${e.id} ${e.kind}${e.due ? ` (due ${e.due})` : ''}: ${e.text}${e.quote ? ` — in their words: «${e.quote}»` : ''}`)
+  const lines: string[] = []
+  const ids = new Set<number>()
+  let size = 300
+  for (const e of open.slice(0, 40)) {
+    const l = cutLine(e)
+    if ((size += l.length + 1) > AFTER_MAX) break
+    lines.push(l)
+    ids.add(e.id)
+  }
+  const rest = open.length - lines.length
 
-  return [`# After the compaction: this session's open items in full (compaction guard, ${file})`,
-    'Act on them; close what is done (ledger_close if you have it, or say so).', ...lines].join('\n').slice(0, 12000)
+  return { ids, text: [`# After the compaction: this session's open items, newest first (compaction guard, ${file})`,
+    'Act on them; close what is done (ledger_close if you have it, or say so). An entry cut with … is whole by ledger_find id=<number>.', ...lines,
+    ...(rest ? [`… and ${rest} older open items: ledger_find status=open`] : [])].join('\n') }
 }

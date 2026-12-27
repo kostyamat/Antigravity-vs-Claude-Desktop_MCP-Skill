@@ -45,7 +45,7 @@ export function msgKey(text: string): string {
 
   return `msg:${h.toString(36)}`
 }
-export const isWait = (e: Entry): boolean => e.kind === 'ask' && e.status === 'open' && e.keys.includes('wait')
+export const isWait = (e: Entry): boolean => e.kind === 'ask' && e.status === 'open' && (e.keys ?? []).includes('wait')
 export const waitsOf = (list: readonly Entry[], id?: string): Entry[] => list.filter(e => isWait(e) && (!id || e.keys.includes(fromKey(id))))
 
 // The ledger entry for a wait (what ledger_add takes).
@@ -60,16 +60,26 @@ export function atMs(at: string): number {
   return m ? Date.parse(`${m[1]!}T${m[2]!}:00+01:00`) : NaN
 }
 
-// The block in the focus section: overdue first, then oldest first; empty when nothing waits.
-export function waitsBlock(list: readonly Entry[], nowMs: number): string {
+// The open waits as rows: overdue first, then oldest first. A row names the moment the wait began, not the minutes passed: it stays true in a
+// conversation that keeps it, and it changes only when the wait does (or once, when it becomes overdue).
+export type Row = { id: number; text: string }
+const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+export function waitRows(list: readonly Entry[], nowMs: number): Row[] {
   const rows = waitsOf(list).map(e => ({ e, min: Math.max(0, Math.round((nowMs - atMs(e.at)) / 60000)) }))
-  if (!rows.length) return ''
   rows.sort((a, b) => Number(b.min > OVERDUE_MIN) - Number(a.min > OVERDUE_MIN) || b.min - a.min)
-  const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+
+  return rows.map(r => ({ id: r.e.id, text: `- ${r.min > OVERDUE_MIN ? 'OVERDUE ' : ''}#${r.e.id} ${cut(r.e.text, 150)} — since ${r.e.at.slice(5, 16)}${r.e.ref ? ` (${cut(r.e.ref, 60)})` : ''}` }))
+}
+export const WAITS_MORE = 'ledger_find q=wait kind=ask status=open'
+
+// The block in the focus section; empty when nothing waits.
+export function waitsBlock(list: readonly Entry[], nowMs: number): string {
+  const rows = waitRows(list, nowMs)
+  if (!rows.length) return ''
 
   return [`## LINES WAITING ON YOU (${rows.length}): answer these before new work; close with your reply (SendMessage / board replyTo)`,
-    ...rows.slice(0, 8).map(r => `- ${r.min > OVERDUE_MIN ? 'OVERDUE ' : ''}#${r.e.id} ${cut(r.e.text, 150)} — ${r.min} min${r.e.ref ? ` (${r.e.ref})` : ''}`),
-    ...(rows.length > 8 ? [`… and ${rows.length - 8} more: ledger_find q=wait kind=ask status=open`] : [])].join('\n')
+    ...rows.slice(0, 8).map(r => r.text),
+    ...(rows.length > 8 ? [`… and ${rows.length - 8} more: ${WAITS_MORE}`] : [])].join('\n')
 }
 
 // Board notes that may be a wait: get_messages blocks with status question or blocked (the header line, then the [status · …] line, then the body),
