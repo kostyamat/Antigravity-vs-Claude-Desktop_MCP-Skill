@@ -112,6 +112,30 @@ const cardsOf = (s, room) => (s.db.getRoom(room).members || []).map(m => m.card)
       await A.peer.pump(A.deps);
       assert.strictEqual(msgs(B, box.id).length, 1, 'sent once');
     });
+    await t('the machine that holds the room is off: this machine\'s own session joins at once, the other hears of it later (owner, 27.12)', async () => {
+      const conv = 'abcdef01'.repeat(1) + '-gemini-conversation';
+      const port = A.server.address().port;
+      A.server.closeAllConnections(); await new Promise(r => A.server.close(r));
+      const out = await B.peer.changeMember(B.db, room.id, conv, 'Gemini', 'add', 'owner');
+      assert.deepStrictEqual(out, { later: 'alpha' });
+      B.db.addRoomMember(room.id, conv, 'Gemini', { owner: true });               // what board-ui.js does on "later"
+      B.db.mirrorRoom(room.id, 'Shared work', [{ card: 'local_a1@alpha', agent: 'Claude' }, { card: 'local_b1', agent: 'Claude' }], 'alpha');
+      assert.ok(cardsOf(B, room.id).includes(conv), 'an older list from that machine does not put it out');
+      await assert.rejects(() => B.peer.changeMember(B.db, room.id, 'local_a1@alpha', 'Claude', 'remove', 'owner'), /did not answer/, 'a window over there is still that machine\'s to change');
+      await new Promise(r => A.server.listen(port, '127.0.0.1', r));
+      await B.peer.tellMembers(B.db, Date.now() + 10 * 60000);
+      assert.ok(cardsOf(A, room.id).includes(conv + '@beta'), 'told when it is back');
+      assert.deepStrictEqual(B.db.memberAsks(), []);
+      assert.strictEqual(A.db.getRoom(room.id).members.find(m => m.card === conv + '@beta').agent, 'Gemini');
+    });
+    await t('a new room is never the copy of another machine\'s room, and "New room" always makes one', async () => {
+      const copy = B.db.mirrorRoom('lead-alone', 'Lead alone', [{ card: 'local_b7', agent: 'Claude' }], 'alpha');
+      const mine = B.db.createRoom('Lead alone', [{ card: 'local_b7', agent: 'Claude' }], '');
+      assert.notStrictEqual(mine.id, copy.id);
+      assert.strictEqual(B.db.roomOrigin(mine.id), '');
+      assert.strictEqual(B.db.createRoom('again', [{ card: 'local_b7', agent: 'Claude' }], '').id, mine.id, 'agents asking twice get the same room');
+      assert.notStrictEqual(B.db.createRoom('again', [{ card: 'local_b7', agent: 'Claude' }], '', { fresh: true }).id, mine.id, 'the owner pressed New room');
+    });
     await t('a copy is never written over a room of the machine itself', async () => {
       B.db.createRoom('Mine', [{ card: 'local_b5', agent: 'Claude' }], '');
       const c = B.db.mirrorRoom('mine', 'Mine', [{ card: 'local_b6', agent: 'Claude' }], 'alpha');
@@ -149,5 +173,5 @@ const cardsOf = (s, room) => (s.db.getRoom(room).members || []).map(m => m.card)
     for (const s of [A, B]) { try { s.db.getDb().close(); } catch (_) {} }
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
   }
-  console.log(n + "/11 passed");
+  console.log(n + "/13 passed");
 })().catch(e => { console.error(e); process.exit(1); });

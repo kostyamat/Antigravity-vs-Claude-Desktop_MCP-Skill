@@ -1451,14 +1451,17 @@ function roomSlug(db, name) {
 // A room with exactly the same members is returned rather than duplicated:
 // ticking the same pair twice is the human looking for the room he already has,
 // not asking for a second one beside it.
-function createRoom(name, members, account) {
+// The same people asking for a room again get the one they have (agents ask so), but never the copy of a room another machine holds: it
+// is that machine's, with its people in it. opts.fresh: the owner pressed "New room", so it is a new one, whoever sits together elsewhere
+// (27.12.2026: a new room for one lead turned out to be an old room of a linked machine).
+function createRoom(name, members, account, opts) {
   const db = getDb();
   const cards = [...new Set((members || [])
     .map(m => String((m && m.card) || m || '').trim())
     .filter(Boolean))].sort();
   if (!cards.length) throw new Error('a room needs at least one card');
 
-  const existing = findRoomByMembers(cards, account);
+  const existing = opts && opts.fresh ? null : findRoomByMembers(cards, account);
   if (existing) return existing;
 
   const id = roomSlug(db, name);
@@ -1484,6 +1487,7 @@ function findRoomByMembers(cards, account) {
       : 'SELECT id FROM rooms'
   ).all(...(account ? [String(account)] : []));
   for (const r of rows) {
+    if (roomOrigin(r.id)) continue;
     const have = db.prepare('SELECT card FROM room_members WHERE room = ? ORDER BY card')
       .all(r.id).map(x => x.card).join('\u0000');
     if (have === want) return getRoom(r.id);
@@ -1688,7 +1692,32 @@ function mirrorRoom(id, name, members, machine) {
     const card = String((m && m.card) || '').trim();
     if (card) ins.run(rid, card, String((m && m.agent) || ''));
   }
+  // What was changed here while that machine did not answer, and it has not heard yet, stands.
+  for (const a of memberAsks(rid)) {
+    if (a.action === 'add') ins.run(rid, a.card, a.agent);
+    else db.prepare('DELETE FROM room_members WHERE room = ? AND card = ?').run(rid, a.card);
+  }
   return getRoom(rid);
+}
+
+// Changes of a copy's members (this machine's own windows) that the machine holding the room has not heard: made here at once, told to it
+// when it answers (peer-link.js tellMembers). The last word about a window replaces the one before.
+function asksTable(db) {
+  if (asksTable.done === db) return db;
+  db.exec("CREATE TABLE IF NOT EXISTS room_member_asks (room TEXT NOT NULL, card TEXT NOT NULL, agent TEXT DEFAULT '', action TEXT NOT NULL, by TEXT DEFAULT '', at TEXT NOT NULL, PRIMARY KEY (room, card))");
+  asksTable.done = db;
+  return db;
+}
+function memberAsks(room) {
+  const db = asksTable(getDb());
+  return room ? db.prepare('SELECT * FROM room_member_asks WHERE room = ? ORDER BY at').all(String(room)) : db.prepare('SELECT * FROM room_member_asks ORDER BY at').all();
+}
+function askMember(room, card, agent, action, by) {
+  asksTable(getDb()).prepare('INSERT OR REPLACE INTO room_member_asks (room, card, agent, action, by, at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(String(room), String(card).trim(), String(agent || ''), action === 'remove' ? 'remove' : 'add', String(by || ''), new Date().toISOString());
+}
+function dropMemberAsk(a) {
+  asksTable(getDb()).prepare('DELETE FROM room_member_asks WHERE room = ? AND card = ? AND at = ?').run(a.room, a.card, a.at);
 }
 
 // The owner's stop: { since, by } while the work is stopped, null otherwise.
@@ -1941,6 +1970,9 @@ module.exports = {
   readDocsIndex,
   saveDocIndex,
   createRoom,
+  memberAsks,
+  askMember,
+  dropMemberAsk,
   getRoom,
   setRoomLead,
   setRoomTemporary,

@@ -574,9 +574,16 @@ $('#winNewRoom').onclick = async () => {
 };
 $('#winAddHere').onclick = async () => {
   const r = roomById(ROOM); if (!r) return;
-  for (const card of pickedWindows()) await post('/api/room/add', { id: r.id, card, from: ME });
+  const failed = [];
+  for (const card of pickedWindows()) {
+    const c = CARDS.find(x => x.id === card);
+    const j = await post('/api/room/add', { id: r.id, card, agent: c ? c.agent : '', from: ME }).catch(e => ({ error: e.message }));
+    if (j && j.error) failed.push(windowName(card) + ': ' + j.error);
+  }
   await loadRooms();
   renderWindows();
+  // Until 27.12.2026 a refusal was not shown: the owner pressed the button and nothing happened.
+  if (failed.length) alert(T('Not added:') + '\n' + failed.join('\n'));
 };
 
 // ── documents ───────────────────────────────────────────────────────────────

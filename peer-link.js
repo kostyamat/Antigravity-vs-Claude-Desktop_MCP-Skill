@@ -406,19 +406,40 @@ function sharedSince(bridgeDb, room, machine) {
   return r ? r.since : null;
 }
 
-// A copy's owner adds or sends out a window: asked of the machine that holds the room.
+// A copy's owner adds or sends out a window: asked of the machine that holds the room. When that machine does not answer, a window of
+// THIS machine is changed here at once ({ later: machine }, the caller does it) and the other one hears of it when it is back: a room
+// must not be closed to one's own sessions because somebody else's computer is off (27.12.2026).
 async function changeMember(bridgeDb, roomId, card, agent, action, by) {
   const origin = bridgeDb.roomOrigin(roomId);
   const peer = origin && peerByName(origin);
-  if (!peer) throw new Error(`room "${roomId}" belongs to machine "${origin}", which is not linked`);
   const me = machineName();
-  const a = parseAddress(card);
+  const a = parseAddress(card), own = !a && !/@/.test(String(card));
+  const later = () => { bridgeDb.askMember(roomId, card, agent, action, by); return { later: origin }; };
+  if (!peer && own) return later();
+  if (!peer) throw new Error(`room "${roomId}" belongs to machine "${origin}", which is not linked`);
   const there = a && a.machine === origin ? a.target : a ? card : `${card}@${me}`;
   let r;
   try { r = await request(peer, 'POST', '/api/peer/room-member', { id: bridgeDb.remoteRoom(roomId), card: there, agent: agent || '', action, by: by || '' }, 8000); }
-  catch (e) { throw new Error(`machine "${origin}" holds this room and did not answer: ${e.message}`); }
+  catch (e) {
+    if (own) return later();
+    throw new Error(`machine "${origin}" holds this room and did not answer: ${e.message}`);
+  }
   if (r.status !== 200) throw new Error(`machine "${origin}": ${r.json.error || 'answered ' + r.status}`);
   return r.json;
+}
+const ASK_EVERY_MS = 60000;
+let askedAt = 0;
+async function tellMembers(bridgeDb, now) {
+  if ((now || Date.now()) - askedAt < ASK_EVERY_MS) return;
+  askedAt = now || Date.now();
+  for (const k of bridgeDb.memberAsks()) {
+    const origin = bridgeDb.roomOrigin(k.room), peer = origin && peerByName(origin);
+    if (!peer) { if (!origin) bridgeDb.dropMemberAsk(k); continue; }      // the room is this board's own now: nobody else is to hear of it
+    let r;
+    try { r = await request(peer, 'POST', '/api/peer/room-member', { id: bridgeDb.remoteRoom(k.room), card: `${k.card}@${machineName()}`, agent: k.agent, action: k.action, by: k.by, told: true }, 5000); }
+    catch (_) { continue; }                                               // still away
+    if (r.status < 500) bridgeDb.dropMemberAsk(k);                        // done, or refused: that machine's list of members is the word
+  }
 }
 function ref(bridgeDb, localId, machine) {
   return bridgeDb.getDb().prepare('SELECT * FROM peer_refs WHERE local_id = ? AND machine = ?').get(localId, machine) || null;
@@ -489,6 +510,7 @@ async function pump(deps) {
   try {
     const { bridgeDb } = deps;
     ensureTable(bridgeDb);
+    await tellMembers(bridgeDb);
     await syncRooms(deps);
     const me = machineName();
     const since = new Date(Date.now() - RETRY_HOURS * 3600e3).toISOString();
@@ -828,7 +850,7 @@ async function handle(req, res, deps) {
       const b = await readBody(req, 20000);
       if (!deps.roomMember) return send(501, { error: 'this board does not change rooms for a neighbour' });
       if (deps.bridgeDb.roomOrigin(String(b.id || ''))) return send(409, { error: 'this room is a copy here too' });
-      try { return send(200, await deps.roomMember(b.action === 'remove' ? 'remove' : 'add', String(b.id || ''), String(b.card || ''), String(b.agent || ''), `${b.by || 'owner'}@${peer.name}`)); }
+      try { return send(200, await deps.roomMember(b.action === 'remove' ? 'remove' : 'add', String(b.id || ''), String(b.card || ''), String(b.agent || ''), `${b.by || 'owner'}@${peer.name}`, b.told === true)); }
       catch (e) { return send(400, { error: e.message }); }
     }
     if (what === 'deliver' && req.method === 'POST') {
@@ -1164,5 +1186,5 @@ module.exports = {
   isPrivate, isTailnet, parseTailnet, tailnetPeers, listenHost, myPort, knocked, linkTo, allow, refuse, setTrust, find, overview, overviewNow, localApi, myAddresses, writeConfig,
   machineName, readConfig, peers, enabled, peerByName, parseAddress, isLoopback, admits, peerAt,
   request, ask, pump, handle, deliver, roomFor, ensureTable, ref, link, unlink, knownProject,
-  refreshCards, neighbourCards, syncRooms, changeMember, machinesOf, membersFor, sharedRoom, knowBoard, keyOf, byKey
+  refreshCards, neighbourCards, syncRooms, changeMember, tellMembers, machinesOf, membersFor, sharedRoom, knowBoard, keyOf, byKey
 };

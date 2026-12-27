@@ -344,7 +344,8 @@ function inviteFromOwner(owner, room, card, known) {
 
 // The owner adds a window to a room of this board, or sends one out — from the page, or from a
 // neighbour's board whose copy of the room he changed there (peer-link.js, room-member).
-async function ownerRoomMember(action, id, card, agentHint, from) {
+// told: its own board has already told the window (it was added there while this machine was off).
+async function ownerRoomMember(action, id, card, agentHint, from, told) {
   const known = new Map(cardsLib.allCards({ allAccounts: true }).map(c => [c.id, c]));
   const by = from || ownerName();
   if (people.isPerson(card)) {
@@ -356,7 +357,7 @@ async function ownerRoomMember(action, id, card, agentHint, from) {
     const room = bridgeDb.getRoom(id);
     // A window of another machine gets the room there first, then the invitation in it.
     if (room && peerLink.parseAddress(card)) { try { await peerLink.syncRooms(peerDeps); } catch (_) {} }
-    if (room) inviteFromOwner(from, room, card, known.get(card));
+    if (room && !told) inviteFromOwner(from, room, card, known.get(card));
     return out;
   }
   // Sent out: remembered, so neither an agent's invite nor its own post brings it back, and
@@ -364,6 +365,7 @@ async function ownerRoomMember(action, id, card, agentHint, from) {
   const room = bridgeDb.getRoom(id);
   const was = room && (room.members || []).find(m => m.card === card);
   const out = bridgeDb.removeRoomMember(id, card, { by });
+  if (told) return out;
   if (room && was && people.isPerson(card)) {
     apiPost({ from: 'Board', fromSession: 'board/rooms', room: room.id, to: people.nameOf(bridgeDb, card), toSession: card, status: 'info',
       text: `The owner took you out of the room "${room.name}". What you write in it is no longer delivered here.` });
@@ -815,7 +817,7 @@ const server = http.createServer((req, res) => {
           const known = new Map(cardsLib.allCards({ allAccounts: true }).map(c => [c.id, c]));
           if (cards.some(c => people.isPerson(c) && !peerLink.parseAddress(c))) throw new Error('that machine is not linked');
           const members = cards.map(c => ({ card: c, agent: people.isPerson(c) ? 'human' : (known.get(c) || {}).agent || '' }));
-          out = bridgeDb.createRoom(d.name || 'room', members, cardsLib.currentAccount() || '');
+          out = bridgeDb.createRoom(d.name || 'room', members, cardsLib.currentAccount() || '', { fresh: true });
           if (out && out.id) {
             if (members.some(m => peerLink.parseAddress(m.card))) { try { await peerLink.syncRooms(peerDeps); } catch (_) {} }
             for (const m of members) inviteFromOwner(d.from, out, m.card, known.get(m.card));
@@ -823,7 +825,9 @@ const server = http.createServer((req, res) => {
         } else if (what === 'add' || what === 'remove') {
           // A room another machine shares with this one is that machine's to change: asked there.
           if (bridgeDb.roomOrigin(String(d.id || ''))) {
-            out = await peerLink.changeMember(bridgeDb, String(d.id), String(d.card || ''), d.agent || '', what, String(d.from || '').trim() || ownerName());
+            const card = String(d.card || ''), by = String(d.from || '').trim() || ownerName();
+            out = await peerLink.changeMember(bridgeDb, String(d.id), card, d.agent || '', what, by);
+            if (out && out.later) out = Object.assign({}, await ownerRoomMember(what, String(d.id), card, d.agent || '', by), { later: out.later });
           } else {
             out = await ownerRoomMember(what, String(d.id || ''), String(d.card || ''), d.agent || '', String(d.from || '').trim());
           }
@@ -1537,7 +1541,7 @@ setInterval(() => { try { require('./project-line').dropArchived(bridgeDb, cards
 
 // What the neighbour's door and the outgoing mail need from this board.
 const peerDeps = { bridgeDb, cardsLib, router, projectSlice: require('./project-slice'), skillReader: require('./skill-reader'),
-                   roomMember: (action, id, card, agent, by) => ownerRoomMember(action, id, card, agent, by) };
+                   roomMember: (action, id, card, agent, by, told) => ownerRoomMember(action, id, card, agent, by, told) };
 setInterval(() => { peerLink.pump(peerDeps); }, 5000).unref();
 // Files to and from the windows of a linked machine (file-transfer.js): what arrives is announced to
 // its window in a message that wakes it, and so is what was delivered, to the window that sent it.
