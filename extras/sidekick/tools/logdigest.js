@@ -123,32 +123,43 @@ async function grep(file, re, ctx, cap, pids) {
   return hits;
 }
 
-async function ask(digest, question, model, source) {
+async function ask(digest, question, model, source, opts, fetchImpl) {
   const prices = require('./prices');
   const spend = require('./spend');
   const dear = require('./dear');
+  const failed = require('./failed');
   model = prices.resolve(model || 'haiku');
   dear.gate(model, [source], false, 0.25);
+  const s = failed.settings(opts, 4000);
+  const request = failed.keyOf([question, digest], s);
+  failed.gate(request);
   spend.guard(0.25);
   const file = process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt');
   let key = ''; try { key = fs.readFileSync(file, 'utf8').trim(); } catch (_) {}
   if (!/^sk-ant-/.test(key)) throw new Error(`no API key in ${file}`);
-  const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens: 4000,
+  const res = await (fetchImpl || fetch)('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
+    body: JSON.stringify({ model, max_tokens: s.maxTokens, ...(s.thinkingOff ? { output_config: { effort: 'low' } } : {}),
       system: 'You read a digest of an Android log for a lead engineer. Answer the question from the digest only. Say what the log shows, what it does not show, and which line numbers or tags the lead should look at next. Do not guess a cause the digest does not support, and do not write code. Be brief: at most 15 lines.',
       messages: [{ role: 'user', content: `Question: ${question}\n\n${digest}` }] }) });
   const body = await res.json();
   if (!res.ok) throw new Error(`API ${res.status}: ${JSON.stringify(body).slice(0, 200)}`);
   const u = body.usage;
-  spend.record('logdigest', model, prices.cost(model, u.input_tokens, u.output_tokens, false));
+  const cost = prices.cost(model, u.input_tokens, u.output_tokens, false);
+  const answer = (body.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+  const reason = failed.reasonOf(body, answer);
+  spend.record('logdigest', model, cost, question, reason);
+  if (reason) {
+    failed.remember(request, reason, cost);
+    throw new Error(`failed (${reason}, ${u.output_tokens} out tokens, ${cost.toFixed(4)} USD spent). Do not send it again unchanged: ${failed.WAY_OUT}`);
+  }
   dear.answered(model, [source]);
-  return { text: body.content.filter(c => c.type === 'text').map(c => c.text).join(''), cost: prices.cost(model, u.input_tokens, u.output_tokens, false), model, tin: u.input_tokens, tout: u.output_tokens };
+  return { text: answer, cost, model, tin: u.input_tokens, tout: u.output_tokens };
 }
 
 async function main() {
   const a = process.argv.slice(2);
   const opt = (n, d) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : d; };
-  const valued = new Set(['--max-bytes', '--grep', '--context', '--grep-cap', '--out', '--ask', '--ask-model']);
+  const valued = new Set(['--max-bytes', '--grep', '--context', '--grep-cap', '--out', '--ask', '--ask-model', '--max-tokens']);
   const file = a.find((x, i) => !x.startsWith('--') && !valued.has(a[i - 1]));
   if (!file || !fs.existsSync(file)) { console.log('usage: node tools/logdigest.js FILE [--max-bytes 9000] [--grep REGEX] [--context 3] [--out FILE] [--ask "question"]'); return; }
   const rl = readline.createInterface({ input: fs.createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
@@ -164,7 +175,8 @@ async function main() {
   if (opt('--ask')) {
     // With a question the caller gets the answer, not the digest and the cut lines it was built from: those are the log the
     // caller must not carry in its window (--out keeps all of it in a file).
-    const r = await ask(text, opt('--ask'), opt('--ask-model'), file);
+    const r = await ask(text, opt('--ask'), opt('--ask-model'), file,
+      { maxTokens: opt('--max-tokens'), ...(a.includes('--thinking-off') ? { thinkingOff: true } : {}) });
     const answer = `## answer (${r.model}, ${r.tin} in / ${r.tout} out tokens = ${r.cost.toFixed(5)} USD)\n${r.text}`;
     if (opt('--out')) fs.writeFileSync(opt('--out'), text + '\n\n' + answer + '\n');
     console.log(text.split('\n')[0] + '\n\n' + answer);
@@ -173,5 +185,5 @@ async function main() {
   if (opt('--out')) { fs.writeFileSync(opt('--out'), text + '\n'); console.log(`written ${opt('--out')} (${text.length} bytes)`); } else console.log(text);
 }
 
-module.exports = { parse, signature, ingest, render, grep };
+module.exports = { parse, signature, ingest, render, grep, ask };
 if (require.main === module) main().catch(e => { console.error('error: ' + e.message); process.exitCode = 1; });

@@ -5,7 +5,7 @@ import { toolFile } from './paths'
 // tools/ask.js and tools/translate.js as tools of every session, so that digests, log reads, CSV captures and translations are done by a cheap
 // model on the person's API credits instead of the session's own subscription quota.
 
-export type AskArgs = { files?: string[]; question?: string; model?: string; why?: string; maxChars?: number; logcat?: boolean; focus?: string }
+export type AskArgs = { files?: string[]; question?: string; model?: string; why?: string; maxChars?: number; maxAnswer?: number; thinkingOff?: boolean; logcat?: boolean; focus?: string }
 
 // What a logcat question is about: `focus` if given, else the package names and the quoted or `ticked` words in the question.
 // The digest alone names only the loudest tags, so a question about one app got nothing of it (13.12, BitPerfect over a 12 MB boot log).
@@ -20,9 +20,10 @@ export function logFocus(question: string, focus?: string): string {
 export type TranslateArgs = { files?: string[]; to?: string; outDir?: string; model?: string; go?: boolean; overwrite?: boolean; android?: boolean; proof?: boolean; glossary?: string; collect?: string }
 
 export const ASK_DESCRIPTION =
-  'Ask a cheap model (default Haiku 5.5) a question over files, on the API credits configured for this machine, NOT your quota. Use it for every big read: logs, ' +
-  'logcat dumps, CSV captures, decompiled listings, long reports, comparing two files, and for every picture: a screenshot, a photo of a screen, an ' +
-  'attached image (do not look at a picture yourself when a question about it is enough). files: absolute paths (text, or png / jpg / webp / gif up ' +
+  'Ask a cheap model (default Haiku 5.5) a question over files, on the API credits configured for this machine, NOT your quota. For ONE short question ' +
+  'over one small file or picture (a screenshot, a photo of a screen, an attached image: do not look at a picture yourself when a question about it is enough). ' +
+  'Big reads (logs, dumps, captures, listings, long reports) go to an Antigravity (Gemini) helper first, on low effort, when the machine has one: the credits are ' +
+  'counted, and a failed answer is billed too. The same request that failed is refused for 24 hours: split the question, or change maxAnswer or thinkingOff. files: absolute paths (text, or png / jpg / webp / gif up ' +
   'to 3.7 MB); question: what you need, ' +
   'precise. logcat: true digests a logcat first (tools/logdigest.js) and asks over the digest plus the lines it is about: focus (a regex of tags, ' +
   'packages or words; a package also keeps every line of its pids), else the package names and `quoted` words of the question. model: haiku (default) or sonnet (only with why, after Haiku has answered about the file, never for a picture, 1 USD a day in all; a machine may close it and name whom to ask instead) for harder ' +
@@ -44,6 +45,13 @@ async function node($: EngineInterface, argv: string[]): Promise<{ result: strin
   return { result: out.length > 12000 ? out.slice(-12000) : out }
 }
 
+// The answer limit and how much the model thinks before it: a request that failed is sent again only with one of these, or the question, changed.
+function answerArgs(a: AskArgs): string[] {
+  const limit = Number(a.maxAnswer)
+
+  return [...(limit ? ['--max-tokens', String(Math.min(32000, Math.max(1000, Math.round(limit))))] : []), ...(a.thinkingOff ? ['--thinking-off'] : [])]
+}
+
 export async function runAsk($: EngineInterface, a: AskArgs): Promise<{ result: string } | { deny: string }> {
   const files = (a.files ?? []).map(String).filter(Boolean)
   const q = String(a.question ?? '').trim()
@@ -58,12 +66,14 @@ export async function runAsk($: EngineInterface, a: AskArgs): Promise<{ result: 
     const focus = logFocus(q, a.focus)
     if (focus) argv.push('--grep', focus, '--context', '2', '--grep-cap', '800')
     if (a.model) argv.push('--ask-model', String(a.model))
+    argv.push(...answerArgs(a))
 
     return node($, argv)
   }
   const argv = ['node', toolFile($, 'ask.js'), '--q', q]
   if (a.model) argv.push('--model', String(a.model))
   if (a.maxChars) argv.push('--max-chars', String(Math.min(800000, Math.max(5000, Number(a.maxChars) || 400000))))
+  argv.push(...answerArgs(a))
 
   return node($, [...argv, ...files])
 }

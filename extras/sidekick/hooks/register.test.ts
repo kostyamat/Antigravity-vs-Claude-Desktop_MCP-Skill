@@ -239,6 +239,11 @@ test('ask and translate run the plugin\'s own tools, wherever the plugin is inst
   expect(ran[2]?.slice(2, 4)).toEqual(['--to', 'uk'])
   expect(said(await $.tool.call({ tool: 'mcp__sidekick__ask', files: [], question: '' }))).toContain('give files')
   expect(ran.length).toBe(3)
+  // the answer limit and thinking reach both tools
+  await $.tool.call({ tool: 'mcp__sidekick__ask', files: ['X:/a.log'], question: 'q', maxAnswer: 90000, thinkingOff: true })
+  expect(ran[3]?.slice(-4)).toEqual(['--max-tokens', '32000', '--thinking-off', 'X:/a.log'])
+  await $.tool.call({ tool: 'mcp__sidekick__ask', files: ['X:/a.log'], question: 'q', logcat: true, maxAnswer: 8000 })
+  expect(ran[4]?.slice(-2)).toEqual(['--max-tokens', '8000'])
 })
 
 test('waits: the sender from the envelope, echoes skipped, one key per message, the entry, and the block with overdue first', () => {

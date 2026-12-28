@@ -18,8 +18,8 @@ import { isWait, noteBoard, noteBoardReply, noteIncoming, noteReply, waitsOn } f
 // Every tool is served at tool.run, after the permission question has been settled.
 
 const SIDE_NOTE = (ask: string, translate: string): string =>
-  `Side work: ${ask} reads big files, logs, captures and pictures (screenshots too) with a cheap model on this machine's API credits, and ${translate} translates on them. ` +
-  'Use both instead of your own quota for reading and translating; keep your own turns for the work that needs you.'
+  `Side work: ${ask} answers one short question over a small file or a picture (screenshots too) with a cheap model on this machine's API credits, and ${translate} translates on them. ` +
+  'Big reads go to an Antigravity helper first when there is one; none of it on your own quota: keep your own turns for the work that needs you.'
 
 export const register: Register = on => {
   const heldNow = new Map<string, string>() // server held back at this session's start -> what it is for
@@ -43,6 +43,8 @@ export const register: Register = on => {
           model: { type: 'string', description: 'haiku (default) or sonnet.' },
           why: { type: 'string', description: 'With a model other than haiku: one sentence on why Haiku falls short for this question. Refused without it, and until Haiku has answered about the file.' },
           maxChars: { type: 'number', description: 'Total characters sent, default 400000.' },
+          maxAnswer: { type: 'number', description: 'The answer limit in tokens, thinking included: default 12000 (logcat 4000), at most 32000.' },
+          thinkingOff: { type: 'boolean', description: 'true: the model thinks as little as it can. For an answer that failed with no text (stop_reason max_tokens).' },
           logcat: { type: 'boolean', description: 'One logcat file: digest it first, then ask over the digest and the lines it is about.' },
           focus: { type: 'string', description: 'logcat: a regex of the tags, packages or words the question is about (a package keeps its pids\' lines too). Default: the package names and `quoted` words of the question.' },
         },

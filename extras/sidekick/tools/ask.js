@@ -3,7 +3,9 @@
 // Ask a cheap model (default Haiku 5.5) a question over files, on API credits, so that a working session does not read big files on its own
 // subscription quota: digests, log reads, CSV captures, comparisons go here.
 //
-//   node tools/ask.js --q "question" [--model haiku|sonnet] [--max-chars 400000] FILE [FILE ...]
+//   node tools/ask.js --q "question" [--model haiku|sonnet] [--max-chars 400000] [--max-tokens 12000] [--thinking-off] FILE [FILE ...]
+//
+// A failed answer is billed too: it is counted with its reason, and the same request is refused for 24 hours (failed.js).
 //
 // The files are read as text (a binary file is refused), each one is cut to its share of --max-chars (head and tail kept, the cut is said),
 // and sent with the question. A picture (png, jpg, webp, gif: a screenshot, a photo of a screen, an attached image) is sent as a picture, so
@@ -17,6 +19,7 @@ const path = require('path');
 const prices = require('./prices');
 const spend = require('./spend');
 const dear = require('./dear');
+const failed = require('./failed');
 
 const SYSTEM =
   'You read files for an engineer who must not spend time reading them himself. Answer the question from the files only. ' +
@@ -48,7 +51,7 @@ function readText(file, budget) {
   return text;
 }
 
-async function ask(files, question, model, maxChars, fetchImpl) {
+async function ask(files, question, model, maxChars, fetchImpl, opts) {
   model = prices.resolve(model || 'haiku');
   const pictures = files.filter(isImage), texts = files.filter(f => !isImage(f));
   const share = Math.max(2000, Math.floor((maxChars || 400000) / Math.max(1, texts.length)));
@@ -62,6 +65,12 @@ async function ask(files, question, model, maxChars, fetchImpl) {
   const estIn = Math.ceil(body.length / 3.5) + pictures.length * IMAGE_TOKENS;
   const est = prices.cost(model, estIn, 2000, false);
   dear.gate(model, files, pictures.length > 0, est);
+  // 13.12: default 12000 (was 4000): a Sonnet log question spent all 4000 thinking (0.31 USD, no text) and Haiku cut its answer.
+  // maxTokens (or ASK_MAX_TOKENS) sets the answer limit; thinkingOff (or ASK_THINKING=off) makes the model think as little as it can:
+  // low effort, which every model here takes; no current model lets thinking be switched off.
+  const s = failed.settings(opts, 12000);
+  const request = failed.keyOf(content, s);
+  failed.gate(request);
   spend.guard(est);
   const keyFile = process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt');
   let key = '';
@@ -70,11 +79,8 @@ async function ask(files, question, model, maxChars, fetchImpl) {
   const res = await (fetchImpl || fetch)('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
-    // 13.12: default 12000 (was 4000): a Sonnet log question spent all 4000 thinking (0.31 USD, no text) and Haiku cut its answer.
-    // ASK_MAX_TOKENS raises the answer limit; ASK_THINKING=off makes the model think as little as it can (a long merge spent the whole limit
-    // thinking and returned no text): low effort, which every model here takes; no current model lets thinking be switched off.
-    body: JSON.stringify({ model, max_tokens: Number(process.env.ASK_MAX_TOKENS) || 12000, system: SYSTEM, messages: [{ role: 'user', content }],
-      ...(process.env.ASK_THINKING === 'off' ? { output_config: { effort: 'low' } } : {}) }),
+    body: JSON.stringify({ model, max_tokens: s.maxTokens, system: SYSTEM, messages: [{ role: 'user', content }],
+      ...(s.thinkingOff ? { output_config: { effort: 'low' } } : {}) }),
   });
   const out = await res.json();
   if (!res.ok) throw new Error(`API ${res.status}: ${JSON.stringify(out).slice(0, 300)}`);
@@ -82,10 +88,13 @@ async function ask(files, question, model, maxChars, fetchImpl) {
   const billedIn = (u.input_tokens || 0) + 1.25 * (u.cache_creation_input_tokens || 0) + 0.1 * (u.cache_read_input_tokens || 0);
   const prompt = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
   const cost = prices.cost(model, billedIn, u.output_tokens, false, prompt);
-  spend.record('ask', model, cost, question);
-  if (out.stop_reason === 'refusal') throw new Error(`the model declined this question (${(out.stop_details || {}).category || 'no category'}, ${cost.toFixed(4)} USD spent): ask it in other words or with another --model`);
-  const text = out.content.filter(c => c.type === 'text').map(c => c.text).join('');
-  if (!text) throw new Error(`no text in the answer (stop_reason ${out.stop_reason}, ${u.output_tokens} out tokens, ${cost.toFixed(4)} USD spent): raise ASK_MAX_TOKENS or set ASK_THINKING=off`);
+  const text = (out.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+  const reason = failed.reasonOf(out, text);
+  spend.record('ask', model, cost, question, reason);
+  if (reason) {
+    failed.remember(request, reason, cost);
+    throw new Error(`failed (${reason}, ${u.output_tokens} out tokens, ${cost.toFixed(4)} USD spent). Do not send it again unchanged: ${failed.WAY_OUT}`);
+  }
   dear.answered(model, files);
   return { text, model, cost, tin: u.input_tokens, tout: u.output_tokens };
 }
@@ -95,14 +104,15 @@ module.exports = { ask, readText, isImage, IMAGE_MAX };
 if (require.main === module) {
   (async () => {
     const a = process.argv.slice(2);
-    const valued = new Set(['--q', '--model', '--max-chars']);
+    const valued = new Set(['--q', '--model', '--max-chars', '--max-tokens']);
     const opt = (n, d) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : d; };
     const files = a.filter((x, i) => !x.startsWith('--') && !valued.has(a[i - 1]));
     const q = opt('--q');
-    if (!q || !files.length) { console.log('usage: node tools/ask.js --q "question" [--model haiku] [--max-chars 400000] FILE [FILE ...]'); process.exit(2); }
+    if (!q || !files.length) { console.log('usage: node tools/ask.js --q "question" [--model haiku] [--max-chars 400000] [--max-tokens 12000] [--thinking-off] FILE [FILE ...]'); process.exit(2); }
     for (const f of files) if (!fs.existsSync(f)) { console.error(`no such file: ${f}`); process.exit(2); }
     try {
-      const r = await ask(files, q, opt('--model'), Number(opt('--max-chars', '400000')));
+      const r = await ask(files, q, opt('--model'), Number(opt('--max-chars', '400000')), undefined,
+        { maxTokens: opt('--max-tokens'), ...(a.includes('--thinking-off') ? { thinkingOff: true } : {}) });
       console.log(r.text);
       console.log(`\n[ask.js: ${r.model}, ${r.tin} in / ${r.tout} out tokens = ${r.cost.toFixed(4)} USD on the API credits]`);
     } catch (e) { console.error(`ask.js: ${e.message}`); process.exit(1); }

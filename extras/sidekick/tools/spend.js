@@ -37,10 +37,11 @@ function read() {
   try { return fs.readFileSync(FILE, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean); } catch (_) { return []; }
 }
 
-function record(tool, model, usd, note) {
+// failed: why a billed run gave nothing (no text, a refusal), so that money spent for nothing can be counted.
+function record(tool, model, usd, note, failed) {
   if (!(usd >= 0)) return;
   fs.mkdirSync(DIR, { recursive: true });
-  fs.appendFileSync(FILE, JSON.stringify({ at: new Date().toISOString(), tool, model, usd: Number(usd.toFixed(6)), from: path.basename(process.cwd()), ...(note ? { note: String(note).slice(0, 120) } : {}) }) + '\n');
+  fs.appendFileSync(FILE, JSON.stringify({ at: new Date().toISOString(), tool, model, usd: Number(usd.toFixed(6)), from: path.basename(process.cwd()), ...(note ? { note: String(note).slice(0, 120) } : {}), ...(failed ? { failed: String(failed).slice(0, 120) } : {}) }) + '\n');
 }
 
 function status(now) {
@@ -65,7 +66,7 @@ function status(now) {
     days[d] = days[d] || {};
     days[d][r.tool] = (days[d][r.tool] || 0) + (Number(r.usd) || 0);
   }
-  return { limit: c.limit, reserve: c.reserve, start, cycle: sum(cyc), today: sum(cyc.filter(r => r.at.startsWith(today))), left: c.limit - sum(cyc), by, days, todayBy };
+  return { limit: c.limit, reserve: c.reserve, start, cycle: sum(cyc), today: sum(cyc.filter(r => r.at.startsWith(today))), left: c.limit - sum(cyc), by, days, todayBy, failed: sum(cyc.filter(r => r.failed)), failedCount: cyc.filter(r => r.failed).length };
 }
 
 // Refuse a run that would take the cycle past the limit minus the reserve (the reserve is for the leads' own high-value calls).
@@ -93,6 +94,7 @@ if (require.main === module) {
   const s = status();
   console.log(`cycle since ${s.start.slice(0, 10)}: ${s.cycle.toFixed(4)} of ${s.limit} USD counted (reserve ${s.reserve}); today ${s.today.toFixed(4)}; left ${s.left.toFixed(2)}`);
   for (const [k, v] of Object.entries(s.by).sort((x, y) => y[1] - x[1])) console.log(`  ${v.toFixed(4)}  ${k}`);
+  if (s.failedCount) console.log(`  spent on ${s.failedCount} failed answer(s) in this cycle: ${s.failed.toFixed(4)}`);
   console.log('by day and tool (last 7 days):');
   for (const [d, tools] of Object.entries(s.days).sort()) {
     const total = Object.values(tools).reduce((a, b) => a + b, 0);

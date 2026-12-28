@@ -77,6 +77,43 @@ fs.writeFileSync(photo, Buffer.from([0xff, 0xd8, 0xff, 0, 9]));
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ dearPerDay: 0, dearInstead: 'Ask the helper.' }));
     await assert.rejects(ask([code], 'q', 'sonnet', 400000, api), /is closed on this machine\. Ask the helper\./);
     await ask([code], 'q', 'haiku', 400000, api);
+
+    // A failed answer is billed: counted with its reason, and the same request is not sent again for 24 hours.
+    let calls = 0;
+    const fails = body => async () => { calls++; return { ok: true, status: 200, json: async () => ({ usage: { input_tokens: 2000, output_tokens: 12000 }, ...body }) }; };
+    const empty = fails({ stop_reason: 'max_tokens', content: [{ type: 'thinking', thinking: '' }] });
+    const failedAsks = require('./failed');
+    const before = spend.status(Date.now());
+    await assert.rejects(ask([log], 'a long one', 'haiku', 400000, empty), /no text, stop_reason max_tokens.*Do not send it again unchanged/);
+    const after = spend.status(Date.now());
+    assert.strictEqual(after.failedCount - before.failedCount, 1);
+    assert.ok(after.failed > before.failed && after.cycle > before.cycle);
+    const row = JSON.parse(fs.readFileSync(spend.FILE, 'utf8').trim().split('\n').pop());
+    assert.deepStrictEqual([row.tool, row.note, row.failed], ['ask', 'a long one', 'no text, stop_reason max_tokens']);
+    await assert.rejects(ask([log], 'a long one', 'haiku', 400000, empty), /not sent: this very request failed.*split the question.*Helium/);
+    assert.strictEqual(calls, 1, 'refused before it is sent');
+    assert.strictEqual(spend.status(Date.now()).failedCount, after.failedCount, 'nothing more is billed');
+    // changed: another question, limit or thinking goes through, and is sent as asked
+    const m = sent.length;
+    await ask([log], 'a shorter one', 'haiku', 400000, api);
+    await ask([log], 'a long one', 'haiku', 400000, api, { maxTokens: 20000 });
+    await ask([log], 'a long one', 'haiku', 400000, api, { thinkingOff: true });
+    assert.deepStrictEqual(sent.slice(m).map(x => [x.body.max_tokens, x.body.output_config]), [[12000, undefined], [20000, undefined], [12000, { effort: 'low' }]]);
+    await assert.rejects(ask([log], 'forbidden', 'haiku', 400000, fails({ stop_reason: 'refusal', stop_details: { category: 'cyber' }, content: [] })), /refusal: cyber/);
+    await assert.rejects(ask([log], 'forbidden', 'haiku', 400000, api), /not sent/);
+    // a day later it may be tried again
+    const old = JSON.parse(fs.readFileSync(failedAsks.FILE, 'utf8'));
+    for (const r of Object.values(old)) r.at -= 25 * 36e5;
+    fs.writeFileSync(failedAsks.FILE, JSON.stringify(old));
+    await ask([log], 'a long one', 'haiku', 400000, api);
+    // the logcat question goes the same way
+    const digest = require('./logdigest').ask;
+    calls = 0;
+    await assert.rejects(digest('the digest', 'why?', 'haiku', log, {}, empty), /no text, stop_reason max_tokens/);
+    await assert.rejects(digest('the digest', 'why?', 'haiku', log, {}, empty), /not sent/);
+    assert.strictEqual(calls, 1);
+    assert.strictEqual((await digest('the digest', 'why?', 'haiku', log, { maxTokens: 8000 }, api)).text, 'the answer');
+    assert.strictEqual(sent[sent.length - 1].body.max_tokens, 8000);
     console.log('ok ask');
   } finally {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
