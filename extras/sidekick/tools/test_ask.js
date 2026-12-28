@@ -106,6 +106,13 @@ fs.writeFileSync(photo, Buffer.from([0xff, 0xd8, 0xff, 0, 9]));
     for (const r of Object.values(old)) r.at -= 25 * 36e5;
     fs.writeFileSync(failedAsks.FILE, JSON.stringify(old));
     await ask([log], 'a long one', 'haiku', 400000, api);
+    // a script pays under its own name, and the day's limit knows it by that name
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ perDay: 0.01 }));
+    await assert.rejects(ask([log], 'news?', 'haiku', 400000, api, { tool: 'german-watch' }), /daily limit/);
+    await assert.rejects(ask([log], 'news?', 'haiku', 400000, api), /daily limit/);
+    await ask([log], 'does it hold?', 'haiku', 400000, api, { tool: 'canon-check' });
+    assert.strictEqual(JSON.parse(fs.readFileSync(spend.FILE, 'utf8').trim().split('\n').pop()).tool, 'canon-check');
+    fs.writeFileSync(path.join(dir, 'config.json'), '{}');
     // the logcat question goes the same way
     const digest = require('./logdigest').ask;
     calls = 0;

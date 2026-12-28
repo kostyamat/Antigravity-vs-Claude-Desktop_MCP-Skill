@@ -10,6 +10,7 @@ const { EventEmitter } = require('events');
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-sup-haiku-'));
 process.env.ANTHROPIC_KEY_FILE = path.join(home, 'key.txt');
+process.env.API_SPEND_DIR = path.join(home, 'spend');      // never the person's own count
 const stub = (file, exports) => { require.cache[require.resolve(file)] = { id: file, filename: file, loaded: true, exports }; };
 const told = [];
 stub('./antigravity-api', { create: async () => 'conv-1', send: (id, text) => { told.push({ id, text }); }, sendAs: async (id, text) => { told.push({ id, text }); }, locate: () => ({}) });
@@ -22,7 +23,9 @@ const { createSupervisor } = require('./supervisor');
 
 // A fake `claude`: remembers how it was started and what it was told, answers what the test set.
 const runs = [];
-let reply = { code: 0, out: 'Done: 3 rooms.' };
+// What Claude Code prints with --output-format json.
+const said = (result, usd) => JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result, total_cost_usd: usd || 0 });
+let reply = { code: 0, out: said('Done: 3 rooms.', 0.0123) };
 function fakeSpawn(cmd, args, opts) {
   const child = new EventEmitter();
   child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
@@ -65,7 +68,7 @@ const ok = name => { n++; console.log('ok ' + name); };
     assert.deepStrictEqual(r, { text: 'Done: 3 rooms.', paidBy: 'credits' });
     const run = runs[0];
     assert.strictEqual(run.cmd, 'claude');
-    assert.deepStrictEqual(run.args.slice(0, 7), ['-p', '--model', 'claude-haiku-5-5', '--max-turns', '60', '--output-format', 'text']);
+    assert.deepStrictEqual(run.args.slice(0, 7), ['-p', '--model', 'claude-haiku-5-5', '--max-turns', '60', '--output-format', 'json']);
     assert.ok(run.args.includes('--strict-mcp-config') && run.args.includes('--mcp-config') && run.args.includes('--settings'));
     assert.deepStrictEqual([run.env.AGENT_BRIDGE_COURIER, run.env.ANTHROPIC_API_KEY], ['1', 'sk-ant-test-0000']);
     assert.strictEqual(run.cwd, path.join(home, 'run', 'supervisor-haiku'));
@@ -79,11 +82,20 @@ const ok = name => { n++; console.log('ok ' + name); };
     assert.match(run.told, /sender: "Supervisor", sessionId: "supervisor\/board"/);
     assert.match(run.told, /Do NOT post your answer to the owner yourself/);
     assert.match(run.told, /Your room: supervisor\.\n[\s\S]*#5 Supervisor: a line of the board\n[\s\S]*The owner's order now \(#7\):\nSort the Square$/);
+    // paid from the credits: counted under its own name, with what Claude Code says it cost; a full day refuses the next one unstarted
+    const spend = require('./extras/sidekick/tools/spend');
+    const rows = () => fs.readFileSync(spend.FILE, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    assert.deepStrictEqual(rows().map(x => [x.tool, x.usd, x.note]), [['supervisor-haiku', 0.0123, 'order #7']]);
+    fs.writeFileSync(path.join(process.env.API_SPEND_DIR, 'config.json'), JSON.stringify({ perDay: 0.02 }));
+    await assert.rejects(haiku.run({ home, rulesFile: 'r', room: 'supervisor', order: { id: 10, text: 'x' } }, { spawn: fakeSpawn }), /daily limit/);
+    fs.unlinkSync(path.join(process.env.API_SPEND_DIR, 'config.json'));
+    assert.strictEqual(runs.length, 1);
     // without a key the run is on the Claude subscription, and a key of the environment is not passed on by accident
     fs.unlinkSync(process.env.ANTHROPIC_KEY_FILE);
     process.env.ANTHROPIC_API_KEY = 'sk-ant-of-the-shell';
     assert.strictEqual((await haiku.run({ home, rulesFile: 'r', room: 'supervisor', order: { id: 8, text: 'x' } }, { spawn: fakeSpawn })).paidBy, 'quota');
     assert.strictEqual(runs[1].env.ANTHROPIC_API_KEY, undefined);
+    assert.strictEqual(rows().length, 1, 'the subscription is not the credits');
     delete process.env.ANTHROPIC_API_KEY;
     reply = { code: 1, out: '', err: 'Credit balance is too low' };
     await assert.rejects(haiku.run({ home, rulesFile: 'r', room: 'supervisor', order: { id: 9, text: 'x' } }, { spawn: fakeSpawn }), /ended with 1: Credit balance is too low/);
@@ -116,7 +128,7 @@ const ok = name => { n++; console.log('ok ' + name); };
     setConfig({ enabled: true, who: 'haiku' });
     const sv = fresh(board());
     runs.length = 0; posted.length = 0;
-    reply = { code: 0, out: '  Room X: 4 messages, nothing open.\n' };
+    reply = { code: 0, out: said('  Room X: 4 messages, nothing open.\n') };
     assert.strictEqual(sv.order(messages[1]), true);
     assert.strictEqual(sv.order(messages[1]), true, 'seen from the second caller too: still taken, not run twice');
     assert.strictEqual(sv.order(owner(8, '   ')), true);
@@ -140,7 +152,7 @@ const ok = name => { n++; console.log('ok ' + name); };
     assert.strictEqual(ow.receipts([asked, answered])[7].first.from, 'Supervisor (Haiku)');
     assert.strictEqual(ow.receipts([asked, Object.assign({}, answered, { topic: 'supervisor' })])[7].first, null);
     assert.match(runs[0].told, /The owner's order is an order\. Carry it out as he said it; do not ask him to confirm/);
-    reply = { code: 0, out: '' };
+    reply = { code: 0, out: said('') };
     sv.order(owner(10, 'resume')); await sv.ordersDone();
     assert.strictEqual(posted.length, 1, 'an empty answer posts nothing');
     reply = { code: 3, out: '', err: 'not signed in' };

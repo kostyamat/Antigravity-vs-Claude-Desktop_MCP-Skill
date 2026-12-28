@@ -20,7 +20,8 @@ const FILE = path.join(DIR, 'spend.jsonl');
 const CONFIG = path.join(DIR, 'config.json');
 const DEFAULTS = { limit: 200, reserve: 10, cycleDay: 1, perDay: 0 };
 // By the name a run is recorded under. An app's translation is here because it starts only with its lead's approval (translate-android.js).
-const DAY_EXEMPT = new Set(['canon-sweep', 'secretary', 'foreman', 'waits', 'guard', 'translate-android']);
+const DAY_EXEMPT = new Set(['canon-sweep', 'secretary', 'foreman', 'waits', 'guard', 'translate-android',
+  'canon-check', 'daily-truth', 'day-memory', 'team-memory']);
 
 // The day of a moment by the local clock, YYYY-MM-DD.
 const dayOf = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };

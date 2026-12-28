@@ -9,6 +9,7 @@ const path = require('path');
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-describe-'));
 process.env.ANTHROPIC_KEY_FILE = path.join(home, 'key.txt');
+process.env.API_SPEND_DIR = path.join(home, 'spend');      // never the person's own count
 const stub = (file, exports) => { require.cache[require.resolve(file)] = { id: file, filename: file, loaded: true, exports }; };
 const conversations = [];
 stub('./antigravity-api', { create: async o => { conversations.push(o); return 'conv-1'; }, send: () => {}, locate: () => ({}) });
@@ -21,7 +22,7 @@ const realFetch = global.fetch;
 global.fetch = async (url, o) => {
   calls.push({ url, key: o.headers['x-api-key'], body: JSON.parse(o.body) });
   if (answer === null) return { ok: false, status: 529, json: async () => ({ error: { message: 'overloaded' } }) };
-  return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: answer }] }) };
+  return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: answer }], usage: { input_tokens: 1600, output_tokens: 300 } }) };
 };
 
 const img = require('./image-describe');
@@ -71,6 +72,15 @@ const ok = name => { n++; console.log('ok ' + name); };
     // The description replaces the placeholder only, says who wrote it and why, and the picture went as a picture.
     const r = await img.describe(a.source, a.md, { reason: 'the supervisor is off' });
     assert.deepStrictEqual(r, { written: true, chars: answer.length });
+    // counted under its own name; on a full day nothing is sent and the picture keeps waiting
+    const spend = require('./extras/sidekick/tools/spend');
+    const row = JSON.parse(fs.readFileSync(spend.FILE, 'utf8').trim());
+    assert.ok(row.tool === 'image-describe' && row.usd > 0 && row.note === path.basename(a.source));
+    fs.writeFileSync(path.join(process.env.API_SPEND_DIR, 'config.json'), JSON.stringify({ perDay: 0.0001 }));
+    const full = picture(), sent = calls.length;
+    await assert.rejects(img.describe(full.source, full.md), /daily limit/);
+    assert.ok(calls.length === sent && img.waiting(full.md));
+    fs.unlinkSync(path.join(process.env.API_SPEND_DIR, 'config.json'));
     const text = fs.readFileSync(a.md, 'utf8');
     assert.strictEqual(text, `# shot\n\n> Converted by the board.\n\n## Description\n\n${answer}\n\n_Described by Claude Haiku on API credits (the supervisor is off)._\n`);
     const c = calls[0].body.messages[0].content;

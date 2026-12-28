@@ -22,6 +22,7 @@ const { spawn } = require('child_process');
 
 const MODEL = 'claude-haiku-5-5';
 const TIMEOUT_MS = 6 * 60000;
+const EST_USD = 0.02;      // one order: 20 of them cost 0.002 to 0.014 USD each (December 2026)
 const ALLOW = ['mcp__agent-bridge', 'Read', 'Glob', 'Grep',
   'Bash(git status:*)', 'Bash(git log:*)', 'Bash(git diff:*)', 'Bash(git show:*)',
   'Bash(curl -s -X POST http://127.0.0.1:8787/api/supervisor:*)'];
@@ -95,10 +96,13 @@ function prompt({ rulesFile, room, order, history }) {
 function run({ home, rulesFile, room, order, history }, deps) {
   const files = prepare(home);
   const key = apiKey();
+  // The one count of the API credits, and its limits. Loaded here: whoever only asks takes() pays nothing.
+  const spend = key && require('./extras/sidekick/tools/spend');
+  if (key) { try { spend.guard(EST_USD, { tool: 'supervisor-haiku', model: MODEL }); } catch (e) { return Promise.reject(e); } }
   const env = Object.assign({}, process.env, { AGENT_BRIDGE_COURIER: '1' });
   if (key) env.ANTHROPIC_API_KEY = key; else delete env.ANTHROPIC_API_KEY;
   const q = s => '"' + s + '"';
-  const args = ['-p', '--model', MODEL, '--max-turns', '60', '--output-format', 'text',
+  const args = ['-p', '--model', MODEL, '--max-turns', '60', '--output-format', 'json',
     // Nothing of a working session that this run has no use for: no skills, no slash commands, four built-in tools.
     '--disable-slash-commands', '--tools', q('Read,Glob,Grep,Bash'),
     '--mcp-config', q(files.mcp), '--strict-mcp-config', '--settings', q(files.settings)];
@@ -113,8 +117,11 @@ function run({ home, rulesFile, room, order, history }, deps) {
     child.on('error', e => { clearTimeout(timer); reject(new Error('Claude Code could not be started: ' + e.message)); });
     child.on('close', code => {
       clearTimeout(timer);
-      if (code !== 0) return reject(new Error('Claude Code ended with ' + code + ': ' + cut(err || out, 300)));
-      resolve({ text: out.trim(), paidBy: key ? 'credits' : 'quota' });
+      let r = null;      // Claude Code's own account of the run: the answer in `result`, the money in `total_cost_usd`
+      try { r = JSON.parse(out); } catch (_) {}
+      if (key && r) spend.record('supervisor-haiku', MODEL, Number(r.total_cost_usd) || 0, 'order #' + order.id, code !== 0 || r.is_error ? String(r.subtype || 'failed') : '');
+      if (code !== 0 || !r || r.is_error) return reject(new Error('Claude Code ended with ' + code + ': ' + cut(err || (r && r.result) || out, 300)));
+      resolve({ text: String(r.result || '').trim(), paidBy: key ? 'credits' : 'quota' });
     });
     child.stdin.end(prompt({ rulesFile, room, order, history }));
   });

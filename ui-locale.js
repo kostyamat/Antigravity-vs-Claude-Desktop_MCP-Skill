@@ -106,6 +106,9 @@ function keyFile() { return process.env.ANTHROPIC_KEY_FILE || path.join(os.homed
 function apiKey() { try { const k = fs.readFileSync(keyFile(), 'utf8').trim(); return /^sk-ant-/.test(k) ? k : ''; } catch (_) { return ''; } }
 
 async function askApi(text, key) {
+  // The one count of the API credits, and its limits. Loaded here: the words of the page need neither.
+  const prices = require('./extras/sidekick/tools/prices'), spend = require('./extras/sidekick/tools/spend');
+  spend.guard(prices.cost(MODEL, Math.ceil(text.length / 3.5), 4000, false), { tool: 'ui-locale', model: MODEL });
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
@@ -113,7 +116,10 @@ async function askApi(text, key) {
   });
   const j = await res.json();
   if (!res.ok) throw new Error('the Claude API answered ' + res.status + ': ' + String((j.error && j.error.message) || '').slice(0, 200));
-  return (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+  const answer = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+  const u = j.usage || {};
+  spend.record('ui-locale', MODEL, prices.cost(MODEL, u.input_tokens || 0, u.output_tokens || 0, false), '', answer ? '' : 'no text, stop_reason ' + j.stop_reason);
+  return answer;
 }
 
 // Why Claude Code failed, in words the owner can act on. Claude Code prints its own errors on stdout, so stderr is often
@@ -187,7 +193,7 @@ function state(lang) {
     how: apiKey() ? 'api' : 'claude' };
 }
 
-module.exports = { NAMES, LANGS, valid, load, script, status, state, translate, prompt, accept, fileOf, cliFailure };
+module.exports = { NAMES, LANGS, valid, load, script, status, state, translate, prompt, accept, fileOf, cliFailure, askApi };
 
 if (require.main === module) {
   const a = process.argv.slice(2);

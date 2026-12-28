@@ -14,6 +14,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const prices = require('./extras/sidekick/tools/prices');
+const spend = require('./extras/sidekick/tools/spend');   // the one count of the API credits, and its limits
 
 const MODEL = 'claude-haiku-5-5';
 const MARK = /_Not described yet\.[^\n]*_/;
@@ -51,6 +53,7 @@ async function describe(source, md, deps) {
   const why = cannot(source);
   if (why) return { written: false, why };
   if (!waiting(md)) return { written: false, why: 'already described' };
+  spend.guard(prices.cost(MODEL, 2000, 1500, false), { tool: 'image-describe', model: MODEL });
   const res = await ((deps && deps.fetch) || fetch)('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': apiKey(), 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
@@ -62,6 +65,8 @@ async function describe(source, md, deps) {
   try { j = await res.json(); } catch (_) {}
   if (!res.ok) throw new Error('the Claude API answered ' + res.status + ': ' + String((j.error && j.error.message) || '').slice(0, 200));
   const text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('').trim();
+  const u = j.usage || {};
+  spend.record('image-describe', MODEL, prices.cost(MODEL, u.input_tokens || 0, u.output_tokens || 0, false), path.basename(source), text ? '' : 'no text, stop_reason ' + j.stop_reason);
   if (!text) throw new Error('the Claude API answered with no text');
   let body;
   try { body = fs.readFileSync(md, 'utf8'); } catch (_) { return { written: false, why: 'the text file is gone' }; }

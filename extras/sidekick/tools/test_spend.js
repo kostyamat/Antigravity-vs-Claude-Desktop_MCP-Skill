@@ -41,7 +41,8 @@ assert.ok(Math.abs(spend.status(noon.getTime()).today - 1.5) < 1e-9, 'yesterday 
 assert.doesNotThrow(() => spend.guard(0.4, { tool: 'ask' }, noon.getTime()), 'under');
 assert.throws(() => spend.guard(0.6, { tool: 'ask' }, noon.getTime()), /daily limit: 1\.50 of 2 USD.*Antigravity helper \(Gemini Helium, low effort\).*tomorrow/, 'over');
 assert.throws(() => spend.guard(0.6, undefined, noon.getTime()), /daily limit/, 'a run that names no tool is not exempt');
-for (const tool of ['canon-sweep', 'secretary', 'foreman', 'waits', 'guard', 'translate-android']) assert.doesNotThrow(() => spend.guard(5, { tool }, noon.getTime()), tool);
+for (const tool of ['canon-sweep', 'secretary', 'foreman', 'waits', 'guard', 'translate-android', 'canon-check', 'daily-truth', 'day-memory', 'team-memory']) assert.doesNotThrow(() => spend.guard(5, { tool }, noon.getTime()), tool);
+assert.throws(() => spend.guard(0.6, { tool: 'german-watch' }, noon.getTime()), /daily limit/, 'a watch of other people\'s work waits until tomorrow');
 assert.throws(() => spend.guard(295, { tool: 'secretary' }, noon.getTime()), /monthly budget/, 'the cycle holds for everybody');
 assert.throws(() => spend.guard(0.2, { tool: 'ask' }, new Date(2026, 11, 19, 23, 59, 59, 900).getTime()), /daily limit/, 'a second before midnight the old day still counts');
 assert.doesNotThrow(() => spend.guard(0.9, { tool: 'ask' }, new Date(2026, 11, 21, 0, 0, 1).getTime()), 'after midnight the day is new');

@@ -88,6 +88,22 @@ const ok = name => { n++; console.log('ok ' + name); };
     await assert.rejects(ui.translate('xx', { ask }), /other than English/);
     ok('a translation is written batch by batch, an update asks only for the new texts, English and unknown codes are refused');
 
+    // Through the API: counted under its own name; on a full day nothing is sent.
+    process.env.API_SPEND_DIR = path.join(dir, 'spend');
+    const { askApi } = require(path.join(__dirname, 'ui-locale.js')), spend = require(path.join(__dirname, 'extras/sidekick/tools/spend.js'));
+    const realFetch = global.fetch;
+    let calls = 0;
+    global.fetch = async () => { calls++; return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: '{}' }], usage: { input_tokens: 3000, output_tokens: 2000 } }) }; };
+    try {
+      assert.strictEqual(await askApi('some texts', 'sk-ant-test-0000'), '{}');
+      const row = JSON.parse(fs.readFileSync(spend.FILE, 'utf8').trim());
+      assert.ok(row.tool === 'ui-locale' && row.usd > 0);
+      fs.writeFileSync(path.join(process.env.API_SPEND_DIR, 'config.json'), JSON.stringify({ perDay: 0.0001 }));
+      await assert.rejects(askApi('some texts', 'sk-ant-test-0000'), /daily limit/);
+      assert.strictEqual(calls, 1);
+    } finally { global.fetch = realFetch; }
+    ok('the page translation is counted with the other credits and stops at the limit of the day');
+
     // The page's translator: whole texts and the three attributes; never a message, a quote, an option or a field.
     const made = [];
     const node = (text, parentSkip) => ({ nodeType: 3, nodeValue: text, parentElement: { closest: () => (parentSkip ? {} : null) } });
@@ -119,5 +135,5 @@ const ok = name => { n++; console.log('ok ' + name); };
   } finally {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
   }
-  console.log(n + '/4 passed');
+  console.log(n + '/5 passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

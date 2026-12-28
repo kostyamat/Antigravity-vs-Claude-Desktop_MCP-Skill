@@ -51,7 +51,9 @@ function readText(file, budget) {
   return text;
 }
 
+// opts: { maxTokens, thinkingOff, tool }; tool: the name a script of its own pays under in the spend file (default: ask).
 async function ask(files, question, model, maxChars, fetchImpl, opts) {
+  const tool = (opts && opts.tool) || 'ask';
   model = prices.resolve(model || 'haiku');
   const pictures = files.filter(isImage), texts = files.filter(f => !isImage(f));
   const share = Math.max(2000, Math.floor((maxChars || 400000) / Math.max(1, texts.length)));
@@ -71,7 +73,7 @@ async function ask(files, question, model, maxChars, fetchImpl, opts) {
   const s = failed.settings(opts, 12000);
   const request = failed.keyOf(content, s);
   failed.gate(request);
-  spend.guard(est, { tool: 'ask', model });
+  spend.guard(est, { tool, model });
   const keyFile = process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt');
   let key = '';
   try { key = fs.readFileSync(keyFile, 'utf8').trim(); } catch (_) {}
@@ -90,7 +92,7 @@ async function ask(files, question, model, maxChars, fetchImpl, opts) {
   const cost = prices.cost(model, billedIn, u.output_tokens, false, prompt);
   const text = (out.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
   const reason = failed.reasonOf(out, text);
-  spend.record('ask', model, cost, question, reason);
+  spend.record(tool, model, cost, question, reason);
   if (reason) {
     failed.remember(request, reason, cost);
     throw new Error(`failed (${reason}, ${u.output_tokens} out tokens, ${cost.toFixed(4)} USD spent). Do not send it again unchanged: ${failed.WAY_OUT}`);
