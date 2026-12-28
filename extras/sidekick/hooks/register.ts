@@ -18,8 +18,8 @@ import { isWait, noteBoard, noteBoardReply, noteIncoming, noteReply, waitsOn } f
 // Every tool is served at tool.run, after the permission question has been settled.
 
 const SIDE_NOTE = (ask: string, translate: string): string =>
-  `Side work: ${ask} answers one short question over a small file or a picture (screenshots too) with a cheap model on this machine's API credits, and ${translate} translates on them. ` +
-  'Big reads go to an Antigravity helper first when there is one; none of it on your own quota: keep your own turns for the work that needs you.'
+  `Side work: ${ask} reads big files, logs, captures and pictures (screenshots too) with a cheap model on this machine's API credits, and ${translate} translates on them. ` +
+  'Use both instead of your own quota for reading and translating; keep your own turns for the work that needs you.'
 
 export const register: Register = on => {
   const heldNow = new Map<string, string>() // server held back at this session's start -> what it is for

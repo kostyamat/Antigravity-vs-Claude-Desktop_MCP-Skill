@@ -20,10 +20,11 @@ export function logFocus(question: string, focus?: string): string {
 export type TranslateArgs = { files?: string[]; to?: string; outDir?: string; model?: string; go?: boolean; overwrite?: boolean; android?: boolean; proof?: boolean; glossary?: string; collect?: string }
 
 export const ASK_DESCRIPTION =
-  'Ask a cheap model (default Haiku 5.5) a question over files, on the API credits configured for this machine, NOT your quota. For ONE short question ' +
-  'over one small file or picture (a screenshot, a photo of a screen, an attached image: do not look at a picture yourself when a question about it is enough). ' +
-  'Big reads (logs, dumps, captures, listings, long reports) go to an Antigravity (Gemini) helper first, on low effort, when the machine has one: the credits are ' +
-  'counted, and a failed answer is billed too. The same request that failed is refused for 24 hours: split the question, or change maxAnswer or thinkingOff. files: absolute paths (text, or png / jpg / webp / gif up ' +
+  'Ask a cheap model (default Haiku 5.5) a question over files, on the API credits configured for this machine, NOT your quota. Use it for every big read: logs, ' +
+  'logcat dumps, CSV captures, decompiled listings, long reports, comparing two files, and for every picture: a screenshot, a photo of a screen, an ' +
+  'attached image (do not look at a picture yourself when a question about it is enough). One question a call; what Haiku cannot do (a very long answer, a hard ' +
+  'judgement) goes to your Antigravity helper. A failed answer is billed too, and the same request is then refused for 24 hours: split the question, or change ' +
+  'maxAnswer or thinkingOff. files: absolute paths (text, or png / jpg / webp / gif up ' +
   'to 3.7 MB); question: what you need, ' +
   'precise. logcat: true digests a logcat first (tools/logdigest.js) and asks over the digest plus the lines it is about: focus (a regex of tags, ' +
   'packages or words; a package also keeps every line of its pids), else the package names and `quoted` words of the question. model: haiku (default) or sonnet (only with why, after Haiku has answered about the file, never for a picture, 1 USD a day in all; a machine may close it and name whom to ask instead) for harder ' +
