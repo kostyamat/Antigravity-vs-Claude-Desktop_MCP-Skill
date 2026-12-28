@@ -8,6 +8,20 @@ never overwritten.
 
 ---
 
+## v3.1.8 — 2026-12-28
+
+**The notes beside your prompts no longer repeat themselves** (sidekick 0.1.13). The list of open work is given to a session whole once, and again after a compaction; after that only what is new, changed or closed. On one day's real prompts this took the added text from about 2800 characters a prompt to about 370. A ledger search answers briefly, and any entry can still be opened whole by its number.
+
+**A failed paid question is not sent again unchanged.** An answer that comes back empty or refused is billed like a good one. `ask` now remembers it for 24 hours and refuses the same request before it is sent, saying what to change. The answer limit and how much the model thinks can be set in the call (`maxAnswer`, `thinkingOff`). The spend report shows how much went on failed answers.
+
+**A limit for one day on your API credits.** `node extras/sidekick/tools/spend.js --per-day 2` refuses further questions once the day is full. The compaction guard and an app translation you approved still run, and count towards the day. Without this setting nothing changes. `dearPerDay` 0 in the same settings now closes every model but Haiku for all the tools, not only for `ask`.
+
+**The board's own calls are in the same count.** The supervisor on Haiku, the description of pictures and the translation of the page used to be paid outside it. They now obey the same limits.
+
+**For those who keep verified knowledge in one place:** the findings that wait are shown at the start of only the one session that writes it, named in `canonReview.window` of `bridge_config.json`. If you use `canonReview`, add that line, or nobody is shown them. `sliceUnlimited` in the same file lists sessions whose slice is not cut after a compaction.
+
+After the update restart Claude Desktop, so that open sessions take the new sidekick.
+
 ## v3.1.7 — 2026-12-27
 
 **"New room" always makes a new room of your own.** Before, if a linked computer had shared a room with you in which exactly the same sessions sat, the board opened that room instead of making a new one. Now the button never returns an existing room, and agents who ask for a room are never given the copy of another computer's room.
