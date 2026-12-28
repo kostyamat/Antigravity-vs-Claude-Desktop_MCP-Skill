@@ -530,18 +530,20 @@ def accept_helper_skills():
     return 0
 
 
-def canon_review():
-    """Findings waiting for the lead's review, where the owner keeps one verified canon.
+def canon_review(window):
+    """Findings waiting for the canon's one writer, where the owner keeps one verified canon.
 
-    bridge_config.json -> "canonReview": {"inbox": "<folder>", "repos": ["<repo>", ...]}. A helper may
-    not commit into those repositories: it leaves a finding in the inbox, or an edit uncommitted. Both
-    are shown to every Claude session at its start, so that the work the helper did is checked and
-    committed instead of being walked past. Nothing configured, nothing waiting - no line.
+    bridge_config.json -> "canonReview": {"window": "local_...", "inbox": "<folder>", "repos": ["<repo>", ...]}.
+    Only the session in "window" writes the canon; everybody else leaves a finding in the inbox. So only
+    that window is shown what waits, at its start. Any other window, nothing configured, nothing
+    waiting - no line.
     """
     try:
         with open(os.path.join(_bridge_home(), "bridge_config.json"), encoding="utf-8") as f:
             cfg = (json.load(f) or {}).get("canonReview") or {}
     except Exception:
+        return []
+    if not window or window != cfg.get("window"):
         return []
     waiting = []
     inbox = cfg.get("inbox") or ""
@@ -569,12 +571,12 @@ def canon_review():
                    if l.strip() and not l[3:].strip().strip('"').replace("\\", "/").startswith(os.path.basename(inbox.rstrip("/\\")) + "/")]
         if changed:
             waiting.append("%d uncommitted change(s) in %s: %s" % (len(changed), repo, ", ".join(changed[:5]) + (" ..." if len(changed) > 5 else "")))
-    if not waiting or ME != "Claude":
+    if not waiting:
         return []
-    return ["Canon review is waiting - the owner's rule: what the helper found is verified and committed by Claude, never walked past:"] + \
+    return ["Canon review is waiting - this window is the canon's one writer:"] + \
            ["  " + w for w in waiting] + \
-           ["  Before platform work in this session: check each against its evidence, write what holds into the canon in your own words, "
-            "commit, delete the inbox file; answer what does not hold in the helper's room."]
+           ["  Check each against its evidence and settle it: enter it or refuse with a reason, "
+            "then move the file to inbox/_done/<year-month>/ (never delete it)."]
 
 
 def main():
@@ -779,7 +781,7 @@ def main():
     if hint:
         lines.append(hint)
 
-    lines += canon_review()
+    lines += canon_review(window and window.get("window"))
 
     text = "\n".join(lines)
 

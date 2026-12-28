@@ -18,6 +18,16 @@ import sys
 MAX_SLICE = 6000  # the standard caps a slice at 4 KB; this is only the safety net
 
 
+def slice_unlimited():
+    """bridge_config.json -> "sliceUnlimited": ["local_...", ...]: windows whose slice has no fixed size."""
+    try:
+        home = os.path.dirname(os.path.abspath(__file__))
+        with io.open(os.path.join(home, "bridge_config.json"), encoding="utf-8") as f:
+            return os.environ.get("CLAUDE_CODE_HOST_SESSION_ID", "").strip() in (json.load(f).get("sliceUnlimited") or [])
+    except Exception:
+        return False
+
+
 def find_root(start):
     path = os.path.abspath(start)
     while True:
@@ -34,7 +44,7 @@ def read_slice(root):
         text = io.open(os.path.join(root, ".agents", "HANDOFF.md"), encoding="utf-8").read().strip()
     except OSError:
         return None
-    if len(text) <= MAX_SLICE:
+    if len(text) <= MAX_SLICE or slice_unlimited():
         return text
     return text[:MAX_SLICE] + "\n… (the slice is longer than the standard allows — cut it to 4 KB)"
 
