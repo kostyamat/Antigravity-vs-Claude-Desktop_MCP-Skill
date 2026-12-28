@@ -28,4 +28,27 @@ assert.doesNotThrow(() => spend.guard(5));
 assert.throws(() => spend.guard(190), /monthly budget/, 'the reserve is kept');
 fs.writeFileSync(path.join(process.env.API_SPEND_DIR, 'config.json'), JSON.stringify({ limit: 300 }));
 assert.doesNotThrow(() => spend.guard(190), 'the limit is the owner\'s to change');
+
+// The day: perDay by the local clock, what runs past it, and whose day a row belongs to.
+const conf = c => fs.writeFileSync(path.join(process.env.API_SPEND_DIR, 'config.json'), JSON.stringify(c));
+const row = (d, usd, tool = 'ask') => JSON.stringify({ at: d.toISOString(), tool, model: 'claude-haiku-5-5', usd }) + '\n';
+const noon = new Date(2026, 11, 20, 12);
+fs.writeFileSync(spend.FILE, row(new Date(2026, 11, 19, 23, 59, 59), 1.9) + row(new Date(2026, 11, 20, 0, 0, 1), 1) + row(new Date(2026, 11, 20, 9), 0.5, 'secretary'));
+conf({ limit: 300 });
+assert.doesNotThrow(() => spend.guard(50, { tool: 'ask' }, noon.getTime()), 'no daily limit unless one is set');
+conf({ limit: 300, perDay: 2 });
+assert.ok(Math.abs(spend.status(noon.getTime()).today - 1.5) < 1e-9, 'yesterday 23:59 is not today, 00:00:01 is, and an exempt tool counts');
+assert.doesNotThrow(() => spend.guard(0.4, { tool: 'ask' }, noon.getTime()), 'under');
+assert.throws(() => spend.guard(0.6, { tool: 'ask' }, noon.getTime()), /daily limit: 1\.50 of 2 USD.*Antigravity helper \(Gemini Helium, low effort\).*tomorrow/, 'over');
+assert.throws(() => spend.guard(0.6, undefined, noon.getTime()), /daily limit/, 'a run that names no tool is not exempt');
+for (const tool of ['canon-sweep', 'secretary', 'foreman', 'waits', 'guard', 'translate-android']) assert.doesNotThrow(() => spend.guard(5, { tool }, noon.getTime()), tool);
+assert.throws(() => spend.guard(295, { tool: 'secretary' }, noon.getTime()), /monthly budget/, 'the cycle holds for everybody');
+assert.throws(() => spend.guard(0.2, { tool: 'ask' }, new Date(2026, 11, 19, 23, 59, 59, 900).getTime()), /daily limit/, 'a second before midnight the old day still counts');
+assert.doesNotThrow(() => spend.guard(0.9, { tool: 'ask' }, new Date(2026, 11, 21, 0, 0, 1).getTime()), 'after midnight the day is new');
+// dearPerDay 0 closes every model but Haiku, whoever asks
+conf({ limit: 300, dearPerDay: 0, dearInstead: 'Ask the helper.' });
+assert.throws(() => spend.guard(0.1, { tool: 'canon-sweep', model: 'claude-sonnet-5-6' }, noon.getTime()), /closed on this machine\. Ask the helper\./);
+assert.doesNotThrow(() => spend.guard(0.1, { tool: 'canon-sweep', model: 'claude-haiku-5-5' }, noon.getTime()));
+conf({ limit: 300, perDay: 2 });
+assert.match(require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'spend.js')], { encoding: 'utf8' }), /; today \d+\.\d+ of 2 a day; left/);
 console.log('ok spend');

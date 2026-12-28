@@ -113,6 +113,9 @@ and the key is one line in the file `.claude/anthropic_api_key.txt` in your home
 
 ## The budget
 
+`--per-day 2` adds a limit for one day (0, the default: none). Past it `ask`, `translate` and the like are refused until
+tomorrow; the compaction guard and an approved app translation still run, and count towards the day.
+
 Run the same `spend.js` with no options to see what was spent today and in this cycle, and what is left:
 
 ```

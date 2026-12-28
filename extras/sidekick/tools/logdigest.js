@@ -133,7 +133,7 @@ async function ask(digest, question, model, source, opts, fetchImpl) {
   const s = failed.settings(opts, 4000);
   const request = failed.keyOf([question, digest], s);
   failed.gate(request);
-  spend.guard(0.25);
+  spend.guard(0.25, { tool: 'logdigest', model });
   const file = process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt');
   let key = ''; try { key = fs.readFileSync(file, 'utf8').trim(); } catch (_) {}
   if (!/^sk-ant-/.test(key)) throw new Error(`no API key in ${file}`);

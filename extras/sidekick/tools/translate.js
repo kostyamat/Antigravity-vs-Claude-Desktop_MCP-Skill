@@ -200,7 +200,7 @@ async function main() {
   const mode = flag('--batch') ? 'batch' : flag('--direct') ? 'direct' : items.length > DIRECT_UP_TO ? 'batch' : 'direct';
   const rep = report(items, mode);
   if (!flag('--go')) { console.log(`dry run: nothing was sent. Add --go to translate (${mode}).`); return; }
-  spend.guard(rep.est);
+  spend.guard(rep.est, { tool: 'translate', model: MODEL });
   const key = readKey();
   if (mode === 'direct') await runDirect(key, items, to);
   else { const id = await runBatch(key, items, to); await collect(key, id, !flag('--no-wait')); }

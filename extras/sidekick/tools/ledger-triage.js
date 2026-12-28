@@ -137,7 +137,7 @@ async function main() {
   const est = users.reduce((s, u) => s + prices.cost(model, Math.ceil((system.length + u.length) / 3.5), 3000, !direct), 0);
   console.log(`${all.length} open work items to judge (${done.size} already in ${outFile}), ${batches.length} requests to ${model}${direct ? '' : ' as one batch'}, about $${est.toFixed(2)}`);
   if (!process.argv.includes('--go')) return;
-  spend.guard(est);
+  spend.guard(est, { tool: 'ledger-triage', model });
   const keyFile = process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt');
   let key = '';
   try { key = fs.readFileSync(keyFile, 'utf8').trim(); } catch (_) {}

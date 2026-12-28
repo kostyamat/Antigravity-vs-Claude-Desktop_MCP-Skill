@@ -6,7 +6,7 @@
 //   2. Anything else: Haiku has answered about at least one of these files in the last two days.
 //   0. `dearPerDay` 0 closes them altogether and `dearInstead` says whom to ask then (this owner's machine, 26.12.2026: a Gemini helper,
 //      whose quota stood unused all day).
-//   3. At most `dearPerDay` USD a day on dearer models (config.json beside the spend ledger; 1 by default, counted by UTC day).
+//   3. At most `dearPerDay` USD a day on dearer models (config.json beside the spend ledger; 1 by default, counted by the local day).
 const fs = require('fs');
 const path = require('path');
 const spend = require('./spend');
@@ -39,7 +39,8 @@ function gate(model, files, pictures, estimateUsd, now = Date.now()) {
   if (!isDear(model)) return;
   const c = spend.config();
   const max = Number(c.dearPerDay ?? 1);
-  if (max <= 0) throw new Error(`${model} is closed on this machine. ${c.dearInstead || 'Leave the model out: Haiku answers.'}`);
+  const shut = spend.closed(model);
+  if (shut) throw new Error(shut);
   if (pictures) throw new Error(`a picture goes to Haiku, not to ${model}: leave the model out`);
   const m = seen(now);
   if (!files.some(f => m[key(f)])) throw new Error(`ask Haiku about these files first (leave the model out, cut the file to what matters); ${model} costs about 20 times more and is for what Haiku has answered wrongly`);

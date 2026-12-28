@@ -34,7 +34,7 @@ function parseJson(text) {
 
 async function call(system, user, label, fetchImpl) {
   const model = prices.resolve(process.env.WAITS_MODEL || 'haiku');
-  spend.guard(prices.cost(model, Math.ceil((system.length + user.length) / 3.5), 200, false));
+  spend.guard(prices.cost(model, Math.ceil((system.length + user.length) / 3.5), 200, false), { tool: 'waits', model });
   const keyFile = process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt');
   let key = '';
   try { key = fs.readFileSync(keyFile, 'utf8').trim(); } catch (_) {}

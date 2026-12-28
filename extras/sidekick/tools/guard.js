@@ -78,7 +78,7 @@ async function run(transcriptFile, ledgerFile, project, model) {
   // so the guard wrote again what the session had already recorded in other words (#8395 = #8361, #8396 = #8379 in the head lead's ledger).
   const open = ledger.filter(e => (e.status === 'open' || e.status === 'kept') && !/^backfill /.test(e.ref || '')).slice(-150).map(e => `#${e.id} ${e.kind}: ${String(e.text).slice(0, 200)}`);
   const head = `PROJECT: ${project || '?'}\n\nOPEN LIST (already recorded, do not repeat):\n${open.join('\n') || '(none)'}\n\n`;
-  spend.guard(parts.reduce((sum, p) => sum + prices.cost(model, Math.ceil((head.length + p.length) / 3.5), 4000, false), 0));
+  spend.guard(parts.reduce((sum, p) => sum + prices.cost(model, Math.ceil((head.length + p.length) / 3.5), 4000, false), 0), { tool: 'guard', model });
   const keyFile = process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt');
   let key = '';
   try { key = fs.readFileSync(keyFile, 'utf8').trim(); } catch (_) {}

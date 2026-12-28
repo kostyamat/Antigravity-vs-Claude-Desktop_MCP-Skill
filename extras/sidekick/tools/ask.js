@@ -71,7 +71,7 @@ async function ask(files, question, model, maxChars, fetchImpl, opts) {
   const s = failed.settings(opts, 12000);
   const request = failed.keyOf(content, s);
   failed.gate(request);
-  spend.guard(est);
+  spend.guard(est, { tool: 'ask', model });
   const keyFile = process.env.ANTHROPIC_KEY_FILE || path.join(os.homedir(), '.claude', 'anthropic_api_key.txt');
   let key = '';
   try { key = fs.readFileSync(keyFile, 'utf8').trim(); } catch (_) {}

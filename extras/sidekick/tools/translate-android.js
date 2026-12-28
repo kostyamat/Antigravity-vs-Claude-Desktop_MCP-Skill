@@ -447,7 +447,7 @@ async function main() {
   if (!flag('--go')) { console.log(`dry run: nothing was sent. Add --go to start it (${planned[0].job.direct ? 'direct' : 'a batch'}).`); return; }
   const ok = approval(files[0]);
   if (!ok) throw new Error(REFUSED);
-  spend.guard(usdAll);
+  spend.guard(usdAll, { tool: 'translate-android', model: planned[0].job.model });
   for (const [i, { job, report }] of planned.entries()) {
     if (!report.strings) continue;
     if (!useApproval(ok, files[i], job.id)) { console.log(`${path.basename(files[i])}: already translated under this approval; skipped (a new batch of it needs a new approval).`); continue; }
